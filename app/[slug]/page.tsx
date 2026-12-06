@@ -75,5 +75,5 @@ export default async function RestaurantPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  return <Menu slug={slug} />;
+  return <Menu key={slug} slug={slug} />;
 }

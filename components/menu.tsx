@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from '../lib/api';
 import { paymentMethodLabel } from '../lib/payment-methods';
 import { clearCustomerSession, getCustomerSession } from '../lib/auth';
@@ -10,14 +10,23 @@ import { canOfferDelivery } from '../lib/fulfillment';
 import { legacyEstablishmentLabel } from '../lib/public-restaurants';
 import Link from 'next/link';
 import { BrandLogo } from './BrandLogo';
+import { DevelopmentFeeRow } from './DevelopmentFeeRow';
+import { isCheckoutQuote, parseCashTenderedCents, updatedCheckoutQuote, type CheckoutQuote } from '../lib/checkout-pricing';
+import { formatDevelopmentFee as moneyCents } from '../lib/development-fee';
+import { RequestSequencer } from '../lib/request-sequencer';
 
 type Category = { _id: string; name: string };
 type Addon = { _id: string; name: string; price: number; priceCents?: number };
 type AddonGroup = { _id: string; name: string; required: boolean; min: number; max: number; pricingMode?: 'SUM' | 'MAX'; addons: Addon[] };
 type Product = { _id: string; name: string; description?: string; imageUrl?: string; price: number; promotionalPrice?: number; categoryId?: string | { _id?: string }; available?: boolean; featured?: boolean; addonGroups?: AddonGroup[] };
-type Restaurant = { _id:string;name:string;tradeName?:string;description?:string;bannerUrl?:string;bannerDesktopUrl?:string;bannerMobileUrl?:string;logoUrl?:string;establishmentType?:string;establishmentTypeName?:string;city?:string;state?:string;timezone:string;address?:string;mapUrl?:string;orderWhatsapp?:string;pickupInstructions?:string;pickupEnabled:boolean;deliveryEnabled:boolean;deliveryAvailable:boolean;deliveryUnavailableReason?:string;minimumOrderCents:number;customerServiceFeeCents:number;businessHours:Array<{dayOfWeek:number;isOpen:boolean;periods:Array<{openTime:string;closeTime:string}>}>;openingStatus:{status:'OPEN'|'CLOSED'|'UNCONFIGURED';isOpen:boolean|null};acceptingOrders:boolean;canAcceptOrdersNow:boolean;deliveryZones:Array<{_id:string;name:string;coverageType?:'ALL'|'SPECIFIC';fee:number;feeCents?:number;active?:boolean}>;paymentMethods:Array<{_id:string;name:string;method:string;active?:boolean}> };
+type Restaurant = { _id:string;name:string;tradeName?:string;description?:string;bannerUrl?:string;bannerDesktopUrl?:string;bannerMobileUrl?:string;logoUrl?:string;establishmentType?:string;establishmentTypeName?:string;city?:string;state?:string;timezone:string;address?:string;mapUrl?:string;orderWhatsapp?:string;pickupInstructions?:string;pickupEnabled:boolean;deliveryEnabled:boolean;deliveryAvailable:boolean;deliveryUnavailableReason?:string;minimumOrderCents:number;customerServiceFeeCents:number;developmentFeeCents?:number;businessHours:Array<{dayOfWeek:number;isOpen:boolean;periods:Array<{openTime:string;closeTime:string}>}>;openingStatus:{status:'OPEN'|'CLOSED'|'UNCONFIGURED';isOpen:boolean|null};acceptingOrders:boolean;canAcceptOrdersNow:boolean;deliveryZones:Array<{_id:string;name:string;coverageType?:'ALL'|'SPECIFIC';fee:number;feeCents?:number;active?:boolean}>;paymentMethods:Array<{_id:string;name:string;method:string;active?:boolean}> };
 type CartItem = Product & { quantity: number; addonNames: string[]; observation: string };
 type StoredCartItem = { productId: string; quantity: number; addonNames: string[]; observation?: string };
+type CheckoutItem = { productId: string; quantity: number; observation?: string; addons: { groupId: string; addonId: string }[] };
+type QuoteInput = { fulfillment: 'PICKUP' | 'DELIVERY'; deliveryZoneId?: string; items: CheckoutItem[] };
+type QuoteState = { input: QuoteInput; quote: CheckoutQuote; changed?: boolean } | { input: QuoteInput; error: string };
+type CashChangeDraft = { needsChange: boolean; tendered: string };
+const noCashChange: CashChangeDraft = { needsChange: false, tendered: '' };
 
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const entityId = (value: Product['categoryId']) => typeof value === 'string' ? value : value?._id;
@@ -95,6 +104,8 @@ export function Menu({ slug }: { slug: string }) {
   const [message, setMessage] = useState<string>();
   const [fulfillment, setFulfillment] = useState<'PICKUP' | 'DELIVERY'>('PICKUP');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const orderAttempt = useRef<{ restaurantId: string; details: string; key: string } | undefined>(undefined);
   const [menuQuery, setMenuQuery] = useState('');
   const cartKey = `menu-flow-cart:${slug}`;
 
@@ -151,7 +162,7 @@ export function Menu({ slug }: { slug: string }) {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !submittingRef.current) {
         setSelectedProduct(undefined);
         setCheckout(false);
       }
@@ -173,6 +184,20 @@ export function Menu({ slug }: { slug: string }) {
     return total + selected.reduce((sum, addon) => sum + addon.price, 0);
   }, 0);
   const subtotal = useMemo(() => cart.reduce((total, item) => total + ((item.promotionalPrice ?? item.price) + addonPrice(item, item.addonNames)) * item.quantity, 0), [cart]);
+  const checkoutItems = useMemo(() => {
+    const items: CheckoutItem[] = [];
+    for (const item of cart) {
+      const addons = [];
+      for (const name of item.addonNames) {
+        const group = item.addonGroups?.find((candidate) => candidate.addons.some((addon) => addon.name === name));
+        const addon = group?.addons.find((candidate) => candidate.name === name);
+        if (!group || !addon) return null;
+        addons.push({ groupId: group._id, addonId: addon._id });
+      }
+      items.push({ productId: item._id, quantity: item.quantity, observation: item.observation || undefined, addons });
+    }
+    return items;
+  }, [cart]);
   const visibleCategories = useMemo(() => {
     const categoryIds = new Set(categories.map((category) => category._id));
     const sections = categories.flatMap((category) => {
@@ -208,10 +233,12 @@ export function Menu({ slug }: { slug: string }) {
   });
   const canAddSelectedProduct = !selectedProduct || (selectedProduct.addonGroups ?? []).every((group) => selectedAddons.filter((name) => group.addons.some((addon) => addon.name === name)).length >= (group.min ?? (group.required ? 1 : 0)));
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) {
     event.preventDefault();
-    if (!restaurant || submitting) return;
+    if (!restaurant || !checkoutItems?.length || submittingRef.current) return;
+    submittingRef.current = true;
     const customerSession = getCustomerSession();
+    setMessage(undefined);
     setSubmitting(true);
     // Reserve a user-initiated tab before the asynchronous POST; navigate it only after the order is saved.
     const whatsappWindow = restaurant.orderWhatsapp ? window.open('about:blank', '_blank') : null;
@@ -222,15 +249,22 @@ export function Menu({ slug }: { slug: string }) {
       deliveryZoneId: fulfillment === 'DELIVERY' ? form.get('deliveryZoneId') : undefined,
       address: fulfillment === 'DELIVERY' ? { zipCode: form.get('zipCode'), street: form.get('street'), number: form.get('number'), complement: form.get('complement'), neighborhood: form.get('neighborhood'), city: form.get('city'), state: form.get('state'), reference: form.get('reference') } : undefined,
       needsChange: form.get('needsChange') === 'yes',
-      changeForCents: form.get('needsChange') === 'yes' ? parseMoneyToCents(String(form.get('changeFor'))) : undefined,
-      items: cart.map(({ _id, quantity, addonNames, addonGroups, observation }) => ({ productId: _id, quantity, observation: observation || undefined, addons: addonNames.map(name => { const group = (addonGroups ?? []).find(g => g.addons.some(a => a.name === name))!; const addon = group.addons.find(a => a.name === name)!; return { groupId: group._id, addonId: addon._id }; }) })),
+      changeForCents: form.get('needsChange') === 'yes' ? parseCashTenderedCents(String(form.get('changeFor'))) : undefined,
+      items: checkoutItems,
     };
     try {
-      const idempotencyKey = crypto.randomUUID();
+      const details = JSON.stringify(payload);
+      const body = JSON.stringify({
+        ...payload,
+        confirmedPricing: { developmentFeeCents: quote.developmentFeeCents, totalCents: quote.totalCents },
+      });
+      const previous = orderAttempt.current;
+      const idempotencyKey = previous?.details === details && previous.restaurantId === restaurant._id ? previous.key : crypto.randomUUID();
+      orderAttempt.current = { restaurantId: restaurant._id, details, key: idempotencyKey };
       const sendOrder = (withCustomerSession: boolean) => {
         const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey };
         if (withCustomerSession && customerSession?.user.role === 'CUSTOMER') headers.Authorization = `Bearer ${customerSession.accessToken}`;
-        return fetch(apiUrl(`/restaurants/${restaurant._id}/orders`), { method: 'POST', headers, body: JSON.stringify(payload) });
+        return fetch(apiUrl(`/restaurants/${restaurant._id}/orders`), { method: 'POST', headers, body });
       };
       let response = await sendOrder(Boolean(customerSession?.accessToken && customerSession.user.role === 'CUSTOMER'));
       // Uma sessão antiga nunca deve impedir o pedido: se o token expirou,
@@ -242,17 +276,25 @@ export function Menu({ slug }: { slug: string }) {
       }
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { message?: string | string[] } | null;
+        whatsappWindow?.close();
+        const latest = updatedCheckoutQuote(response.status, data);
+        if (latest) return latest;
         setMessage(Array.isArray(data?.message) ? data.message[0] : data?.message ?? 'Não foi possível enviar o pedido');
-        whatsappWindow?.close(); return;
+        return;
       }
       const order = await response.json() as { orderNumber: string; publicToken: string; trackingUrl: string; whatsappUrl?: string }; setCart([]); setCheckout(false);
+      orderAttempt.current = undefined;
       if (order.whatsappUrl) { sessionStorage.setItem(`menu-flow-whatsapp:${order.orderNumber}`, order.whatsappUrl); if (whatsappWindow) whatsappWindow.location.href = order.whatsappUrl; else window.open(order.whatsappUrl, '_blank', 'noopener,noreferrer'); } else whatsappWindow?.close();
       window.location.assign(`${order.trackingUrl}&confirmed=1`);
-    } catch { whatsappWindow?.close(); setMessage('Não foi possível conectar ao servidor. Tente novamente.'); } finally { setSubmitting(false); }
+    } catch { whatsappWindow?.close(); setMessage('Não foi possível conectar ao servidor. Tente novamente.'); } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   }
 
   if (message && !restaurant) return <StatePage error message={message} />;
   if (!restaurant) return <StatePage message="Carregando cardápio…" />;
+  const developmentFeeCents = restaurant.developmentFeeCents ?? 0;
 
   return (
     <main className={`min-h-screen bg-background font-sans ${cart.length ? 'pb-28 lg:pb-14' : 'pb-12'}`}>
@@ -305,15 +347,15 @@ export function Menu({ slug }: { slug: string }) {
 
           <aside className="hidden lg:block">
             <div className="sticky top-6">
-              <CartPanel cart={cart} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} checkout={openCheckout} />
+              <CartPanel cart={cart} subtotal={subtotal} developmentFeeCents={developmentFeeCents} addonPrice={addonPrice} setQuantity={setQuantity} checkout={openCheckout} />
             </div>
           </aside>
         </div>
       </div>
 
       {selectedProduct && <ProductModal product={selectedProduct} selected={selectedAddons} observation={selectedObservation} setObservation={setSelectedObservation} toggle={toggleAddon} close={() => { setSelectedProduct(undefined); setSelectedObservation(''); }} canAdd={canAddSelectedProduct} total={(selectedProduct.promotionalPrice ?? selectedProduct.price) + addonPrice(selectedProduct, selectedAddons)} confirm={() => { add(selectedProduct, selectedAddons, selectedObservation); setSelectedProduct(undefined); setSelectedObservation(''); }} />}
-      {cart.length > 0 && <MobileCartBar count={itemCount} subtotal={subtotal} open={openCheckout} />}
-      {checkout && <CheckoutModal restaurant={restaurant} cart={cart} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} close={() => setCheckout(false)} submit={submit} fulfillment={fulfillment} setFulfillment={setFulfillment} customer={user?.role === 'CUSTOMER' ? user : undefined} submitting={submitting} />}
+      {cart.length > 0 && <MobileCartBar count={itemCount} subtotal={subtotal} developmentFeeCents={developmentFeeCents} open={openCheckout} />}
+      {checkout && <CheckoutModal restaurant={restaurant} cart={cart} checkoutItems={checkoutItems} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} close={() => { if (!submittingRef.current) setCheckout(false); }} submit={submit} fulfillment={fulfillment} setFulfillment={setFulfillment} customer={user?.role === 'CUSTOMER' ? user : undefined} submitting={submitting} />}
     </main>
   );
 }
@@ -458,7 +500,7 @@ function ProductCard({ product, open, add }: { product: Product; open: boolean; 
   </article>;
 }
 
-function CartPanel({ cart, subtotal, addonPrice, setQuantity, checkout }: { cart: CartItem[]; subtotal: number; addonPrice: (p: Product, n: string[]) => number; setQuantity: (item: CartItem, quantity: number) => void; checkout: () => void }) {
+function CartPanel({ cart, subtotal, developmentFeeCents, addonPrice, setQuantity, checkout }: { cart: CartItem[]; subtotal: number; developmentFeeCents: number; addonPrice: (p: Product, n: string[]) => number; setQuantity: (item: CartItem, quantity: number) => void; checkout: () => void }) {
   const count = cart.reduce((total, item) => total + item.quantity, 0);
   return <section className="overflow-hidden rounded-[30px] border border-border/90 bg-white shadow-[0_20px_55px_rgba(41,37,36,.10)]">
     <div className="flex items-center gap-3 border-b border-border px-5 py-5">
@@ -467,7 +509,11 @@ function CartPanel({ cart, subtotal, addonPrice, setQuantity, checkout }: { cart
     </div>
     {cart.length === 0 ? <div className="px-5 py-12 text-center text-stone-500"><span className="mx-auto grid h-16 w-16 place-items-center rounded-3xl bg-background text-ink"><BagIcon /></span><p className="mt-4 font-black text-stone-700">Sua sacola está vazia</p><p className="mx-auto mt-1 max-w-[220px] text-sm leading-5">Adicione produtos do cardápio para começar.</p></div> : <div className="p-5">
       <div className="divide-y divide-border">{cart.map((item) => <CartRow key={`${item._id}-${item.addonNames.join()}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}</div>
-      <div className="mt-5 rounded-[24px] border border-border bg-background/70 p-4"><div className="flex items-center justify-between gap-4"><span className="text-sm font-semibold text-stone-500">Subtotal</span><b className="whitespace-nowrap text-lg">{money(subtotal)}</b></div><p className="mt-2 text-xs leading-5 text-stone-400">Taxas e forma de entrega são confirmadas na finalização.</p></div>
+      <div className="mt-5 rounded-[24px] border border-border bg-background/70 p-4">
+        <div className="flex items-center justify-between gap-4"><span className="text-sm font-semibold text-stone-500">Subtotal dos produtos</span><b className="whitespace-nowrap text-lg">{money(subtotal)}</b></div>
+        {developmentFeeCents > 0 && <div className="mt-2 text-sm"><DevelopmentFeeRow amountCents={developmentFeeCents} /></div>}
+        <p className="mt-2 text-xs leading-5 text-stone-500">Confira o total com a forma de entrega na finalização.</p>
+      </div>
       <p className="mt-3 text-xs font-semibold leading-5 text-stone-500">Não precisa criar conta. Informe apenas seus dados de contato e, para entrega, o endereço.</p>
       <button type="button" onClick={checkout} className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-[22px] bg-ink px-4 font-black text-white shadow-lg shadow-ink/10 hover:bg-primary-hover">FINALIZAR PEDIDO<span aria-hidden>→</span></button>
     </div>}
@@ -484,8 +530,24 @@ function CartRow({ item, addonPrice, setQuantity }: { item: CartItem; addonPrice
   </div>;
 }
 
-function MobileCartBar({ count, subtotal, open }: { count: number; subtotal: number; open: () => void }) {
-  return <aside className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-white/96 px-3 pt-2 shadow-[0_-14px_36px_rgba(41,37,36,.12)] backdrop-blur-xl lg:hidden" style={{ paddingBottom: 'max(.65rem, env(safe-area-inset-bottom))' }}><button type="button" onClick={open} className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-between gap-3 rounded-[22px] bg-ink px-4 font-black text-white shadow-lg shadow-ink/10"><span className="flex min-w-0 items-center gap-3"><span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10"><BagIcon /><span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[10px] font-black text-ink">{count}</span></span><span className="truncate text-sm">Finalizar pedido</span></span><span className="shrink-0 whitespace-nowrap text-sm">{money(subtotal)} →</span></button></aside>;
+function MobileCartBar({ count, subtotal, developmentFeeCents, open }: { count: number; subtotal: number; developmentFeeCents: number; open: () => void }) {
+  return (
+    <aside className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-white/96 px-3 pt-2 shadow-[0_-14px_36px_rgba(41,37,36,.12)] backdrop-blur-xl lg:hidden" style={{ paddingBottom: 'max(.65rem, env(safe-area-inset-bottom))' }}>
+      <button type="button" onClick={open} className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-between gap-3 rounded-[22px] bg-ink px-4 font-black text-white shadow-lg shadow-ink/10">
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10"><BagIcon /><span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[10px] font-black text-ink">{count}</span></span>
+          <span className="py-2 text-left text-sm">
+            <span className="block">Finalizar pedido</span>
+            {developmentFeeCents > 0 && <span className="block text-xs font-semibold text-white/85">Taxa de desenvolvimento {moneyCents(developmentFeeCents)}</span>}
+          </span>
+        </span>
+        <span className="shrink-0 whitespace-nowrap text-right text-sm">
+          {developmentFeeCents > 0 && <span className="block text-xs font-semibold text-white/85">Subtotal</span>}
+          {money(subtotal)} →
+        </span>
+      </button>
+    </aside>
+  );
 }
 
 function ModalFrame({ label, close, children, sheet = false }: { label: string; close: () => void; children: React.ReactNode; sheet?: boolean }) {
@@ -496,7 +558,7 @@ function ProductModal({ product, selected, observation, setObservation, toggle, 
   return <ModalFrame label={`Personalizar ${product.name}`} close={close} sheet><div className="flex items-start justify-between gap-4"><div className="min-w-0"><h2 className="break-words text-xl font-black sm:text-2xl">{product.name}</h2><p className="mt-1 text-sm text-stone-500">{product.description}</p></div><button type="button" aria-label="Fechar produto" onClick={close} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border">✕</button></div>{(product.addonGroups ?? []).map((group) => <fieldset key={group.name} className="mt-5 border-t pt-4"><legend className="font-bold">{group.name} {group.required && <span className="text-danger">* obrigatório</span>}</legend><p className="mt-1 text-xs text-stone-500">Escolha de {group.min ?? (group.required ? 1 : 0)} a {group.max} opções{group.pricingMode === 'MAX' ? ' · se escolher mais de uma, será cobrada somente a mais cara' : ''}</p>{group.addons.map((addon) => <label key={addon.name} className="mt-3 flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3"><span className="break-words"><input className="mr-3 h-5 w-5 align-middle accent-primary" type="checkbox" checked={selected.includes(addon.name)} onChange={() => toggle(group, addon.name)} />{addon.name}</span><b className="shrink-0 whitespace-nowrap">{addon.price > 0 ? `+ ${money(addon.price)}` : 'Grátis'}</b></label>)}</fieldset>)}<div className="mt-5 border-t pt-4"><label className="block font-bold" htmlFor={`observation-${product._id}`}>Observação para este item <span className="font-medium text-stone-400">(opcional)</span></label><p className="mt-1 text-xs text-stone-500">Ex.: retirar cebola, sem molho, cortar ao meio.</p><textarea id={`observation-${product._id}`} maxLength={500} rows={3} value={observation} onChange={(event) => setObservation(event.target.value)} placeholder="Escreva aqui uma observação para o preparo..." className="field min-h-24 resize-y" /><div className="mt-1 text-right text-[11px] font-semibold text-stone-400">{observation.length}/500</div></div><button type="button" disabled={!canAdd} onClick={confirm} className="sticky bottom-0 mt-4 min-h-14 w-full rounded-xl bg-ink px-4 font-black text-white disabled:opacity-40">ADICIONAR · {money(total)}</button></ModalFrame>;
 }
 
-function CheckoutModal({ restaurant, cart, subtotal, addonPrice, setQuantity, close, submit, fulfillment, setFulfillment, customer, submitting }: { restaurant: Restaurant; cart: CartItem[]; subtotal: number; addonPrice: (p: Product, n: string[]) => number; setQuantity: (item: CartItem, quantity: number) => void; close: () => void; submit: (event: FormEvent<HTMLFormElement>) => void; fulfillment: 'PICKUP' | 'DELIVERY'; setFulfillment: (value: 'PICKUP' | 'DELIVERY') => void; customer?: { name: string; phone?: string }; submitting: boolean }) {
+function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, setQuantity, close, submit, fulfillment, setFulfillment, customer, submitting }: { restaurant: Restaurant; cart: CartItem[]; checkoutItems: CheckoutItem[] | null; subtotal: number; addonPrice: (p: Product, n: string[]) => number; setQuantity: (item: CartItem, quantity: number) => void; close: () => void; submit: (event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) => Promise<CheckoutQuote | undefined>; fulfillment: 'PICKUP' | 'DELIVERY'; setFulfillment: (value: 'PICKUP' | 'DELIVERY') => void; customer?: { name: string; phone?: string }; submitting: boolean }) {
   const methods = useMemo(() => restaurant.paymentMethods.filter(method => method.active !== false), [restaurant.paymentMethods]);
   const zones = useMemo(() => restaurant.deliveryZones.filter(zone => zone.active !== false), [restaurant.deliveryZones]);
   const deliveryOffered = canOfferDelivery(restaurant);
@@ -509,8 +571,16 @@ function CheckoutModal({ restaurant, cart, subtotal, addonPrice, setQuantity, cl
   const [postalError, setPostalError] = useState('');
   const [lookingUpPostalCode, setLookingUpPostalCode] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<Array<{_id:string;label:string;zipCode:string;street:string;number:string;neighborhood:string;complement?:string;city:string;state:string}>>([]);
-  const [cashValid, setCashValid] = useState(true);
-  useEffect(() => { if (!methods.some(item => item.method === payment)) setPayment(methods[0]?.method ?? ''); }, [methods, payment]);
+  const [cashChange, setCashChange] = useState(noCashChange);
+  const quoteRequests = useRef(new RequestSequencer()).current;
+  const [quoteState, setQuoteState] = useState<QuoteState>();
+  const [quoteRetry, setQuoteRetry] = useState(0);
+  useEffect(() => {
+    if (!methods.some((item) => item.method === payment)) {
+      setPayment(methods[0]?.method ?? '');
+      setCashChange(noCashChange);
+    }
+  }, [methods, payment]);
   useEffect(() => { if (!zones.some(item => item._id === zoneId)) setZoneId(zones.find(item=>item.coverageType==='ALL')?._id ?? ''); }, [zones, zoneId]);
   useEffect(() => {
     if (fulfillment === 'PICKUP' && !restaurant.pickupEnabled && deliveryOffered) setFulfillment('DELIVERY');
@@ -519,6 +589,50 @@ function CheckoutModal({ restaurant, cart, subtotal, addonPrice, setQuantity, cl
   useEffect(()=>{const session=getCustomerSession();if(session?.user.role!=='CUSTOMER')return;void fetch(apiUrl('/customer/me'),{headers:{Authorization:`Bearer ${session.accessToken}`}}).then(async response=>{if(response.ok){const profile=await response.json() as {addresses?:typeof savedAddresses};setSavedAddresses(profile.addresses??[])}}).catch(()=>undefined)},[]); // Addresses remain account-wide; eligibility is checked when selected.
   const universalZone = zones.find(zone => zone.coverageType === 'ALL');
   const selectedZone = universalZone ?? zones.find(zone => zone._id === zoneId);
+  const deliveryZoneId = fulfillment === 'DELIVERY' ? selectedZone?._id : undefined;
+  const quoteInput = useMemo<QuoteInput | undefined>(() => {
+    if (!checkoutItems?.length || !restaurant.canAcceptOrdersNow || (fulfillment === 'DELIVERY' && !deliveryZoneId)) return;
+    return { fulfillment, items: checkoutItems, deliveryZoneId };
+  }, [checkoutItems, deliveryZoneId, fulfillment, restaurant.canAcceptOrdersNow]);
+  const currentQuoteState = quoteState?.input === quoteInput ? quoteState : undefined;
+  const quote = currentQuoteState && 'quote' in currentQuoteState ? currentQuoteState.quote : undefined;
+  const quoteError = currentQuoteState && 'error' in currentQuoteState ? currentQuoteState.error : undefined;
+  const quoteChanged = currentQuoteState && 'changed' in currentQuoteState && currentQuoteState.changed;
+
+  useEffect(() => {
+    if (!quoteInput) return;
+    const sequence = quoteRequests.begin();
+    const controller = new AbortController();
+    async function loadQuote(input: QuoteInput) {
+      try {
+        const response = await fetch(apiUrl(`/restaurants/${restaurant._id}/orders/quote`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const result: unknown = await response.json().catch(() => null);
+        if (!quoteRequests.isCurrent(sequence)) return;
+        if (!response.ok || !isCheckoutQuote(result)) {
+          const { message } = (result ?? {}) as { message?: string | string[] };
+          const detail = response.status === 400 ? (Array.isArray(message) ? message[0] : message) : '';
+          setQuoteState({ input, error: detail || 'Não foi possível conferir o total do pedido.' });
+          return;
+        }
+        setQuoteState({ input, quote: result });
+      } catch {
+        if (quoteRequests.isCurrent(sequence)) {
+          setQuoteState({ input, error: 'Não foi possível conectar para conferir o total do pedido.' });
+        }
+      }
+    }
+    void loadQuote(quoteInput);
+    return () => {
+      quoteRequests.invalidate();
+      controller.abort();
+    };
+  }, [quoteInput, quoteRequests, quoteRetry, restaurant._id]);
   useEffect(()=>setAddressComplete(['zipCode','street','number','neighborhood'].every(field=>address[field as keyof typeof address].trim().length>0)),[address]);
   async function lookupPostalCode() {
     const digits=address.zipCode.replace(/\D/g,''); if(digits.length!==8)return;
@@ -529,12 +643,17 @@ function CheckoutModal({ restaurant, cart, subtotal, addonPrice, setQuantity, cl
       setAddress(current=>({...current,street:data.logradouro||current.street,neighborhood:data.bairro||current.neighborhood}));
     } catch(error){setPostalError(error instanceof Error?error.message:'Não foi possível consultar o CEP.');} finally{setLookingUpPostalCode(false);}
   }
-  const deliveryFee = fulfillment === 'DELIVERY' ? (selectedZone?.feeCents ?? Math.round((selectedZone?.fee ?? 0) * 100)) / 100 : 0;
-  const customerServiceFeeCents = restaurant.customerServiceFeeCents ?? 0;
-  const totalCents = Math.round((subtotal + deliveryFee) * 100) + customerServiceFeeCents;
+  const subtotalCents = quote?.subtotalCents ?? Math.round(subtotal * 100);
+  const deliveryFeeCents = quote?.deliveryFeeCents ?? (fulfillment === 'DELIVERY' ? selectedZone?.feeCents ?? Math.round((selectedZone?.fee ?? 0) * 100) : 0);
+  const customerServiceFeeCents = quote?.customerServiceFeeCents ?? restaurant.customerServiceFeeCents ?? 0;
+  const developmentFeeCents = quote?.developmentFeeCents ?? restaurant.developmentFeeCents ?? 0;
+  const discountCents = quote?.discountCents ?? 0;
+  const changeForCents = parseCashTenderedCents(cashChange.tendered);
+  const cashValid = !cashChange.needsChange || !quote || (changeForCents !== undefined && changeForCents >= quote.totalCents);
   const invalidReason = !restaurant.canAcceptOrdersNow ? 'Este estabelecimento não está recebendo pedidos agora.'
     : cart.length === 0 ? 'Sua sacola está vazia.'
-    : Math.round(subtotal * 100) < restaurant.minimumOrderCents ? `O pedido mínimo é ${money(restaurant.minimumOrderCents / 100)}.`
+    : !checkoutItems ? 'Um adicional mudou no cardápio. Remova o item afetado e adicione-o novamente.'
+    : subtotalCents < restaurant.minimumOrderCents ? `O pedido mínimo é ${moneyCents(restaurant.minimumOrderCents)}.`
     : !name.trim() ? 'Informe seu nome.'
     : !phone.trim() ? 'Informe seu telefone.'
     : fulfillment === 'DELIVERY' && !selectedZone ? 'Entrega não disponível para esta região.'
@@ -543,15 +662,48 @@ function CheckoutModal({ restaurant, cart, subtotal, addonPrice, setQuantity, cl
     : methods.length === 0 ? 'Este estabelecimento ainda não configurou formas de pagamento.'
     : !payment ? 'Selecione uma forma de pagamento.'
     : payment === 'CASH' && !cashValid ? 'Configure um valor de troco válido.' : '';
-  return <ModalFrame label="Finalizar pedido" close={close} sheet><form className="pb-3" onSubmit={submit}><div className="flex items-center justify-between gap-4"><h2 className="text-xl font-black sm:text-2xl">Finalizar pedido</h2><button type="button" onClick={close} aria-label="Fechar checkout" className="grid h-11 w-11 place-items-center rounded-xl border">✕</button></div>
-    <CheckoutSection number="1" title="Seu pedido"><div className="rounded-2xl bg-background p-4">{cart.map(item => <CartRow key={`${item._id}-${item.addonNames.join()}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}<p className="mt-4 flex justify-between border-t pt-4 text-lg font-black"><span>Subtotal</span><span>{money(subtotal)}</span></p></div></CheckoutSection>
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!quote || !quoteInput || invalidReason || submitting) return;
+    const updated = await submit(event, quote);
+    if (updated) {
+      quoteRequests.invalidate();
+      setQuoteState({ input: quoteInput, quote: updated, changed: true });
+    }
+  }
+
+  return <ModalFrame label="Finalizar pedido" close={close} sheet><form className="pb-3" onSubmit={(event) => void confirm(event)}><div className="flex items-center justify-between gap-4"><h2 className="text-xl font-black sm:text-2xl">Finalizar pedido</h2><button type="button" disabled={submitting} onClick={close} aria-label="Fechar checkout" className="grid h-11 w-11 place-items-center rounded-xl border disabled:opacity-50">✕</button></div>
+    <fieldset disabled={submitting} className="min-w-0">
+    <CheckoutSection number="1" title="Seu pedido"><div className="rounded-2xl bg-background p-4">{cart.map(item => <CartRow key={`${item._id}-${item.addonNames.join()}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}<p className="mt-4 flex justify-between border-t pt-4 text-lg font-black"><span>Subtotal</span><span>{moneyCents(subtotalCents)}</span></p></div></CheckoutSection>
     <CheckoutSection number="2" title="Seus dados"><div className="grid gap-x-4 sm:grid-cols-2"><label className="font-bold">Nome<input required name="name" value={name} onChange={e=>setName(e.target.value)} className="field" /></label><label className="font-bold">Telefone<input required name="phone" inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} className="field" /></label></div></CheckoutSection>
     <CheckoutSection number="3" title="Como receber"><div className="grid gap-3 sm:grid-cols-2">{restaurant.pickupEnabled&&<label className={`rounded-xl border p-4 font-bold ${fulfillment==='PICKUP'?'border-ink bg-lime/20':''}`}><input className="mr-2" type="radio" name="fulfillmentChoice" checked={fulfillment==='PICKUP'} onChange={()=>setFulfillment('PICKUP')}/>Retirar no estabelecimento</label>}{deliveryOffered&&<label className={`rounded-xl border p-4 font-bold ${fulfillment==='DELIVERY'?'border-ink bg-lime/20':''}`}><input className="mr-2" type="radio" name="fulfillmentChoice" checked={fulfillment==='DELIVERY'} onChange={()=>setFulfillment('DELIVERY')}/>Entrega</label>}</div>{restaurant.deliveryEnabled&&!deliveryOffered&&<p className="mt-3 text-sm font-semibold text-stone-500">{restaurant.deliveryUnavailableReason||'Entrega temporariamente indisponível.'}</p>}</CheckoutSection>
     <CheckoutSection number="4" title={fulfillment==='DELIVERY'?'Endereço de entrega':'Retirada'}>{fulfillment==='DELIVERY'?<div className="grid gap-x-4 sm:grid-cols-2">{savedAddresses.length>0&&<label className="font-bold sm:col-span-2">Usar endereço salvo<select className="field" defaultValue="" onChange={event=>{const saved=savedAddresses.find(item=>item._id===event.target.value);if(!saved)return;if(saved.city.localeCompare(restaurant.city??'','pt-BR',{sensitivity:'base'})!==0||saved.state.toUpperCase()!==restaurant.state?.toUpperCase()){setPostalError('Este endereço está fora da cidade atendida pelo estabelecimento.');return}setPostalError('');setAddress({zipCode:saved.zipCode,street:saved.street,number:saved.number,neighborhood:saved.neighborhood,complement:saved.complement??'',reference:''});const matching=zones.find(zone=>zone.coverageType!=='ALL'&&zone.name.localeCompare(saved.neighborhood,'pt-BR',{sensitivity:'base'})===0);if(!universalZone)setZoneId(matching?._id??'')}}><option value="">Preencher outro endereço</option>{savedAddresses.map(item=><option key={item._id} value={item._id}>{item.label} · {item.neighborhood}, {item.city}/{item.state}</option>)}</select></label>}<label className="font-bold">CEP<input required name="zipCode" inputMode="numeric" value={address.zipCode} onChange={e=>{setAddress({...address,zipCode:e.target.value});setPostalError('')}} onBlur={()=>void lookupPostalCode()} className="field" />{lookingUpPostalCode&&<small className="text-stone-500">Consultando CEP…</small>}</label><label className="font-bold">Bairro{universalZone?<input required maxLength={100} name="neighborhood" value={address.neighborhood} onChange={e=>setAddress({...address,neighborhood:e.target.value})} className="field" placeholder="Informe seu bairro"/>:<select required name="deliveryZoneId" className="field" value={zoneId} onChange={e=>{setZoneId(e.target.value);const chosen=zones.find(zone=>zone._id===e.target.value);setAddress({...address,neighborhood:chosen?.name??''})}}><option value="">Selecione o bairro</option>{zones.filter(zone=>zone.coverageType!=='ALL').map(zone=><option key={zone._id} value={zone._id}>{zone.name}</option>)}</select>}<input type="hidden" name="deliveryZoneId" value={selectedZone?._id??''}/>{!universalZone&&<input type="hidden" name="neighborhood" value={address.neighborhood}/>}</label><label className="font-bold">Rua<input required name="street" value={address.street} onChange={e=>setAddress({...address,street:e.target.value})} className="field" /></label><label className="font-bold">Número<input required name="number" value={address.number} onChange={e=>setAddress({...address,number:e.target.value})} className="field" /></label><label className="font-bold">Complemento<input name="complement" value={address.complement} onChange={e=>setAddress({...address,complement:e.target.value})} className="field" /></label><label className="font-bold">Cidade<input required readOnly aria-readonly="true" name="city" value={restaurant.city??''} className="field bg-stone-100 text-stone-600" /></label><label className="font-bold">UF<input required readOnly aria-readonly="true" name="state" value={restaurant.state??''} className="field bg-stone-100 text-stone-600" /></label><label className="font-bold">Referência<input name="reference" value={address.reference} onChange={e=>setAddress({...address,reference:e.target.value})} className="field" /></label>{postalError&&<p role="alert" className="sm:col-span-2 rounded-xl bg-danger/10 p-3 font-bold text-danger">{postalError}</p>}</div>:<div className="rounded-xl bg-background p-4"><b>Retirada em:</b><p>{restaurant.address||[restaurant.city,restaurant.state].filter(Boolean).join(' - ')}</p>{restaurant.pickupInstructions&&<p className="mt-2 text-sm">{restaurant.pickupInstructions}</p>}{restaurant.mapUrl&&<a href={restaurant.mapUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center rounded-xl font-black text-accent">📍 COMO CHEGAR</a>}</div>}</CheckoutSection>
-    <CheckoutSection number="5" title="Pagamento">{methods.length?<label className="block font-bold">Forma de pagamento<select required name="paymentMethod" className="field" value={payment} onChange={e=>setPayment(e.target.value)}>{methods.map(item=><option key={item._id} value={item.method}>{paymentMethodLabel(item.method,item.name)}</option>)}</select></label>:<p role="alert" className="rounded-xl border border-gold bg-gold/10 p-4 font-bold">Este estabelecimento ainda não configurou formas de pagamento.</p>}</CheckoutSection>
-    {payment==='CASH'&&<CheckoutSection number="6" title="Troco"><CashChange totalCents={totalCents} validChange={setCashValid}/></CheckoutSection>}
-    <CheckoutSection number={payment==='CASH'?'7':'6'} title="Resumo"><div className="rounded-xl bg-background p-4 text-sm"><p className="flex justify-between"><span>Subtotal</span><b>{money(subtotal)}</b></p><p className="mt-1 flex justify-between"><span>Taxa de entrega</span><b>{money(deliveryFee)}</b></p>{customerServiceFeeCents > 0 && <p className="mt-1 flex items-center justify-between gap-3"><span>Taxa de serviço Menu Flow</span><b>{money(customerServiceFeeCents/100)}</b></p>}<p className="mt-2 flex justify-between border-t pt-2 text-lg font-black"><span>Total</span><span>{money(totalCents/100)}</span></p></div></CheckoutSection>
-    {invalidReason&&<p role="alert" className="mt-5 rounded-xl bg-danger/10 p-4 text-sm font-bold text-danger">{invalidReason}</p>}<div className="sticky bottom-0 -mx-1 mt-3 border-t border-border bg-surface/95 px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur"><button disabled={submitting||Boolean(invalidReason)} className="min-h-14 w-full rounded-xl bg-ink px-4 font-black text-white disabled:opacity-50">{submitting?'ENVIANDO…':`CONFIRMAR PEDIDO · ${money(totalCents/100)}`}</button></div></form></ModalFrame>;
+    <CheckoutSection number="5" title="Pagamento">{methods.length?<label className="block font-bold">Forma de pagamento<select required name="paymentMethod" className="field" value={payment} onChange={(event) => { setPayment(event.target.value); setCashChange(noCashChange); }}>{methods.map(item=><option key={item._id} value={item.method}>{paymentMethodLabel(item.method,item.name)}</option>)}</select></label>:<p role="alert" className="rounded-xl border border-gold bg-gold/10 p-4 font-bold">Este estabelecimento ainda não configurou formas de pagamento.</p>}</CheckoutSection>
+    {payment === 'CASH' && <CheckoutSection number="6" title="Troco"><CashChange draft={cashChange} setDraft={setCashChange} totalCents={quote?.totalCents} changeForCents={changeForCents} valid={cashValid}/></CheckoutSection>}
+    <CheckoutSection number={payment === 'CASH' ? '7' : '6'} title="Resumo">
+      <div className="rounded-xl bg-background p-4 text-sm">
+        <p className="flex justify-between gap-3"><span>Subtotal dos produtos</span><b>{moneyCents(subtotalCents)}</b></p>
+        <p className="mt-1 flex justify-between gap-3"><span>Taxa de entrega</span><b>{fulfillment === 'DELIVERY' && !deliveryZoneId ? 'Selecione o bairro' : moneyCents(deliveryFeeCents)}</b></p>
+        {discountCents > 0 && <p className="mt-1 flex justify-between gap-3"><span>Desconto</span><b>−{moneyCents(discountCents)}</b></p>}
+        {customerServiceFeeCents > 0 && <p className="mt-1 flex justify-between gap-3"><span>Taxa de serviço Menu Flow</span><b>{moneyCents(customerServiceFeeCents)}</b></p>}
+        {developmentFeeCents > 0 && <div className="mt-1"><DevelopmentFeeRow amountCents={developmentFeeCents} /></div>}
+        {quote && <p className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-black"><span>Total</span><span>{moneyCents(quote.totalCents)}</span></p>}
+      </div>
+      {quoteInput && !currentQuoteState && <p role="status" className="mt-3 text-sm text-stone-600">Conferindo o total do pedido…</p>}
+      {quoteError && (
+        <div className="mt-3 rounded-xl bg-danger/10 p-3 text-sm">
+          <p role="alert" className="font-bold text-danger">{quoteError}</p>
+          <button type="button" className="mt-1 min-h-11 font-bold underline" onClick={() => { setQuoteState(undefined); setQuoteRetry((attempt) => attempt + 1); }}>Conferir total novamente</button>
+        </div>
+      )}
+      {quoteChanged && <p role="alert" className="mt-3 rounded-xl bg-gold/15 p-3 text-sm font-bold text-ink">O valor do pedido mudou. Confira o novo resumo e confirme novamente.</p>}
+    </CheckoutSection>
+    {invalidReason && <p role="alert" className="mt-5 rounded-xl bg-danger/10 p-4 text-sm font-bold text-danger">{invalidReason}</p>}
+    </fieldset>
+    <div className="sticky bottom-0 -mx-1 mt-3 border-t border-border bg-surface/95 px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+      <button type="submit" disabled={submitting || Boolean(invalidReason) || !quote} className="min-h-14 w-full rounded-xl bg-ink px-4 font-black text-white disabled:opacity-50">{submitting ? 'ENVIANDO…' : quote ? `CONFIRMAR PEDIDO · ${moneyCents(quote.totalCents)}` : 'CONFIRMAR PEDIDO'}</button>
+    </div>
+  </form></ModalFrame>;
 }
 
 function CheckoutSection({number,title,children}:{number:string;title:string;children:React.ReactNode}){return <section className="mt-6"><h3 className="mb-3 text-lg font-black"><span className="mr-2 inline-grid h-7 w-7 place-items-center rounded-full bg-ink text-sm text-white">{number}</span>{title}</h3>{children}</section>}
@@ -560,6 +712,21 @@ function StatePage({ message, error = false }: { message: string; error?: boolea
   return <main className="mx-auto min-h-[60dvh] w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8"><div className={`rounded-3xl p-8 text-center ${error ? 'border border-danger/30 bg-danger/10 text-danger' : 'bg-surface'}`}>{!error && <div className="mx-auto h-48 max-w-2xl animate-pulse rounded-2xl bg-stone-200" />}<h1 className="mt-5 text-xl font-black sm:text-2xl">{message}</h1>{error && <a href="/" className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-ink px-5 font-bold text-white">Voltar para o início</a>}</div></main>;
 }
 
-function CashChange({totalCents,validChange}:{totalCents:number;validChange:(valid:boolean)=>void}){const [needs,setNeeds]=useState(false);const [value,setValue]=useState('');const changeForCents=parseMoneyToCents(value);const valid=!needs||(changeForCents!==undefined&&changeForCents>=totalCents);useEffect(()=>validChange(valid),[valid,validChange]);return <fieldset className="rounded-xl border p-4"><legend className="font-bold">Precisa de troco?</legend><div className="mt-3 flex gap-5"><label className="font-bold"><input className="mr-2 h-5 w-5 align-middle" required type="radio" name="needsChange" value="no" checked={!needs} onChange={()=>{setNeeds(false);setValue('')}}/>Não</label><label className="font-bold"><input className="mr-2 h-5 w-5 align-middle" type="radio" name="needsChange" value="yes" checked={needs} onChange={()=>setNeeds(true)}/>Sim</label></div>{needs&&<><label className="mt-4 block font-bold">Troco para quanto?<input required name="changeFor" inputMode="decimal" placeholder="R$ 50,00" value={value} onChange={e=>setValue(e.target.value)} className="field"/></label>{changeForCents!==undefined&&<p className={`mt-2 font-bold ${valid?'text-success':'text-danger'}`}>{valid?`Troco estimado: ${money((changeForCents-totalCents)/100)}`:'O valor para troco não pode ser menor que o total do pedido.'}</p>}</>}</fieldset>}
-
-function parseMoneyToCents(value:string):number|undefined{const cleaned=value.replace(/[^\d,.]/g,'').trim();if(!cleaned)return undefined;const lastComma=cleaned.lastIndexOf(','),lastDot=cleaned.lastIndexOf('.');const separator=Math.max(lastComma,lastDot);const normalized=separator>=0?`${cleaned.slice(0,separator).replace(/[.,]/g,'')}.${cleaned.slice(separator+1).replace(/[.,]/g,'')}`:cleaned;const amount=Number(normalized);return Number.isFinite(amount)?Math.round(amount*100):undefined}
+function CashChange({ draft, setDraft, totalCents, changeForCents, valid }: { draft: CashChangeDraft; setDraft: (draft: CashChangeDraft) => void; totalCents?: number; changeForCents?: number; valid: boolean }) {
+  return (
+    <fieldset className="rounded-xl border p-4">
+      <legend className="font-bold">Precisa de troco?</legend>
+      <div className="mt-3 flex gap-5">
+        <label className="font-bold"><input className="mr-2 h-5 w-5 align-middle" required type="radio" name="needsChange" value="no" checked={!draft.needsChange} onChange={() => setDraft(noCashChange)} />Não</label>
+        <label className="font-bold"><input className="mr-2 h-5 w-5 align-middle" type="radio" name="needsChange" value="yes" checked={draft.needsChange} onChange={() => setDraft({ ...draft, needsChange: true })} />Sim</label>
+      </div>
+      {draft.needsChange && <>
+        <label className="mt-4 block font-bold">
+          Troco para quanto?
+          <input required name="changeFor" inputMode="decimal" placeholder="R$ 50,00" value={draft.tendered} onChange={(event) => setDraft({ ...draft, tendered: event.target.value })} className="field" />
+        </label>
+        {changeForCents !== undefined && totalCents !== undefined && <p className={`mt-2 font-bold ${valid ? 'text-success' : 'text-danger'}`}>{valid ? `Troco estimado: ${moneyCents(changeForCents - totalCents)}` : 'O valor para troco não pode ser menor que o total do pedido.'}</p>}
+      </>}
+    </fieldset>
+  );
+}

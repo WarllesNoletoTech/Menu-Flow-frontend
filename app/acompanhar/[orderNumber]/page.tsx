@@ -2,6 +2,7 @@
 
 import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { DevelopmentFeeRow } from '../../../components/DevelopmentFeeRow';
 import { useOrderSocket } from '../../../lib/order-socket';
 import { apiUrl } from '../../../lib/api';
 import { paymentMethodLabel } from '../../../lib/payment-methods';
@@ -19,6 +20,7 @@ type Order = {
   subtotalCents: number;
   deliveryFeeCents?: number;
   customerServiceFeeCents?: number;
+  developmentFeeCents?: number;
   discountCents?: number;
   totalCents: number;
   items: Array<{
@@ -294,6 +296,7 @@ export default function Page() {
               <b>{money(order.customerServiceFeeCents)}</b>
             </p>
           )}
+          <DevelopmentFeeRow amountCents={order.developmentFeeCents} />
           {Boolean(order.discountCents) && (
             <p className="flex justify-between">
               <span>Desconto</span>
@@ -301,7 +304,7 @@ export default function Page() {
             </p>
           )}
           <p className="flex justify-between border-t pt-2 text-lg font-black">
-            <span>Total pago pelo cliente</span>
+            <span>Total do pedido</span>
             <span>{money(order.totalCents)}</span>
           </p>
         </div>

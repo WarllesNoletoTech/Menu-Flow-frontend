@@ -36,6 +36,8 @@ type SalesReport = {
     tableSessions: number;
     grossRevenueCents: number;
     grossOrderVolumeCents: number;
+    totalReceivedCents?: number;
+    developmentFeeTotalCents?: number;
     averageTicketCents: number;
     cancelledOrders: number;
     serviceFeeTotalCents: number;
@@ -47,7 +49,7 @@ type SalesReport = {
     discountsCents: number;
     products: Array<{ productName: string; quantity: number; productRevenueCents: number }>;
     categories: Array<{ categoryName: string; quantity: number; salesCents: number }>;
-    paymentMethods: Array<{ method: string; transactions: number; salesCents: number }>;
+    paymentMethods: Array<{ method: string; transactions: number; salesCents: number; totalReceivedCents?: number; developmentFeeCents?: number }>;
     fulfillments: Array<{ fulfillment: string; orders: number; salesCents: number }>;
     daily: Array<{ date: string; orders: number; salesCents: number }>;
     hourly: Array<{ hour: number; orders: number; salesCents: number }>;
@@ -170,9 +172,23 @@ export default function Page() {
   function exportCsv() {
     if (!salesReport) return;
     const rows: string[][] = [["RELATÓRIO MENU FLOW"], ["Período", range.start, range.end], []];
-    rows.push(["RESUMO"], ["Total vendido", cents(salesReport.salesMetrics.grossRevenueCents)], ["Vendas finalizadas", String(salesReport.salesMetrics.completedOrders)], ["Ticket médio", cents(salesReport.salesMetrics.averageTicketCents)], ["Taxa de serviço", cents(salesReport.salesMetrics.serviceFeeTotalCents)], ["Descontos", cents(salesReport.details.discountsCents)], []);
+    rows.push(
+      ["RESUMO"],
+      ["Total vendido", cents(salesReport.salesMetrics.grossRevenueCents)],
+      ["Total com taxas", cents(salesReport.salesMetrics.totalReceivedCents ?? salesReport.salesMetrics.grossOrderVolumeCents)],
+      ["Vendas finalizadas", String(salesReport.salesMetrics.completedOrders)],
+      ["Ticket médio", cents(salesReport.salesMetrics.averageTicketCents)],
+      ["Taxa de serviço", cents(salesReport.salesMetrics.serviceFeeTotalCents)],
+      ["Taxa de desenvolvimento", cents(salesReport.salesMetrics.developmentFeeTotalCents ?? 0)],
+      ["Descontos", cents(salesReport.details.discountsCents)],
+      [],
+    );
     rows.push(["PRODUTOS", "Quantidade", "Valor"], ...salesReport.details.products.map((item) => [item.productName, String(item.quantity), cents(item.productRevenueCents)]), []);
-    rows.push(["FORMAS DE PAGAMENTO", "Transações", "Valor"], ...salesReport.details.paymentMethods.map((item) => [paymentMethodLabel(item.method), String(item.transactions), cents(item.salesCents)]), []);
+    rows.push(
+      ["FORMAS DE PAGAMENTO", "Transações", "Vendas", "Taxa de desenvolvimento", "Total com taxas"],
+      ...salesReport.details.paymentMethods.map((item) => [paymentMethodLabel(item.method), String(item.transactions), cents(item.salesCents), cents(item.developmentFeeCents ?? 0), cents(item.totalReceivedCents ?? item.salesCents)]),
+      [],
+    );
     rows.push(["GARÇONS", "Mesas", "Pedidos", "Vendas", "Taxa de serviço"], ...salesReport.details.waiters.map((item) => [item.waiterName, String(item.tables), String(item.orders), cents(item.salesCents), cents(item.serviceFeeCents)]));
     const csv = rows.map((row) => row.map(csvCell).join(";")).join("\r\n");
     downloadBlob(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), `relatorio-${range.start}-a-${range.end}.csv`);
@@ -214,13 +230,25 @@ export default function Page() {
 
         {(tab === "OVERVIEW" || !isScreen()) && <section className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><MetricCard icon="💰" label="Total vendido" value={money(sales.grossRevenueCents)} /><MetricCard icon="🧾" label="Pedidos internos" value={number(sales.orderTickets)} /><MetricCard icon="🪑" label="Mesas fechadas" value={number(sales.tableSessions)} /><MetricCard icon="🚚" label="Taxas de entrega" value={money(details.deliveryFeesCents)} /><MetricCard icon="🏷️" label="Descontos" value={money(details.discountsCents)} /><MetricCard icon="🤵" label="Taxa de serviço" value={money(details.serviceFeeTotalCents)} /><MetricCard icon="❌" label="Cancelamentos" value={number(sales.cancelledOrders)} /><MetricCard icon="📈" label="Ticket médio" value={money(sales.averageTicketCents)} /></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <MetricCard icon="R$" label="Taxa de desenvolvimento" value={money(sales.developmentFeeTotalCents ?? 0)} note="Taxa dos pedidos concluídos no período" />
+            <MetricCard icon="💳" label="Total com taxas" value={money(sales.totalReceivedCents ?? sales.grossOrderVolumeCents)} note="Total dos pedidos concluídos e das mesas fechadas" />
+          </div>
           <div className="grid gap-4 lg:grid-cols-2"><ReportTable title="Canais de venda" headers={["Canal", "Vendas", "Valor"]} rows={details.fulfillments.map((item) => [fulfillmentLabel(item.fulfillment), number(item.orders), money(item.salesCents)])} /><ReportTable title="Categorias" headers={["Categoria", "Itens", "Valor"]} rows={details.categories.map((item) => [item.categoryName, number(item.quantity), money(item.salesCents)])} /></div>
           <div className="grid gap-4 lg:grid-cols-2"><ReportTable title="Vendas por dia" headers={["Data", "Vendas", "Valor"]} rows={details.daily.map((item) => [dateInput(item.date), number(item.orders), money(item.salesCents)])} /><ReportTable title="Vendas por horário" headers={["Horário", "Vendas", "Valor"]} rows={details.hourly.map((item) => [`${String(item.hour).padStart(2, "0")}:00`, number(item.orders), money(item.salesCents)])} /></div>
         </section>}
 
         {tab === "PRODUCTS" && <section className="space-y-4"><SectionTitle icon="🍽️" title="Produtos vendidos" subtitle="Quantidade e faturamento gerado por produto no período." /><ReportTable title="Produtos" headers={["Produto", "Quantidade", "Valor"]} rows={details.products.map((item) => [item.productName, number(item.quantity), money(item.productRevenueCents)])} /><ReportTable title="Categorias" headers={["Categoria", "Itens", "Valor"]} rows={details.categories.map((item) => [item.categoryName, number(item.quantity), money(item.salesCents)])} /></section>}
 
-        {tab === "PAYMENTS" && <section className="space-y-4"><SectionTitle icon="💳" title="Formas de pagamento" subtitle="Pagamentos mistos de mesas são separados corretamente por forma." /><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{details.paymentMethods.map((item) => <MetricCard key={item.method} icon={paymentIcon(item.method)} label={paymentMethodLabel(item.method)} value={money(item.salesCents)} note={`${number(item.transactions)} transação(ões)`} />)}</div><ReportTable title="Detalhamento" headers={["Forma", "Transações", "Valor"]} rows={details.paymentMethods.map((item) => [paymentMethodLabel(item.method), number(item.transactions), money(item.salesCents)])} /></section>}
+        {tab === "PAYMENTS" && <section className="space-y-4">
+          <SectionTitle icon="💳" title="Formas de pagamento" subtitle="Pagamentos mistos de mesas são separados corretamente por forma." />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{details.paymentMethods.map((item) => <MetricCard key={item.method} icon={paymentIcon(item.method)} label={paymentMethodLabel(item.method)} value={money(item.salesCents)} note={`${number(item.transactions)} transação(ões)`} />)}</div>
+          <ReportTable
+            title="Detalhamento"
+            headers={["Forma", "Transações", "Vendas", "Taxa de desenvolvimento", "Total com taxas"]}
+            rows={details.paymentMethods.map((item) => [paymentMethodLabel(item.method), number(item.transactions), money(item.salesCents), money(item.developmentFeeCents ?? 0), money(item.totalReceivedCents ?? item.salesCents)])}
+          />
+        </section>}
 
         {tab === "WAITERS" && <section className="space-y-4"><div className="flex flex-wrap items-end justify-between gap-3"><SectionTitle icon="🤵" title="Garçons e taxa de serviço" subtitle="Veja o geral ou filtre um garçom individualmente." /><label className="report-no-print text-sm font-bold">Garçom<select className="field !mt-1 min-w-56" value={waiterFilter} onChange={(event) => setWaiterFilter(event.target.value)}><option value="ALL">Todos os garçons</option>{details.waiters.map((item) => <option key={item.waiterId} value={item.waiterId}>{item.waiterName}</option>)}</select></label></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><MetricCard icon="🤵" label="Taxa de serviço" value={money(selectedWaiters.reduce((sum, item) => sum + item.serviceFeeCents, 0))} /><MetricCard icon="🪑" label="Mesas atendidas" value={number(selectedWaiters.reduce((sum, item) => sum + item.tables, 0))} /><MetricCard icon="🧾" label="Pedidos lançados" value={number(selectedWaiters.reduce((sum, item) => sum + item.orders, 0))} /><MetricCard icon="💰" label="Vendas das mesas" value={money(selectedWaiters.reduce((sum, item) => sum + item.salesCents, 0))} /></div><ReportTable title="Relatório por garçom" headers={["Garçom", "Mesas", "Pedidos", "Vendas", "Taxa de serviço", "Descontos"]} rows={selectedWaiters.map((item) => [item.waiterName, number(item.tables), number(item.orders), money(item.salesCents), money(item.serviceFeeCents), money(item.discountCents)])} /></section>}
 
