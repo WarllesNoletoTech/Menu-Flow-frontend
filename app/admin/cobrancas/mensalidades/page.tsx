@@ -1,4 +1,5 @@
 'use client';
+import { WeeklyDevelopmentFee } from '../../../../components/finance/WeeklyDevelopmentFee';
 
 import Link from 'next/link';
 import { CalendarDays, CreditCard, Download, Receipt, Settings2, WalletCards } from 'lucide-react';
@@ -174,6 +175,7 @@ export default function Page() {
         actions={<Link href="/admin/cobrancas/planos" className="mf-button"><Settings2 size={17} aria-hidden="true" /> Configurar faixas</Link>}
       />
       <FinanceNavigation scope="admin" current="/admin/cobrancas/mensalidades" />
+      <WeeklyDevelopmentFee request={request} admin />
 
       <Panel title="Ciclo de cobrança" description="O ciclo mensal usa o faturamento do mês anterior ao mês selecionado.">
         <div className="flex flex-wrap items-end gap-4">

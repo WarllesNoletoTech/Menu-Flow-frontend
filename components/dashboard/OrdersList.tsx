@@ -17,6 +17,7 @@ import { useDashboard } from './DashboardContext';
 
 type RestaurantRef = string | { _id:string; name?:string; tradeName?:string; city?:string; state?:string; blocked?:boolean };
 type Order = {
+  checkoutSource?:'WEB'|'AI';
   _id:string; orderNumber:string; publicToken?:string; customerName:string; phone:string;
   total:number; totalCents?:number; subtotalCents?:number; deliveryFeeCents?:number;
   customerServiceFeeCents?:number; developmentFeeCents?:number; discountCents?:number; status:string; createdAt:string;
@@ -523,7 +524,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="break-words font-heading text-lg font-extrabold">#{o.orderNumber || o._id.slice(-6)}</h3>
-          <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>
+          <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>{o.checkoutSource==='AI'&&<p className="mt-1 text-xs font-semibold text-primary">WhatsApp — IA</p>}
           {showRestaurant && restaurant && <p className="mt-1 flex items-start gap-1.5 text-sm text-text-secondary"><Store aria-hidden size={15} className="mt-0.5 shrink-0" /><span>{restaurant.tradeName || restaurant.name || 'Estabelecimento'}{restaurant.city && ` · ${restaurant.city}${restaurant.state ? ` / ${restaurant.state}` : ''}`}</span></p>}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2"><StatusBadge tone={statusTone(o.status)}>{visibleStatus}</StatusBadge>{delayed ? <StatusBadge tone="warning">Preparo acima de {preparationMinutes} min</StatusBadge> : null}</div>

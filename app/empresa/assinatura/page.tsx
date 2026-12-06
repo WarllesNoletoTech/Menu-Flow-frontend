@@ -1,4 +1,5 @@
 'use client';
+import { WeeklyDevelopmentFee } from '../../../components/finance/WeeklyDevelopmentFee';
 
 import { BadgeCheck, ChartNoAxesCombined, Download, Receipt, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -83,6 +84,7 @@ export default function Page() {
     <section className="mx-auto max-w-7xl space-y-6">
       <PageHeader title="Minha assinatura" description="Veja a faixa vigente, as mensalidades e os documentos da sua loja." />
       <FinanceNavigation scope="merchant" current="/empresa/assinatura" />
+      <WeeklyDevelopmentFee request={request} />
       {error && <p role="alert" className="rounded-xl border border-danger/30 px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
       {!data && !error && <p role="status" className="mf-card p-5 text-sm text-text-secondary">Carregando assinatura…</p>}
 

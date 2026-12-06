@@ -27,13 +27,13 @@ const NAV_GROUPS: Record<Role, Array<{ title: string; routes: string[] }>> = {
   SUPER_ADMIN: [
     { title: 'Plataforma', routes: ['/admin', '/admin/restaurantes', '/admin/pedidos', '/admin/usuarios'] },
     { title: 'Financeiro', routes: ['/admin/cobrancas', '/admin/taxa-de-desenvolvimento'] },
-    { title: 'Operação', routes: ['/admin/whatsapp', '/admin/integracoes', '/admin/notificacoes'] },
+    { title: 'Operação', routes: ['/admin/suporte', '/admin/whatsapp', '/admin/integracoes', '/admin/notificacoes'] },
     { title: 'Configuração', routes: ['/admin/banners', '/admin/tipos-estabelecimento', '/admin/conta', '/'] },
   ],
   RESTAURANT_ADMIN: [
     { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
     { title: 'Gestão', routes: ['/empresa/cardapio', '/empresa/funcionarios', '/empresa/faturamento', '/empresa/assinatura'] },
-    { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/instalar-app', '/empresa/conta'] },
+    { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
   ],
   EMPLOYEE: [
     { title: 'Operação', routes: ['/funcionario', '/funcionario/mesas', '/funcionario/pedidos'] },
@@ -51,6 +51,7 @@ function iconFor(href: string, role: Role) {
   if (href.endsWith('/usuarios') || href.endsWith('/funcionarios')) return Users;
   if (href.endsWith('/conta')) return UserRound;
   if (href.endsWith('/enderecos')) return MapPin;
+  if (href.endsWith('/suporte')) return MessageCircle;
   if (href.endsWith('/whatsapp')) return MessageCircle;
   if (href.endsWith('/integracoes')) return Truck;
   if (href.endsWith('/notificacoes')) return Bell;

@@ -8,7 +8,7 @@ import { PublicPricing } from '../components/home/PublicPricing';
 import { LEGAL_CONTACT_EMAIL } from '../components/legal/LegalPage';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Menu Flow 2.0 — Seu negócio em movimento' },
+  title: { absolute: 'Menu Flow — Seu negócio em movimento' },
   description: 'Cardápio digital, atendimento pelo WhatsApp, controle de mesas, pedidos, entregas e relatórios em uma plataforma para restaurantes e comércios.',
 };
 
@@ -53,7 +53,7 @@ export default function HomePage() {
         <div className="pointer-events-none absolute -bottom-[27rem] -right-[15rem] hidden size-[55rem] -rotate-[36deg] rounded-[45%] border-[9rem] border-primary lg:block" aria-hidden="true" />
         <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-5 py-9 sm:px-8 sm:py-14 lg:min-h-[620px] lg:grid-cols-[1.1fr_1fr] lg:gap-12 lg:px-[5%] lg:py-20 xl:gap-20">
           <div className="relative min-w-0">
-            <p className="inline-flex rounded-full bg-lime px-4 py-2 text-xs font-bold uppercase tracking-wide text-sidebar sm:px-6 sm:text-sm">Menu Flow 2.0</p>
+            <p className="inline-flex rounded-full bg-lime px-4 py-2 text-xs font-bold uppercase tracking-wide text-sidebar sm:px-6 sm:text-sm">Menu Flow</p>
             <h1 className="mt-5 max-w-[13ch] text-balance text-[clamp(2.25rem,5.1vw,4.75rem)] font-bold leading-[1.05] tracking-[-0.045em]">Seu negócio em movimento.</h1>
             <p className="mt-5 max-w-[28rem] text-base leading-relaxed text-[color:var(--mf-silver)] sm:mt-7 sm:text-xl xl:text-2xl">Venda mais. Gerencie melhor. Automatize tudo<span className="hidden sm:inline"> com uma plataforma completa para sua operação</span>.</p>
             <div className="mt-7 flex flex-wrap gap-3 sm:mt-9">
@@ -153,6 +153,8 @@ export default function HomePage() {
           </nav>
         </div>
       </footer>
+      {whatsapp && <a href={`${whatsapp}?text=${encodeURIComponent('Olá! Gostaria de conhecer o Menu Flow e solicitar uma demonstração.')}`} target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração pelo WhatsApp" className="fixed bottom-5 right-4 z-40 flex items-center gap-2 rounded-full bg-[#087b42] px-4 py-3 text-sm font-bold text-white shadow-lg ring-1 ring-white/30 hover:bg-[#066c39] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 sm:bottom-7 sm:right-7"><MessagesSquare size={23} aria-hidden="true"/><span>Solicitar demonstração</span></a>}
+      {!whatsapp && <a href="#contato" className="fixed bottom-5 right-4 z-40 rounded-full bg-primary px-4 py-3 text-sm font-bold text-white shadow-lg">Solicitar demonstração</a>}
     </main>
   );
 }

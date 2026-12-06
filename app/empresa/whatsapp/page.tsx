@@ -3,7 +3,7 @@ import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } f
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
-type Settings = { connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
+type Settings = { aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; optedOut: boolean; lastText: string; lastIncomingAt?: string };
 type Message = { _id: string; direction: string; text: string; status: string; error?: string; createdAt: string };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
@@ -57,6 +57,7 @@ export default function WhatsappPage() {
     {settings && !settings.connected && <p className="rounded-xl border border-warning/20 bg-warning/10 p-3 text-sm">Solicite ao administrador a conexão do número. Depois, ative as respostas automáticas nesta tela.</p>}
     {settings && !settings.serverReady && <p className="rounded-xl border border-warning/20 bg-warning/10 p-3 text-sm">A administração precisa concluir a configuração do WhatsApp no servidor.</p>}
 
+    {settings && <p className="rounded-xl border border-border p-3 text-sm">Modo de atendimento: <strong>{settings.aiEnabled && settings.aiReady ? 'Inteligência artificial' : 'Automático convencional'}</strong>{settings.aiEnabled && !settings.aiReady ? ' — IA indisponível no servidor; utilizando regras convencionais.' : ''}{settings.aiEnabled && settings.aiReady && settings.aiOrderPilot ? ' · Pedidos pela IA em piloto.' : ''}</p>}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
       <MetricCard label="Conversas recentes" value={inboxLoaded ? list.length : '—'} icon={<MessagesSquare size={18} />} detail="Até 100 conversas visíveis" />
       <MetricCard label="Atendimento humano" value={inboxLoaded ? pending : '—'} icon={<Headset size={18} />} detail="Conversas recentes em modo manual" />
@@ -84,7 +85,7 @@ export default function WhatsappPage() {
             <li className="py-2"><strong>Cardápio</strong><p className="text-text-secondary">Envia o link da loja.</p></li>
             <li className="py-2"><strong>Horários e endereço</strong><p className="text-text-secondary">Usa os dados do estabelecimento.</p></li>
             <li className="py-2"><strong>Entrega e retirada</strong><p className="text-text-secondary">Mostra as opções habilitadas na loja.</p></li>
-            <li className="py-2"><strong>Falar com a loja</strong><p className="text-text-secondary">Encaminha para um atendente.</p></li>
+            <li className="py-2"><strong>Acompanhar pedido (opção 5)</strong><p className="text-text-secondary">Consulta o pedido associado ao número do cliente.</p></li><li className="py-2"><strong>Falar com a loja</strong><p className="text-text-secondary">Encaminha para um atendente.</p></li>
           </ol>
           <p className="mt-4 break-all rounded-lg bg-background p-3 text-sm">{settings.menuUrl || 'Link disponível após configuração do servidor.'}</p>
           <p className="mt-4 text-sm text-text-secondary">O cliente pode escrever <b>MENU</b> para retomar o automático ou <b>SAIR</b> para pausar as mensagens.</p>

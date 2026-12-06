@@ -9,7 +9,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://menuflowapps.com'),
-  title: { default: 'Menu Flow 2.0 | Seu negócio em movimento', template: '%s | Menu Flow' },
+  title: { default: 'Menu Flow | Seu negócio em movimento', template: '%s | Menu Flow' },
   description: 'Cardápio digital, pedidos, atendimento e gestão em uma plataforma para o seu negócio.',
   applicationName: 'Menu Flow',
   manifest: '/manifest.webmanifest',
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     siteName: 'Menu Flow', locale: 'pt_BR', type: 'website',
-    title: 'Menu Flow 2.0 | Seu negócio em movimento',
+    title: 'Menu Flow | Seu negócio em movimento',
     description: 'Venda mais. Gerencie melhor. Automatize tudo.',
     images: [{ url: '/assets/branding/menu-flow-social.png', width: 1640, height: 624, alt: 'Menu Flow — Seu negócio em movimento' }],
   },

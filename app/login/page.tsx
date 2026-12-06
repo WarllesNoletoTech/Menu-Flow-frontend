@@ -1,14 +1,17 @@
 'use client';
 
-import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
+import { ArrowRight, CircleAlert, LoaderCircle, MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AuthFrame } from '../../components/auth/AuthFrame';
 import { PasswordField } from '../../components/auth/PasswordField';
 import { useAuth } from '../../components/AuthProvider';
-import { dashboardForRole, type Role, safeReturnTo } from '../../lib/auth';
+import { dashboardForRole, loginDestination, type User, safeReturnTo } from '../../lib/auth';
 import { apiUrl } from '../../lib/api';
+
+const commercialPhone = (process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP ?? '').replace(/\D/g, '');
+const commercialWhatsapp = /^55[1-9]\d{9,10}$/.test(commercialPhone) ? `https://wa.me/${commercialPhone}` : undefined;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -33,16 +36,15 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
       });
-      const body = await response.json().catch(() => null) as { accessToken?: string; user?: { id: string; name: string; role: Role; restaurantId?: string }; message?: string | string[] } | null;
-      if (!response.ok || !body?.accessToken || !body.user || !(body.user.role in dashboardForRole)) {
+      const body = await response.json().catch(() => null) as { accessToken?: string; user?: User; message?: string | string[] } | null;
+      if (!response.ok || !body?.accessToken || !body.user || !Object.prototype.hasOwnProperty.call(dashboardForRole, body.user.role)) {
         const message = Array.isArray(body?.message) ? body.message[0] : body?.message;
         setError(response.status === 401 ? 'E-mail ou senha inválidos. Verifique seus dados e tente novamente.' : message ?? 'Não foi possível entrar. Tente novamente.');
         return;
       }
       setSession({ accessToken: body.accessToken, user: body.user });
       const requested = new URLSearchParams(window.location.search).get('returnTo');
-      const requestedDestination = requested ? safeReturnTo(requested) : dashboardForRole[body.user.role];
-      const destination = body.user.role === 'RESTAURANT_ADMIN' ? '/empresa/pedidos' : requestedDestination;
+      const destination = loginDestination(body.user.role, requested);
       if (body.user.role === 'RESTAURANT_ADMIN' || destination.startsWith('/empresa')) window.location.replace(destination);
       else router.replace(destination);
     } catch {
@@ -53,7 +55,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthFrame title="Acesse seu painel" description="Entre com a conta da sua equipe ou estabelecimento.">
+    <AuthFrame title="Entre no Menu Flow" description="Use seu e-mail e senha. Identificamos automaticamente seu perfil de cliente, lojista, funcionário ou administrador.">
       <form className="space-y-5" onSubmit={login} aria-busy={loading}>
         <div><label className="text-sm font-semibold" htmlFor="email">E-mail</label><input className="field" id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
         <div><label className="text-sm font-semibold" htmlFor="password">Senha</label><PasswordField id="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
@@ -61,8 +63,13 @@ export default function LoginPage() {
         <button disabled={loading} className="mf-button mf-button--primary !min-h-12 w-full" type="submit">
           {loading ? <><LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> ENTRANDO…</> : <>ENTRAR <ArrowRight size={17} aria-hidden="true" /></>}
         </button>
-        <p className="border-t border-border pt-4 text-center text-sm text-text-secondary">Vai fazer um pedido? <Link className="font-bold text-primary underline-offset-4 hover:underline" href={`/cliente/login?returnTo=${encodeURIComponent(returnTo)}`}>Sou cliente</Link></p>
+        <p className="border-t border-border pt-4 text-center text-sm text-text-secondary">Ainda não possui conta? <Link className="font-bold text-primary underline-offset-4 hover:underline" href={`/cliente/login?register=1&returnTo=${encodeURIComponent(returnTo)}`}>Cadastrar como cliente</Link></p>
       </form>
+      <div className="mt-6 space-y-3 rounded-2xl border border-border p-4">
+        <p className="font-bold">Tem um estabelecimento?</p>
+        <p className="text-sm text-text-secondary">Conheça o Menu Flow, solicite uma demonstração ou converse com nossa equipe.</p>
+        {commercialWhatsapp ? <div className="flex flex-wrap gap-2"><a className="mf-button mf-button--primary" href={`${commercialWhatsapp}?text=${encodeURIComponent('Olá! Gostaria de solicitar uma demonstração do Menu Flow.')}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={17}/> Solicitar demonstração</a><a className="mf-button" href={`${commercialWhatsapp}?text=${encodeURIComponent('Olá! Gostaria de informações sobre o Menu Flow.')}`} target="_blank" rel="noopener noreferrer">Falar pelo WhatsApp</a></div> : <Link className="mf-button mf-button--primary" href="/#contato">Solicitar demonstração e contato</Link>}
+      </div>
     </AuthFrame>
   );
 }

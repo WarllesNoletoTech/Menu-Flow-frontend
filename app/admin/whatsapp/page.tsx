@@ -13,6 +13,7 @@ type Store = {
   displayPhone: string; phoneNumberId: string; lastError: string; lastReceivedAt?: string;
 };
 type ServerState = { ready: boolean; missing: string[]; stores: Store[] };
+type AiUsage = {model:string|null;ready:boolean;orderPilot:boolean;rows:{_id:string;restaurantName?:string;requests:number;conversations:number;orders:number;completed:number;receivedFeeCents:number;averageCostBrl:number|null;estimatedMarginBrl:number|null;inputTokens:number;outputTokens:number;estimatedCostBrl:number;unconfirmed:number;unpriced:number}[]};
 type Activity = {
   partial: boolean; conversations: number; incoming: number; outgoing: number; manual: number; automatic: number;
   daily: Array<{ date: string; incoming: number; outgoing: number }>;
@@ -34,6 +35,9 @@ export default function AdminWhatsapp() {
   const [activityError, setActivityError] = useState('');
   const [activity, setActivity] = useState<Activity>();
   const [days, setDays] = useState(14);
+  const [usage,setUsage]=useState<AiUsage>(); const [usageError,setUsageError]=useState('');
+  const loadUsage=useCallback(()=>request<AiUsage>('/whatsapp/admin/ai-usage',{cache:'no-store'}).then(setUsage).catch(e=>setUsageError(e.message)),[request]);
+  useEffect(()=>{void loadUsage()},[loadUsage]);
 
   const load = useCallback(async () => {
     try {
@@ -155,10 +159,13 @@ export default function AdminWhatsapp() {
           <ChartCard title="Mensagens enviadas por dia" data={activity.daily.map(point => ({ label: chartDate(point.date), value: point.outgoing }))} variant="line" />
         </div>
         {activity.partial && <p className="mt-3 text-sm text-text-secondary">O total cobre apenas as mensagens ainda disponíveis no histórico.</p>}
-        <p className="mt-3 text-sm text-text-secondary">Consumo de IA, pedidos convertidos e taxa de conversão estão indisponíveis no histórico de atendimento.</p>
+        <p className="mt-3 text-sm text-text-secondary">O histórico de atendimento não calcula conversão ou margem financeira. Consulte o consumo de IA abaixo.</p>
       </>}
     </Panel>
 
+    <Panel title="Consumo da inteligência artificial" description="Mês atual, por estabelecimento. Custos estimados conforme tarifas configuradas no servidor; requisições sem confirmação podem ter sido cobradas. Saldo = taxas recebidas de pedidos IA criados no mês menos custo estimado da IA; não inclui Meta, impostos ou infraestrutura." actions={<button className="mf-button" onClick={()=>void loadUsage()}>Atualizar</button>}>
+      {usageError&&<ErrorState description={usageError}/>}{usage&&<><p className="mb-3 text-sm">Modelo: {usage.model||'não configurado'} · {usage.ready?'API configurada':'IA indisponível'} · Pedidos por IA: {usage.orderPilot?'piloto habilitado':'piloto desativado'}</p><div className="overflow-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Loja</th><th>Chamadas</th><th>Tokens entrada</th><th>Tokens saída</th><th>Custo estimado</th><th>Sem confirmação</th><th>Conversas</th><th>Pedidos concluídos</th><th>Custo/pedido</th><th>Taxas recebidas</th><th>Saldo estimado</th></tr></thead><tbody>{usage.rows.map(r=><tr key={r._id} className="border-t border-border"><td className="py-2">{r.restaurantName||r._id}</td><td className="text-center">{r.requests}</td><td className="text-center">{r.inputTokens}</td><td className="text-center">{r.outputTokens}</td><td className="text-center">{r.estimatedCostBrl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}{r.unpriced>0?' (parcial)':''}</td><td className="text-center">{r.unconfirmed}</td><td className="text-center">{r.conversations}</td><td className="text-center">{r.completed}/{r.orders}</td><td className="text-center">{r.averageCostBrl===null?'—':r.averageCostBrl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td className="text-center">{(r.receivedFeeCents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td className="text-center">{r.estimatedMarginBrl===null?'—':r.estimatedMarginBrl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td></tr>)}</tbody></table>{!usage.rows.length&&<p>Nenhum consumo registrado neste mês.</p>}</div></>}
+    </Panel>
     {dialog && <Dialog title="Desconectar este número?" description="As mensagens que ainda estão na fila serão canceladas." onClose={() => setDialog(false)}>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="mf-button" onClick={() => setDialog(false)}>Manter conexão</button>

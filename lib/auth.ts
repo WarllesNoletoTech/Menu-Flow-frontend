@@ -27,7 +27,7 @@ function parseSession(value: string | null): AuthSession | null {
   if (!value) return null;
   try {
     const session = JSON.parse(value) as AuthSession;
-    if (!session.accessToken || !session.user?.role || !(session.user.role in dashboardForRole)) return null;
+    if (!session.accessToken || !session.user?.role || !Object.prototype.hasOwnProperty.call(dashboardForRole, session.user.role)) return null;
     return session;
   } catch {
     return null;
@@ -120,4 +120,14 @@ export function clearAllSessions() {
 
 export function safeReturnTo(value: string | null) {
   return value && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/';
+}
+
+/** Only allow a protected return path belonging to the authenticated role. */
+export function loginDestination(role: Role, requested: string | null) {
+  const fallback = dashboardForRole[role];
+  const path = safeReturnTo(requested);
+  const base = fallback.split('/').slice(0, 2).join('/');
+  const pathname = path.split(/[?#]/, 1)[0];
+  if (pathname === '/cliente/login' || pathname.includes('%') || pathname.split('/').some(part => part === '.' || part === '..') || /[\x00-\x1f\x7f]/.test(path)) return fallback;
+  return pathname === base || pathname.startsWith(base + '/') ? path : fallback;
 }

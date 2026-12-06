@@ -22,7 +22,7 @@ export default function InstallWaiterAppPage() {
     <PageHeader title="Menu Flow Garçom" description="Instale o aplicativo para abrir mesas e comandas diretamente no celular." />
     <div className="grid gap-4 md:grid-cols-[1.1fr_.9fr]">
       <Panel>
-        <div className="mb-5 flex items-center gap-3"><BrandLogo variant="symbol" className="w-12 rounded-xl" /><div><h2 className="font-extrabold">Aplicativo do salão</h2><p className="text-sm text-text-secondary">Menu Flow 2.0</p></div></div>
+        <div className="mb-5 flex items-center gap-3"><BrandLogo variant="symbol" className="w-12 rounded-xl" /><div><h2 className="font-extrabold">Aplicativo do salão</h2><p className="text-sm text-text-secondary">Menu Flow</p></div></div>
         {installed ? <StatusBadge tone="success">Instalado neste dispositivo</StatusBadge>
           : standalone && runtimeMode !== 'garcom' ? <StatusBadge tone="warning">Abra no navegador para instalar o app do garçom</StatusBadge>
           : <button type="button" onClick={() => void startInstall()} className="mf-button mf-button--primary"><Download size={17} aria-hidden /> {canInstall ? 'Instalar Menu Flow Garçom' : 'Preparar instalação'}</button>}

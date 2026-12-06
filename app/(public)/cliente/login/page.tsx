@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../../components/AuthProvider';
@@ -23,6 +23,8 @@ export default function CustomerLoginPage() {
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('register') === '1') setRegister(true); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

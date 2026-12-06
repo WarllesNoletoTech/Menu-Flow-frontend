@@ -65,3 +65,12 @@ test('migra a sessão única antiga sem misturar cliente e lojista', () => {
   assert.equal(auth.getCustomerSession()?.accessToken, 'customer-token');
   assert.equal(localStorage.getItem('menu-flow.auth-session'), null);
 });
+
+test('login unificado redireciona os quatro perfis e impede retorno a outro painel',()=>{
+  assert.equal(auth.loginDestination('SUPER_ADMIN','/empresa/pedidos'),'/admin');
+  assert.equal(auth.loginDestination('RESTAURANT_ADMIN','/admin'),'/empresa/pedidos');
+  assert.equal(auth.loginDestination('EMPLOYEE','/funcionario/mesas'),'/funcionario/mesas');
+  assert.equal(auth.loginDestination('CUSTOMER','/cliente/pedidos'),'/cliente/pedidos');
+  assert.equal(auth.loginDestination('CUSTOMER','/cliente/login'),'/cliente');
+  for(const bad of ['//evil.test','/cliente/../admin','/cliente/%2e%2e/admin','/cliente\\evil'])assert.equal(auth.loginDestination('CUSTOMER',bad),'/cliente');
+});
