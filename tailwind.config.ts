@@ -1,28 +1,35 @@
 import type { Config } from 'tailwindcss';
 
+const token = (key: string) => `rgb(var(--mf-${key}-rgb) / <alpha-value>)`;
+
 export default {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        ink: 'var(--mf-primary)',
-        lime: 'var(--mf-accent)',
-        primary: 'var(--mf-primary)',
-        'primary-hover': 'var(--mf-primary-hover)',
-        accent: 'var(--mf-accent)',
-        gold: 'var(--mf-gold)',
-        sidebar: 'var(--mf-sidebar)',
-        'sidebar-hover': 'var(--mf-sidebar-hover)',
-        background: 'var(--mf-background)',
-        surface: 'var(--mf-surface)',
-        'text-primary': 'var(--mf-text-primary)',
-        'text-secondary': 'var(--mf-text-secondary)',
-        border: 'var(--mf-border)',
-        success: 'var(--mf-success)',
-        warning: 'var(--mf-warning)',
-        danger: 'var(--mf-danger)',
+        ink: token('primary'),
+        lime: token('accent'),
+        primary: token('primary'),
+        'primary-hover': token('primary-hover'),
+        accent: token('accent'),
+        gold: token('gold'),
+        sidebar: token('sidebar'),
+        'sidebar-hover': token('sidebar-hover'),
+        background: token('background'),
+        surface: token('surface'),
+        'text-primary': token('text-primary'),
+        'text-secondary': token('text-secondary'),
+        border: token('border'),
+        success: token('success'),
+        warning: token('warning'),
+        danger: token('danger'),
+        info: token('info'),
       },
-      boxShadow: { soft: '0 10px 30px rgb(41 37 36 / 0.08)' },
+      fontFamily: {
+        sans: ['var(--mf-font-body)'],
+        heading: ['var(--mf-font-heading)'],
+      },
+      boxShadow: { soft: 'var(--mf-shadow)' },
     },
   },
   plugins: [],

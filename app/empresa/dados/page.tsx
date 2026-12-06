@@ -1,9 +1,12 @@
 'use client';
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Pencil, Store } from 'lucide-react';
+import Link from 'next/link';
 import { ImageUrlField } from '../../../components/admin/ImageUrlField';
 import { LocationSelects } from '../../../components/locations/LocationSelects';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
+import { PageHeader, Panel } from '../../../components/ui/dashboard';
 import type { Establishment } from '../../../components/empresa/types';
 import { legacyEstablishmentLabel } from '../../../lib/public-restaurants';
 
@@ -19,22 +22,14 @@ const editableKeys: EditableKey[] = [
 ];
 
 function SectionCard({ title, description, children, className = '' }: { title: string; description?: string; children: ReactNode; className?: string }) {
-  return (
-    <section className={`rounded-[28px] border border-border bg-surface p-5 shadow-sm sm:p-6 ${className}`}>
-      <div className="mb-5 border-b border-border/80 pb-4">
-        <h3 className="text-lg font-black tracking-tight text-stone-900">{title}</h3>
-        {description && <p className="mt-1 text-sm leading-6 text-stone-500">{description}</p>}
-      </div>
-      {children}
-    </section>
-  );
+  return <Panel title={title} description={description} className={className}>{children}</Panel>;
 }
 
 function ReadValue({ label, value, wide = false }: { label: string; value?: string; wide?: boolean }) {
   return (
     <div className={wide ? 'sm:col-span-2' : ''}>
-      <dt className="text-[11px] font-black uppercase tracking-[.14em] text-stone-400">{label}</dt>
-      <dd className="mt-1.5 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6 text-stone-800">{value || 'Não informado'}</dd>
+      <dt className="text-xs font-medium text-text-secondary">{label}</dt>
+      <dd className="mt-1.5 whitespace-pre-wrap break-words text-sm font-semibold leading-6">{value || 'Não informado'}</dd>
     </div>
   );
 }
@@ -111,29 +106,18 @@ export default function Page() {
   );
 
   return (
-    <section className="mx-auto w-full max-w-6xl pb-8">
-      <header className="relative overflow-hidden rounded-[30px] border border-border bg-surface p-5 shadow-sm sm:p-7">
-        <div className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-accent/10 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.14em] text-primary">Perfil da loja</span>
-            <h2 className="mt-3 text-2xl font-black tracking-tight text-stone-900 sm:text-3xl">Dados da empresa</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-500">Mantenha seus dados, identidade visual e informações públicas da loja sempre atualizados.</p>
-          </div>
-          {!editing && (
-            <button
-              type="button"
-              onClick={() => { reset(); setEditing(true); setMessage(''); }}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-2xl bg-ink px-5 py-3 text-sm font-black text-white shadow-sm hover:-translate-y-0.5 hover:shadow-soft"
-            >
-              Editar dados
-            </button>
-          )}
-        </div>
-      </header>
+    <section className="space-y-5 pb-8">
+      <PageHeader title="Dados da empresa" description="Organize as informações e os materiais que aparecem no seu cardápio público." actions={!editing && <>
+        <Link href={`/${establishment.slug}`} target="_blank" rel="noopener noreferrer" className="mf-button">Ver loja <ArrowUpRight size={16} aria-hidden /></Link>
+        <button type="button" onClick={() => { reset(); setEditing(true); setMessage(''); }} className="mf-button mf-button--primary"><Pencil size={16} aria-hidden /> Editar dados</button>
+      </>} />
+      <div className="mf-card flex min-w-0 items-center gap-3 p-4">
+        <span className="mf-icon-box shrink-0" aria-hidden><Store size={19} /></span>
+        <div className="min-w-0"><strong className="break-words">{establishment.tradeName || establishment.name}</strong><p className="mt-0.5 text-sm text-text-secondary">{[establishment.city, establishment.state].filter(Boolean).join(' / ') || 'Localização pendente'}</p></div>
+      </div>
 
       {!editing ? (
-        <div className="mt-5 grid gap-5 xl:grid-cols-2">
+        <div className="grid gap-5 xl:grid-cols-2">
           <SectionCard title="Informações básicas" description="Dados exibidos e usados para identificar seu estabelecimento.">
             <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
               <ReadValue label="Nome" value={establishment.name} />
@@ -171,8 +155,8 @@ export default function Page() {
             </dl>
           </SectionCard>
 
-          <SectionCard title="Identidade visual" description="Logo e banners exibidos para seus clientes." className="xl:col-span-2">
-            <div className="grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)_300px]">
+          <SectionCard title="Identidade visual" description="Prévia da logo e dos banners exibidos para os clientes." className="order-first xl:col-span-2">
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1.1fr)]">
               <div>
                 <p className="text-[11px] font-black uppercase tracking-[.14em] text-stone-400">Logo</p>
                 <div className="mt-3 flex min-h-40 items-center justify-center rounded-3xl border border-border bg-background/70 p-4">
@@ -202,7 +186,7 @@ export default function Page() {
           </SectionCard>
         </div>
       ) : (
-        <form onSubmit={save} className="mt-5 grid gap-5">
+        <form onSubmit={save} className="grid gap-5 xl:grid-cols-2">
           <SectionCard title="Informações básicas" description="Edite os dados principais da sua loja.">
             <div className="grid gap-4 md:grid-cols-2">
               {field('name', 'Nome *', 'text', true)}
@@ -236,7 +220,7 @@ export default function Page() {
             </div>
           </SectionCard>
 
-          <SectionCard title="Identidade visual" description="Use imagens diferentes para computador e celular para preservar a composição e a legibilidade.">
+          <SectionCard title="Identidade visual" description="Escolha banners para computador e celular." className="xl:col-span-2">
             <div className="grid gap-6 xl:grid-cols-2">
               <div className="xl:col-span-2 xl:max-w-md">
                 <ImageUrlField label="URL da logo" type="logo" value={String(form.logoUrl ?? '')} onChange={(logoUrl) => set('logoUrl', logoUrl)} />
@@ -246,9 +230,9 @@ export default function Page() {
             </div>
           </SectionCard>
 
-          <div className="sticky bottom-3 z-20 flex flex-col-reverse gap-3 rounded-2xl border border-border bg-surface/95 p-3 shadow-soft backdrop-blur sm:flex-row sm:justify-end">
-            <button type="button" disabled={busy} onClick={() => { reset(); setEditing(false); setMessage(''); }} className="min-h-11 rounded-xl border border-border bg-white px-6 py-3 text-sm font-black text-stone-700 hover:bg-background disabled:opacity-60">Cancelar</button>
-            <button type="submit" disabled={busy} className="min-h-11 rounded-xl bg-ink px-6 py-3 text-sm font-black text-white shadow-sm hover:-translate-y-0.5 hover:shadow-soft disabled:translate-y-0 disabled:opacity-60">{busy ? 'Salvando…' : 'Salvar alterações'}</button>
+          <div className="mf-card sticky bottom-20 z-20 flex flex-col-reverse gap-3 p-3 sm:flex-row sm:justify-end lg:bottom-3 xl:col-span-2">
+            <button type="button" disabled={busy} onClick={() => { reset(); setEditing(false); setMessage(''); }} className="mf-button">Cancelar</button>
+            <button type="submit" disabled={busy} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar alterações'}</button>
           </div>
         </form>
       )}

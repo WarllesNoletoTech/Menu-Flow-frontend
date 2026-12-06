@@ -16,7 +16,11 @@ export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: un
     let cancelled = false;
     const connect = () => {
       if (cancelled || !window.io) return;
-      socket = window.io(API_BASE_URL, { auth: { token }, transports: ['websocket', 'polling'] });
+      const sameOrigin = API_BASE_URL.startsWith('/') && !API_BASE_URL.startsWith('//');
+      socket = window.io(sameOrigin ? window.location.origin : API_BASE_URL, {
+        auth: { token }, transports: ['websocket', 'polling'],
+        ...(sameOrigin && { path: `${API_BASE_URL}/socket.io` }),
+      });
       socket.on('order.created', value => onEvent('created', value));
       socket.on('order.updated', value => onEvent('updated', value));
     };

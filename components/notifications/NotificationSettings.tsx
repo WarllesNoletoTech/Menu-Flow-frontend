@@ -1,4 +1,6 @@
 'use client';
+
+import { Bell, BellRing, Check, CircleHelp, MonitorSmartphone, Radio, ShieldAlert, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   defaultNotificationPreferences,
@@ -13,8 +15,11 @@ import {
   type NotificationPreferences,
   type NotificationSettingsResponse,
 } from '../../lib/notifications';
+import { ErrorState, LoadingState, MetricCard, Panel, StatusBadge } from '../ui/dashboard';
 
 type PermissionState = NotificationPermission | 'unsupported';
+type Notice = { message: string; error?: boolean };
+
 const initialSettings: NotificationSettingsResponse = {
   ...defaultNotificationPreferences,
   deviceCount: 0,
@@ -26,54 +31,76 @@ export function NotificationSettings({ audience }: { audience: 'admin' | 'lojist
   const [settings, setSettings] = useState<NotificationSettingsResponse>(initialSettings);
   const [permission, setPermission] = useState<PermissionState>('default');
   const [deviceSubscribed, setDeviceSubscribed] = useState(false);
+  const [checkingDevice, setCheckingDevice] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState<Notice>();
 
-  const refreshDevice = useCallback(async () => {
-    setPermission(notificationPermission());
-    setDeviceSubscribed(await hasActivePushSubscription().catch(() => false));
+  const refreshDevice = useCallback(async (available: boolean, autoRegister = false) => {
+    const browserPermission = notificationPermission();
+    setPermission(browserPermission);
+    if (!available || browserPermission !== 'granted') {
+      setDeviceSubscribed(false);
+      return;
+    }
+    setCheckingDevice(true);
+    try {
+      if (autoRegister && await ensureCurrentDeviceSubscription().catch(() => false)) {
+        const next = await getNotificationPreferences().catch(() => undefined);
+        if (next) setSettings((current) => ({ ...current, deviceCount: next.deviceCount }));
+      }
+      setDeviceSubscribed(await hasActivePushSubscription().catch(() => false));
+    } finally {
+      setCheckingDevice(false);
+    }
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
-      let saved = await getNotificationPreferences();
-      if (saved.enabled && saved.pushAvailable && notificationPermission() === 'granted') {
-        await ensureCurrentDeviceSubscription().catch(() => undefined);
-        saved = await getNotificationPreferences();
-      }
+      const saved = await getNotificationPreferences();
       setSettings(saved);
-      await refreshDevice();
+      void refreshDevice(saved.pushAvailable, saved.enabled);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível carregar as preferências.');
-    } finally { setLoading(false); }
+      setLoadError(error instanceof Error ? error.message : 'Não foi possível carregar as preferências.');
+    } finally {
+      setLoading(false);
+    }
   }, [refreshDevice]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const focus = () => { void refreshDevice(); };
-    window.addEventListener('focus', focus);
-    return () => window.removeEventListener('focus', focus);
-  }, [refreshDevice]);
+    const onFocus = () => { void refreshDevice(settings.pushAvailable); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshDevice, settings.pushAvailable]);
 
-  const change = async (key: keyof NotificationPreferences, value: boolean) => {
+  function applyPreferences(next: NotificationSettingsResponse) {
+    setSettings(next);
+    window.dispatchEvent(new CustomEvent('menu-flow:notification-preferences', { detail: next }));
+  }
+
+  async function change(key: keyof NotificationPreferences, value: boolean) {
     const before = settings;
     setSettings({ ...settings, [key]: value });
-    setSaving(true); setMessage('');
+    setSaving(true);
+    setNotice(undefined);
     try {
-      const saved = await updateNotificationPreferences({ [key]: value });
-      setSettings(saved);
-      window.dispatchEvent(new CustomEvent('menu-flow:notification-preferences', { detail: saved }));
-      setMessage('Preferências salvas.');
+      applyPreferences(await updateNotificationPreferences({ [key]: value }));
+      setNotice({ message: 'Preferências salvas.' });
     } catch (error) {
       setSettings(before);
-      setMessage(error instanceof Error ? error.message : 'Não foi possível salvar.');
-    } finally { setSaving(false); }
-  };
+      setNotice({ message: error instanceof Error ? error.message : 'Não foi possível salvar.', error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  const enableDevice = async () => {
-    setSaving(true); setMessage('');
+  async function enableDevice() {
+    setSaving(true);
+    setNotice(undefined);
     try {
       if (!settings.pushAvailable) throw new Error('O OneSignal ainda não está disponível no servidor.');
       await subscribeCurrentDevice();
@@ -81,96 +108,127 @@ export function NotificationSettings({ audience }: { audience: 'admin' | 'lojist
       setDeviceSubscribed(true);
       let next = await getNotificationPreferences();
       if (!next.enabled) next = await updateNotificationPreferences({ enabled: true });
-      setSettings(next);
-      window.dispatchEvent(new CustomEvent('menu-flow:notification-preferences', { detail: next }));
-      setMessage('Notificações ativadas neste dispositivo. O OneSignal enviará a mensagem de boas-vindas na primeira inscrição.');
+      applyPreferences(next);
+      setNotice({ message: 'Notificações ativadas neste dispositivo.' });
     } catch (error) {
       setPermission(notificationPermission());
-      setMessage(error instanceof Error ? error.message : 'Não foi possível ativar as notificações.');
-    } finally { setSaving(false); }
-  };
+      setNotice({ message: error instanceof Error ? error.message : 'Não foi possível ativar as notificações.', error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  const disableDevice = async () => {
-    setSaving(true); setMessage('');
+  async function disableDevice() {
+    setSaving(true);
+    setNotice(undefined);
     try {
       await unsubscribeCurrentDevice();
       setDeviceSubscribed(false);
       setSettings(await getNotificationPreferences());
-      setMessage('Notificações desativadas neste dispositivo.');
+      setNotice({ message: 'Notificações desativadas neste dispositivo.' });
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível desativar neste dispositivo.');
-    } finally { setSaving(false); }
-  };
+      setNotice({ message: error instanceof Error ? error.message : 'Não foi possível desativar neste dispositivo.', error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  const testDevice = async () => {
-    setSaving(true); setMessage('');
+  async function testDevice() {
+    setSaving(true);
+    setNotice(undefined);
     try {
-      const result = await sendTestPush();
-      setMessage(result.sent > 0 ? `Teste enviado para ${result.sent} dispositivo${result.sent === 1 ? '' : 's'}.` : 'Nenhum dispositivo ativo recebeu o teste.');
+      const { sent } = await sendTestPush();
+      setNotice({ message: sent ? `Teste enviado para ${sent} dispositivo${sent === 1 ? '' : 's'}.` : 'Nenhum dispositivo ativo recebeu o teste.' });
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível enviar o teste.');
-    } finally { setSaving(false); }
-  };
+      setNotice({ message: error instanceof Error ? error.message : 'Não foi possível enviar o teste.', error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  if (loading) return <div className="h-52 animate-pulse rounded-[28px] bg-stone-200" />;
+  if (loading) return <LoadingState label="Carregando preferências de notificação" />;
+  if (loadError) return <ErrorState description={loadError} retry={() => void load()} />;
 
   return (
     <div className="space-y-5">
-      <section className="mf-panel rounded-[30px] p-5 sm:p-7">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-[11px] font-black uppercase tracking-[.18em] text-primary">Central de notificações</p>
-            <h2 className="mt-2 text-2xl font-black text-stone-900">Receber avisos do Menu Flow</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-500">Pause ou ative todos os avisos desta conta sem interferir na atualização da tela de pedidos.</p>
-          </div>
-          <Toggle checked={settings.enabled} disabled={saving} onChange={(value) => void change('enabled', value)} label={settings.enabled ? 'Ativadas' : 'Desativadas'} />
-        </div>
-      </section>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <MetricCard label="Alertas da conta" value={settings.enabled ? 'Ativos' : 'Pausados'} icon={<Bell size={19} />} />
+        <MetricCard label="Dispositivos inscritos" value={settings.pushAvailable ? settings.deviceCount : '—'} icon={<MonitorSmartphone size={19} />} detail="Inscrições da sua conta" />
+        <MetricCard label="Serviço de notificações" value={settings.pushAvailable ? 'Disponível' : 'Indisponível'} icon={<Radio size={19} />} detail="OneSignal" />
+      </div>
 
-      <section className="rounded-[30px] border border-border/90 bg-white p-5 shadow-sm sm:p-7">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h3 className="text-lg font-black text-stone-900">Notificações no celular ou PC</h3>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-stone-500">Ative o Push do OneSignal neste celular ou PC. Os avisos são enviados pelo sistema do aparelho, inclusive com o Menu Flow fechado; não usamos aviso interno do painel. A conta de cliente continua separada da conta do lojista.</p>
-          </div>
-          {settings.pushAvailable && <span className="whitespace-nowrap rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-black text-emerald-700">OneSignal conectado · {settings.deviceCount} {settings.deviceCount === 1 ? 'dispositivo' : 'dispositivos'}</span>}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
+      {notice && (notice.error
+        ? <ErrorState description={notice.message} />
+        : <p role="status" className="flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm text-success"><Check aria-hidden size={18} />{notice.message}</p>)}
+
+      <Panel title="Alertas da conta" description="Ative ou pause os avisos. O painel de pedidos continua recebendo atualizações." actions={(
+        <label className="inline-flex items-center gap-3 text-sm font-semibold">
+          {settings.enabled ? 'Ativados' : 'Pausados'}
+          <Switch label="Receber alertas do Menu Flow" checked={settings.enabled} disabled={saving} onChange={(value) => void change('enabled', value)} />
+        </label>
+      )}>{null}</Panel>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,.92fr)_minmax(0,1.08fr)]">
+        <Panel title="Neste dispositivo" description="Receba alertas no celular ou computador, mesmo com o painel fechado.">
           {!settings.pushAvailable ? (
-            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">O OneSignal ainda não está disponível no backend. Confirme a chave da API no Heroku e publique novamente.</p>
+            <DeviceNote tone="warning">O serviço OneSignal está indisponível no servidor.</DeviceNote>
           ) : permission === 'denied' ? (
-            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">O navegador bloqueou as notificações. Libere a permissão nas configurações do site e volte a esta tela.</p>
+            <DeviceNote tone="warning">O navegador bloqueou os alertas. Libere a permissão nas configurações do site.</DeviceNote>
           ) : permission === 'unsupported' ? (
-            <p className="rounded-2xl bg-stone-100 px-4 py-3 text-sm font-semibold text-stone-600">Este navegador ou modo de navegação não oferece notificações push.</p>
+            <DeviceNote>Este navegador ou modo de navegação não oferece notificações push.</DeviceNote>
+          ) : checkingDevice ? (
+            <p role="status" className="text-sm text-text-secondary">Verificando a inscrição deste dispositivo…</p>
           ) : deviceSubscribed ? (
-            <>
-              <span className="rounded-full bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700">✓ Ativadas neste dispositivo</span>
-              <button type="button" disabled={saving} onClick={() => void testDevice()} className="rounded-xl border border-border px-4 py-2.5 text-sm font-black text-stone-700 hover:bg-stone-50 disabled:opacity-50">Testar notificação</button>
-              <button type="button" disabled={saving} onClick={() => void disableDevice()} className="rounded-xl border border-red-200 px-4 py-2.5 text-sm font-black text-red-700 hover:bg-red-50 disabled:opacity-50">Desativar neste dispositivo</button>
-            </>
+            <div className="space-y-4">
+              <StatusBadge tone="success">Alertas ativados neste dispositivo</StatusBadge>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={saving} onClick={() => void testDevice()} className="mf-button"><BellRing aria-hidden size={16} /> Testar notificação</button>
+                <button type="button" disabled={saving} onClick={() => void disableDevice()} className="mf-button"><VolumeX aria-hidden size={16} /> Desativar</button>
+              </div>
+            </div>
           ) : (
-            <button type="button" disabled={saving} onClick={() => void enableDevice()} className="rounded-xl bg-primary px-5 py-3 text-sm font-black text-white shadow-sm disabled:opacity-50">{saving ? 'Ativando…' : 'Ativar neste dispositivo'}</button>
+            <div className="space-y-4">
+              <StatusBadge>Dispositivo sem inscrição</StatusBadge>
+              <div><button type="button" disabled={saving} onClick={() => void enableDevice()} className="mf-button mf-button--primary"><BellRing aria-hidden size={16} /> {saving ? 'Ativando…' : 'Ativar neste dispositivo'}</button></div>
+            </div>
           )}
-        </div>
-      </section>
+        </Panel>
 
-      <section className="rounded-[30px] border border-border/90 bg-white p-5 shadow-sm sm:p-7">
-        <h3 className="text-lg font-black text-stone-900">Quais avisos receber</h3>
-        <p className="mt-1 text-sm text-stone-500">Escolha os eventos que realmente precisam chamar sua atenção.</p>
-        <div className="mt-5 divide-y divide-border rounded-2xl border border-border">
-          <PreferenceRow title="Novo pedido" description={audience === 'admin' ? 'Avisa quando qualquer estabelecimento receber um novo pedido.' : 'Avisa imediatamente quando sua loja receber um novo pedido.'} checked={settings.newOrder} disabled={!settings.enabled || saving} onChange={(value) => void change('newOrder', value)} />
-          <PreferenceRow title="Pedido cancelado ou recusado" description="Avisa quando um pedido for cancelado ou recusado." checked={settings.orderCancelled} disabled={!settings.enabled || saving} onChange={(value) => void change('orderCancelled', value)} />
-          <PreferenceRow title="Mudanças de status" description="Avisa sobre alterações como aceito, em preparo, pronto e finalizado." checked={settings.orderStatus} disabled={!settings.enabled || saving} onChange={(value) => void change('orderStatus', value)} />
-        </div>
-      </section>
-      {message && <p className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-stone-600 shadow-sm" aria-live="polite">{message}</p>}
+        <Panel title="Eventos monitorados" description="Escolha os avisos da sua conta.">
+          <div className="divide-y divide-border rounded-xl border border-border">
+            <PreferenceRow title="Novo pedido" description={audience === 'admin' ? 'Pedidos de qualquer estabelecimento da plataforma.' : 'Pedidos recebidos pelo seu estabelecimento.'} checked={settings.newOrder} disabled={!settings.enabled || saving} onChange={(value) => void change('newOrder', value)} />
+            <PreferenceRow title="Pedido cancelado ou recusado" description="Alterações que interrompem um pedido." checked={settings.orderCancelled} disabled={!settings.enabled || saving} onChange={(value) => void change('orderCancelled', value)} />
+            <PreferenceRow title="Mudanças de status" description="Aceitação, preparo, pedido pronto e finalização." checked={settings.orderStatus} disabled={!settings.enabled || saving} onChange={(value) => void change('orderStatus', value)} />
+          </div>
+        </Panel>
+      </div>
     </div>
   );
 }
 
-function PreferenceRow({title,description,checked,disabled,onChange}:{title:string;description:string;checked:boolean;disabled:boolean;onChange:(value:boolean)=>void}){
-  return <label className={`flex cursor-pointer items-center justify-between gap-4 p-4 sm:p-5 ${disabled?'opacity-55':''}`}><span><span className="block font-black text-stone-900">{title}</span><span className="mt-1 block text-sm leading-5 text-stone-500">{description}</span></span><input type="checkbox" className="h-5 w-5 accent-primary" checked={checked} disabled={disabled} onChange={(event)=>onChange(event.target.checked)}/></label>
+function DeviceNote({ children, tone }: { children: string; tone?: 'warning' }) {
+  const Icon = tone === 'warning' ? ShieldAlert : CircleHelp;
+  return <p className={`flex items-start gap-2 rounded-xl bg-background p-3 text-sm ${tone === 'warning' ? 'text-warning' : 'text-text-secondary'}`}><Icon aria-hidden size={17} className="mt-0.5 shrink-0" />{children}</p>;
 }
-function Toggle({checked,disabled,onChange,label}:{checked:boolean;disabled:boolean;onChange:(value:boolean)=>void;label:string}){
-  return <label className="inline-flex cursor-pointer items-center gap-3"><span className="text-sm font-black text-stone-700">{label}</span><input type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={(event)=>onChange(event.target.checked)}/><span className="relative h-7 w-12 rounded-full bg-stone-300 transition peer-checked:bg-primary after:absolute after:left-1 after:top-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-5" /></label>
+
+function PreferenceRow({ title, description, checked, disabled, onChange }: {
+  title: string; description: string; checked: boolean; disabled: boolean; onChange: (value: boolean) => void;
+}) {
+  return (
+    <label className="flex min-w-0 items-center justify-between gap-3 p-3 sm:p-4">
+      <span><span className="block text-sm font-semibold">{title}</span><span className="mt-1 block text-xs leading-5 text-text-secondary">{description}</span></span>
+      <Switch label={title} checked={checked} disabled={disabled} onChange={onChange} />
+    </label>
+  );
+}
+
+function Switch({ label, checked, disabled, onChange }: {
+  label: string; checked: boolean; disabled: boolean; onChange: (value: boolean) => void;
+}) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <input role="switch" aria-label={label} type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span aria-hidden className="relative h-7 w-12 cursor-pointer rounded-full border border-border bg-background transition after:absolute after:left-1 after:top-[3px] after:h-5 after:w-5 after:rounded-full after:bg-text-secondary after:transition peer-checked:border-primary peer-checked:bg-primary peer-checked:after:translate-x-4 peer-checked:after:bg-surface peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-60" />
+    </span>
+  );
 }

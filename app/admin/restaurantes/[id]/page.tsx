@@ -1,19 +1,22 @@
 'use client';
 
 import Link from 'next/link';
+import { ArrowLeft, ArrowUpRight, CalendarClock, CircleDollarSign, ClipboardList, CreditCard, MapPin, Settings, Truck, Users } from 'lucide-react';
 import { FormEvent, use, useCallback, useEffect, useState } from 'react';
 import { PAYMENT_METHOD_LABELS, paymentMethodLabel } from '../../../../lib/payment-methods';
 import { developmentFeeModeLabels, formatDevelopmentFee, type DevelopmentSettings, type DevelopmentSettingsForm } from '../../../../lib/development-fee';
 import { BusinessHoursEditor } from '../../../../components/empresa/BusinessHoursEditor';
 import { CatalogManager } from '../../../../components/empresa/CatalogManager';
 import { useDashboard } from '../../../../components/dashboard/DashboardContext';
+import { EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../../components/ui/dashboard';
+import { adminCount, moneyCents } from '../../../../lib/admin-analytics';
 
 type Zone = { _id: string; name: string; coverageType?: 'ALL' | 'SPECIFIC'; fee: number; feeCents?: number; active: boolean };
 type Payment = { _id: string; name: string; method: string; active: boolean };
 type Detail = {
-  establishment: { _id: string; name: string; tradeName?: string; slug: string; city?: string; state?: string; address?: string; mapUrl?: string; pickupInstructions?: string; open?: boolean };
+  establishment: { _id: string; name: string; tradeName?: string; slug: string; city?: string; state?: string; address?: string; mapUrl?: string; pickupInstructions?: string; open?: boolean; blocked?: boolean };
   owner?: { name: string; email: string } | null;
-  settings?: { minimumOrder?: number; preparationMinutes?: number; pickupEnabled?: boolean; deliveryEnabled?: boolean; tableServiceEnabled?: boolean; waiterAppEnabled?: boolean; serviceFeePercent?: number; qrOrderingEnabled?: boolean; qrRequireWaiterApproval?: boolean };
+  settings?: { minimumOrder?: number; preparationMinutes?: number; pickupEnabled?: boolean; deliveryEnabled?: boolean; rappidexEnabled?: boolean; tableServiceEnabled?: boolean; waiterAppEnabled?: boolean; serviceFeePercent?: number; qrOrderingEnabled?: boolean; qrRequireWaiterApproval?: boolean };
   developmentSettings: DevelopmentSettings;
   deliveryZones: Zone[];
   paymentMethods: Payment[];
@@ -233,133 +236,201 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   }
 
   const establishment = detail?.establishment;
-  const activeZones = detail?.deliveryZones?.filter((item) => item.active) ?? [];
-  const activePayments = detail?.paymentMethods?.filter((method) => method.active) ?? [];
-  const services = [detail?.settings?.pickupEnabled && 'Retirada', detail?.settings?.deliveryEnabled && 'Entrega'].filter(Boolean).join(' e ') || 'Não configurado';
   const deliveryZones = detail?.deliveryZones ?? [];
   const paymentMethods = detail?.paymentMethods ?? [];
+  const activeZones = deliveryZones.filter(item => item.active);
+  const activePayments = paymentMethods.filter(method => method.active);
   const developmentSettings = detail?.developmentSettings;
   const developmentForm = developmentDraft ?? developmentSettings;
+  const services = [
+    config.pickupEnabled && 'Retirada', config.deliveryEnabled && 'Entrega', config.tableServiceEnabled && 'Mesas',
+  ].filter(Boolean).join(', ') || 'Não configurado';
+  const sections = [
+    { id: 'overview', label: 'Visão geral', icon: ClipboardList },
+    { id: 'settings', label: 'Configurações', icon: Settings },
+    { id: 'hours', label: 'Horários', icon: CalendarClock },
+    { id: 'catalog', label: 'Cardápio', icon: ClipboardList },
+  ] as const;
 
   return (
-    <section className="mx-auto max-w-7xl space-y-6">
-      <header className="mf-panel rounded-[32px] px-5 py-6 sm:px-6 lg:px-8">
-        <Link href="/admin/restaurantes" className="inline-flex items-center gap-2 text-sm font-black text-stone-500 transition hover:text-primary">← Voltar para estabelecimentos</Link>
-        <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0"><span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.16em] text-primary">Gestão do estabelecimento</span><h1 className="mt-3 break-words text-3xl font-black tracking-tight text-stone-900 sm:text-[2.35rem]">{establishment?.tradeName || establishment?.name || 'Estabelecimento'}</h1><p className="mt-2 text-sm font-semibold text-stone-500">/{establishment?.slug || 'carregando'}</p></div>
-          {establishment?.slug && <Link href={`/${establishment.slug}`} className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-border bg-white px-5 text-sm font-black text-stone-700 shadow-sm">Abrir loja pública ↗</Link>}
-        </div>
-      </header>
+    <section className="space-y-6">
+      <Link href="/admin/restaurantes" className="inline-flex items-center gap-2 text-sm font-semibold text-text-secondary hover:text-primary"><ArrowLeft size={15} /> Estabelecimentos</Link>
+      <PageHeader
+        title={establishment?.tradeName || establishment?.name || 'Estabelecimento'}
+        description={establishment ? [establishment.city, establishment.state, '/' + establishment.slug].filter(Boolean).join(' · ') : undefined}
+        actions={establishment?.slug && <>
+          <StatusBadge tone={establishment.blocked ? 'danger' : establishment.open !== false ? 'success' : 'warning'}>{establishment.blocked ? 'Bloqueado' : establishment.open !== false ? 'Recebimento ativo' : 'Recebimento pausado'}</StatusBadge>
+          <Link href={`/${establishment.slug}`} className="mf-button">Abrir cardápio público <ArrowUpRight size={16} /></Link>
+        </>}
+      />
+      {error && <ErrorState description={error} retry={() => void loadDetail()} />}
+      {!error && !detail && <LoadingState label="Carregando configuração da loja" />}
+      {message && <p role="status" className="mf-card px-4 py-3 text-sm text-text-primary">{message}</p>}
 
-      {error && <p className="rounded-[22px] border border-danger/20 bg-danger/10 p-4 text-sm font-semibold text-danger">{error}</p>}
+      {detail && <>
+        <nav className="mf-card flex flex-wrap gap-2 p-2" aria-label="Seções do estabelecimento">
+          {sections.map(({ id: value, label, icon: Icon }) => (
+            <button type="button" key={value} aria-pressed={tab === value} onClick={() => { setTab(value); setMessage(''); }} className={`mf-button ${tab === value ? 'mf-button--primary' : ''}`}>
+              <Icon size={16} aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </nav>
 
-      <nav className="flex gap-2 overflow-x-auto rounded-[24px] border border-border/90 bg-white p-2 shadow-sm" aria-label="Seções do estabelecimento">
-        {([['overview', 'Visão geral'], ['settings', 'Configurações'], ['hours', 'Horários de funcionamento'], ['catalog', 'Cardápio']] as const).map(([value, label]) => <button type="button" key={value} onClick={() => { setTab(value); setMessage(''); }} className={`min-h-11 shrink-0 rounded-[16px] px-4 text-sm font-black transition ${tab === value ? 'bg-ink text-white shadow-sm' : 'text-stone-600 hover:bg-background'}`}>{label}</button>)}
-      </nav>
-
-      {tab === 'overview' && (
-        <div className="grid gap-6 xl:grid-cols-[1.25fr_.75fr]">
-          <article className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-            <div className="border-b border-border pb-5"><span className="inline-flex rounded-full bg-accent/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-accent">Dados principais</span><h2 className="mt-3 text-xl font-black tracking-tight text-stone-900">Informações da empresa</h2></div>
-            <dl className="mt-5 grid gap-3 sm:grid-cols-2">
-              <Info label="Slug" value={establishment?.slug || '—'} />
-              <Info label="Cidade / UF" value={[establishment?.city, establishment?.state].filter(Boolean).join(' / ') || '—'} />
-              <Info label="Lojista responsável" value={detail?.owner?.name || 'Não vinculado'} />
-              <Info label="Atendimento" value={services} />
-              <Info label="Endereço" value={establishment?.address || 'Não informado'} wide />
-              <div className="rounded-[20px] border border-border bg-background/45 px-4 py-3 sm:col-span-2"><dt className="text-[10px] font-black uppercase tracking-[.13em] text-stone-400">Localização no mapa</dt><dd className="mt-1 text-sm font-semibold">{establishment?.mapUrl ? <a href={establishment.mapUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline decoration-primary/30 underline-offset-4">Abrir localização ↗</a> : 'Localização não cadastrada'}</dd></div>
-            </dl>
-          </article>
-
-          <div className="space-y-6">
-            <article className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6"><span className="inline-flex rounded-full bg-success/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-success">Entrega</span><h2 className="mt-3 text-xl font-black tracking-tight text-stone-900">Regiões ativas</h2><div className="mt-4 grid gap-3">{activeZones.length ? activeZones.map((item) => <div key={item._id} className="rounded-[20px] border border-border bg-background/45 p-4"><b className="block text-sm text-stone-800">{item.coverageType === 'ALL' ? 'Todos os bairros' : item.name}</b><span className="mt-1 block text-xs text-stone-500">Taxa: {((item.feeCents ?? Math.round(item.fee * 100)) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span></div>) : <p className="rounded-[20px] border border-dashed border-border bg-background/45 p-4 text-sm text-stone-500">Nenhuma região ativa.</p>}</div></article>
-            <article className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6"><span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-primary">Pagamentos</span><h2 className="mt-3 text-xl font-black tracking-tight text-stone-900">Métodos ativos</h2><div className="mt-4 flex flex-wrap gap-2">{activePayments.length ? activePayments.map((method) => <span key={method._id} className="rounded-full border border-border bg-background/55 px-3 py-2 text-xs font-black text-stone-700">{paymentMethodLabel(method.method, method.name)}</span>) : <span className="text-sm text-stone-500">Nenhum método ativo.</span>}</div></article>
+        {tab === 'overview' && <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3 xl:col-span-2">
+            <MetricCard label="Regiões de entrega ativas" value={adminCount(activeZones.length)} icon={<MapPin size={19} />} />
+            <MetricCard label="Formas de pagamento ativas" value={adminCount(activePayments.length)} icon={<CreditCard size={19} />} />
+            <MetricCard label="Taxa de desenvolvimento" value={developmentSettings?.developmentFeeEnabled ? formatDevelopmentFee(developmentSettings.developmentFeeCents) : 'Desativada'} icon={<CircleDollarSign size={19} />} detail={developmentSettings?.developmentFeeEnabled ? 'Valor vigente por pedido elegível' : undefined} />
           </div>
-        </div>
-      )}
 
-      {tab === 'settings' && (
-        <div className="mx-auto max-w-4xl space-y-6">
-          <header className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-            <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-primary">Controle administrativo</span>
-            <h2 className="mt-3 text-2xl font-black tracking-tight text-stone-900">Configurações do estabelecimento</h2>
-            <p className="mt-1 text-sm font-semibold text-stone-500">O administrador pode alterar as mesmas opções operacionais disponíveis para o lojista.</p>
-          </header>
+          <Panel title="Dados da loja" actions={<button className="mf-button" type="button" onClick={() => setTab('settings')}><Settings size={16} /> Configurações</button>}>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <DetailItem label="Endereço público" value={'/' + detail.establishment.slug} />
+              <DetailItem label="Cidade e estado" value={[establishment?.city, establishment?.state].filter(Boolean).join(' / ') || 'Não informado'} />
+              <DetailItem label="Lojista responsável" value={detail.owner?.name || 'Não vinculado'} />
+              <DetailItem label="Modalidades de atendimento" value={services} />
+              <DetailItem label="Endereço físico" value={establishment?.address || 'Não informado'} />
+              <DetailItem label="Localização" value={establishment?.mapUrl
+                ? <a href={establishment.mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary">Abrir mapa <ArrowUpRight size={14} /></a>
+                : 'Não cadastrada'} />
+            </dl>
+          </Panel>
 
-          <form onSubmit={saveSettings} className="space-y-5 rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-            <label className="flex items-center justify-between gap-4 rounded-[20px] border border-border bg-background/45 p-4"><span><strong className="block text-stone-900">Receber pedidos</strong><small className="text-stone-500">Pause temporariamente a loja sem alterar os horários cadastrados.</small></span><input type="checkbox" className="h-6 w-6 accent-ink" checked={config.open} onChange={(event) => setConfig({ ...config, open: event.target.checked })} /></label>
-
-            <div><h3 className="font-black text-stone-900">Formas de atendimento</h3><div className="mt-2 grid gap-3 sm:grid-cols-2"><label className="flex items-center gap-3 rounded-[18px] border border-border p-4 font-bold"><input type="checkbox" checked={config.pickupEnabled} onChange={(event) => setConfig({ ...config, pickupEnabled: event.target.checked })} /> Retirada no local</label><label className="flex items-center gap-3 rounded-[18px] border border-border p-4 font-bold"><input type="checkbox" checked={config.deliveryEnabled} onChange={(event) => setConfig({ ...config, deliveryEnabled: event.target.checked })} /> Entrega</label></div>{!config.pickupEnabled && !config.deliveryEnabled && !config.tableServiceEnabled && <p className="mt-2 text-sm font-bold text-danger">Ative pelo menos uma forma de atendimento.</p>}</div>
-
-            <div className="grid gap-4 sm:grid-cols-2"><label className="font-bold">Pedido mínimo (R$)<input min="0" step="0.01" type="number" className="field" value={config.minimumOrder} onChange={(event) => setConfig({ ...config, minimumOrder: event.target.value })} /></label><label className="font-bold">Tempo de preparo (minutos)<input min="0" type="number" className="field" value={config.preparationMinutes} onChange={(event) => setConfig({ ...config, preparationMinutes: event.target.value })} /></label></div>
-
-            <section className="rounded-[22px] border border-border bg-background/45 p-4"><h3 className="font-black text-stone-900">Salão e app do garçom</h3><p className="mt-1 text-sm text-stone-500">Libere o controle de mesas por estabelecimento sem interferir em Entrega ou Retirada.</p><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="flex items-center justify-between gap-3 rounded-[18px] border border-border bg-white p-4 font-bold"><span>Controle de mesas</span><input type="checkbox" checked={config.tableServiceEnabled} onChange={(event)=>setConfig({...config,tableServiceEnabled:event.target.checked,waiterAppEnabled:event.target.checked?config.waiterAppEnabled:false})}/></label><label className="flex items-center justify-between gap-3 rounded-[18px] border border-border bg-white p-4 font-bold"><span>App do garçom</span><input type="checkbox" disabled={!config.tableServiceEnabled} checked={config.waiterAppEnabled} onChange={(event)=>setConfig({...config,waiterAppEnabled:event.target.checked})}/></label></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="font-bold">Taxa de serviço (%)<input min="0" max="100" step="0.01" type="number" className="field" value={config.serviceFeePercent} onChange={(event)=>setConfig({...config,serviceFeePercent:event.target.value})}/></label><label className="flex items-center justify-between gap-3 rounded-[18px] border border-border bg-white p-4 font-bold"><span>Preparar QR por mesa</span><input type="checkbox" disabled={!config.tableServiceEnabled} checked={config.qrOrderingEnabled} onChange={(event)=>setConfig({...config,qrOrderingEnabled:event.target.checked})}/></label></div>{config.qrOrderingEnabled&&<label className="mt-3 flex items-center justify-between gap-3 rounded-[18px] border border-border bg-white p-4 font-bold"><span>Pedido do QR exige aprovação do garçom</span><input type="checkbox" checked={config.qrRequireWaiterApproval} onChange={(event)=>setConfig({...config,qrRequireWaiterApproval:event.target.checked})}/></label>}</section>
-
-            <div className="flex flex-wrap gap-3"><button disabled={busy || (!config.pickupEnabled && !config.deliveryEnabled && !config.tableServiceEnabled)} className="min-h-11 rounded-2xl bg-ink px-6 font-black text-white disabled:opacity-50">{busy ? 'Salvando…' : 'Salvar configurações'}</button><button type="button" onClick={() => setTab('hours')} className="min-h-11 rounded-2xl border border-border bg-white px-5 font-black text-stone-700">Editar horários</button></div>
-          </form>
-
-          {developmentSettings && developmentForm && (
-            <form onSubmit={saveDevelopmentSettings} className="space-y-4 rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-              <div>
-                <h3 className="text-lg font-black text-stone-900">Taxa de desenvolvimento e atendimento com IA</h3>
-                <p className="mt-1 text-sm text-stone-600">
-                  Valor global por pedido <strong className="text-ink">{formatDevelopmentFee(developmentSettings.developmentFeeCents)}</strong>
-                  <Link href="/admin/taxa-de-desenvolvimento" className="ml-3 font-bold text-primary underline">Editar valor global</Link>
-                </p>
+          <div className="grid gap-3">
+            <Panel title="Entrega e pagamentos">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div><h3 className="font-semibold">Cobertura</h3>
+                  {activeZones.length ? <ul className="mt-2 space-y-2 text-sm">{activeZones.map(item => (
+                    <li key={item._id} className="flex justify-between gap-2 border-b border-border pb-2">
+                      <span>{item.coverageType === 'ALL' ? 'Todos os bairros' : item.name}</span>
+                      <strong>{moneyCents(item.feeCents ?? Math.round(item.fee * 100))}</strong>
+                    </li>
+                  ))}</ul> : <p className="mt-2 text-sm text-text-secondary">Nenhuma região ativa.</p>}
+                </div>
+                <div><h3 className="font-semibold">Meios aceitos</h3>
+                  <div className="mt-2 flex flex-wrap gap-2">{activePayments.length ? activePayments.map(item => <StatusBadge key={item._id} tone="success">{paymentMethodLabel(item.method, item.name)}</StatusBadge>) : <p className="text-sm text-text-secondary">Nenhum meio ativo.</p>}</div>
+                </div>
               </div>
-              <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-                <label className="font-bold">
-                  Cobrar taxa de desenvolvimento
-                  <select className="field" value={String(developmentForm.developmentFeeEnabled)} onChange={(event) => setDevelopmentDraft({ ...developmentForm, developmentFeeEnabled: event.target.value === 'true' })}>
-                    <option value="false">Não</option>
-                    <option value="true">Sim</option>
-                  </select>
-                </label>
-                <label className="font-bold">
-                  Aplicar taxa a
-                  <select className="field" value={developmentForm.developmentFeeMode} onChange={(event) => setDevelopmentDraft({ ...developmentForm, developmentFeeMode: event.target.value === 'AI_ONLY' ? 'AI_ONLY' : 'ALL_DIGITAL' })}>
-                    <option value="ALL_DIGITAL">{developmentFeeModeLabels.ALL_DIGITAL}</option>
-                    <option value="AI_ONLY">{developmentFeeModeLabels.AI_ONLY}</option>
-                  </select>
-                </label>
-                <label className="font-bold">
-                  Habilitar atendimento com inteligência artificial
-                  <select className="field" value={String(developmentForm.aiEnabled)} onChange={(event) => setDevelopmentDraft({ ...developmentForm, aiEnabled: event.target.value === 'true' })}>
-                    <option value="false">Não</option>
-                    <option value="true">Sim</option>
-                  </select>
-                </label>
+            </Panel>
+            <Panel title="Integrações e cobrança">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href="/admin/integracoes" className="mf-button"><Truck size={16} /> Rappidex <ArrowUpRight size={14} /></Link>
+                <Link href="/admin/whatsapp" className="mf-button"><Users size={16} /> WhatsApp <ArrowUpRight size={14} /></Link>
+                <Link href="/admin/cobrancas/mensalidades" className="mf-button"><CreditCard size={16} /> Mensalidades <ArrowUpRight size={14} /></Link>
+                {developmentSettings?.aiEnabled && <StatusBadge tone="info">IA habilitada na configuração da loja</StatusBadge>}
+              </div>
+            </Panel>
+          </div>
+        </div>}
+
+        {tab === 'settings' && <div className="grid items-start gap-4 2xl:grid-cols-2">
+          <Panel title="Operação" description="Controles de pedidos, modalidades e atendimento no salão.">
+            <form onSubmit={saveSettings} className="space-y-4">
+              <SwitchRow title="Recebimento de pedidos" detail="Pause temporariamente sem alterar os horários cadastrados." checked={config.open} change={open => setConfig({ ...config, open })} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SwitchRow title="Retirada no local" checked={config.pickupEnabled} change={pickupEnabled => setConfig({ ...config, pickupEnabled })} />
+                <SwitchRow title="Entrega" checked={config.deliveryEnabled} change={deliveryEnabled => setConfig({ ...config, deliveryEnabled })} />
+                <label className="text-sm font-semibold">Pedido mínimo (R$)<input type="number" min="0" step="0.01" className="field" value={config.minimumOrder} onChange={event => setConfig({ ...config, minimumOrder: event.target.value })} /></label>
+                <label className="text-sm font-semibold">Tempo de preparo (minutos)<input type="number" min="0" className="field" value={config.preparationMinutes} onChange={event => setConfig({ ...config, preparationMinutes: event.target.value })} /></label>
+              </div>
+              <fieldset className="rounded-xl border border-border p-3"><legend className="px-1 text-sm font-bold">Salão e aplicativo do garçom</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <SwitchRow title="Controle de mesas" checked={config.tableServiceEnabled} change={tableServiceEnabled => setConfig({
+                    ...config, tableServiceEnabled, waiterAppEnabled: tableServiceEnabled && config.waiterAppEnabled,
+                  })} />
+                  <SwitchRow title="Aplicativo do garçom" checked={config.waiterAppEnabled} disabled={!config.tableServiceEnabled} change={waiterAppEnabled => setConfig({ ...config, waiterAppEnabled })} />
+                  <label className="text-sm font-semibold">Taxa de serviço do salão (%)<input type="number" min="0" max="100" step="0.01" className="field" value={config.serviceFeePercent} onChange={event => setConfig({ ...config, serviceFeePercent: event.target.value })} /></label>
+                  <SwitchRow title="Preparar QR por mesa" checked={config.qrOrderingEnabled} disabled={!config.tableServiceEnabled} change={qrOrderingEnabled => setConfig({ ...config, qrOrderingEnabled })} />
+                </div>
+                {config.qrOrderingEnabled && <div className="mt-3"><SwitchRow title="Pedir aprovação do garçom" checked={config.qrRequireWaiterApproval} change={qrRequireWaiterApproval => setConfig({ ...config, qrRequireWaiterApproval })} /></div>}
               </fieldset>
-              <button type="submit" disabled={busy || !developmentDraft} className="min-h-11 rounded-2xl bg-ink px-5 font-black text-white disabled:opacity-50">Salvar taxa e atendimento com IA</button>
+              {!config.pickupEnabled && !config.deliveryEnabled && !config.tableServiceEnabled && <p role="alert" className="text-sm font-semibold text-danger">Ative pelo menos uma modalidade de atendimento.</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className="mf-button mf-button--primary" disabled={busy || (!config.pickupEnabled && !config.deliveryEnabled && !config.tableServiceEnabled)}>{busy ? 'Salvando…' : 'Salvar operação'}</button>
+                <button type="button" className="mf-button" onClick={() => setTab('hours')}>Editar horários</button>
+              </div>
             </form>
-          )}
+          </Panel>
 
-          <section className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-            <h3 className="text-lg font-black text-stone-900">Entrega</h3>
-            <p className="mt-1 text-sm text-stone-500">Defina a taxa única ou os bairros atendidos por este estabelecimento.</p>
-            {config.deliveryEnabled && !deliveryZones.some((item) => item.active) && <p role="alert" className="mt-3 rounded-xl bg-gold/15 p-3 font-bold text-ink">Entrega está ativada, mas nenhuma regra de entrega ativa foi cadastrada.</p>}
+          {developmentSettings && developmentForm && <Panel
+            title="Taxa de desenvolvimento e atendimento com IA"
+            description={'Valor global por pedido elegível · ' + formatDevelopmentFee(developmentSettings.developmentFeeCents)}
+            actions={<Link href="/admin/taxa-de-desenvolvimento" className="mf-button">Valor global <ArrowUpRight size={16} /></Link>}
+          >
+            <form onSubmit={saveDevelopmentSettings} className="space-y-4">
+              <SwitchRow title="Cobrar taxa de desenvolvimento" checked={developmentForm.developmentFeeEnabled} disabled={busy} change={developmentFeeEnabled => setDevelopmentDraft({ ...developmentForm, developmentFeeEnabled })} />
+              <label className="block text-sm font-semibold">Aplicar taxa a<select className="field" disabled={busy} value={developmentForm.developmentFeeMode} onChange={event => setDevelopmentDraft({
+                ...developmentForm, developmentFeeMode: event.target.value === 'AI_ONLY' ? 'AI_ONLY' : 'ALL_DIGITAL',
+              })}>
+                <option value="ALL_DIGITAL">{developmentFeeModeLabels.ALL_DIGITAL}</option>
+                <option value="AI_ONLY">{developmentFeeModeLabels.AI_ONLY}</option>
+              </select></label>
+              <SwitchRow title="Habilitar atendimento com inteligência artificial" checked={developmentForm.aiEnabled} disabled={busy} change={aiEnabled => setDevelopmentDraft({ ...developmentForm, aiEnabled })} />
+              <button type="submit" className="mf-button mf-button--primary" disabled={busy || !developmentDraft}>Salvar taxa e atendimento com IA</button>
+            </form>
+          </Panel>}
 
-            <fieldset className="mt-4"><legend className="font-black">Tipo de cobertura</legend><div className="mt-2 grid gap-3 sm:grid-cols-2"><label className={`rounded-[18px] border p-4 font-bold ${coverageType === 'ALL' ? 'border-ink bg-lime/20' : 'border-border'}`}><input className="mr-2" type="radio" checked={coverageType === 'ALL'} onChange={() => setCoverageType('ALL')} />Todos os bairros</label><label className={`rounded-[18px] border p-4 font-bold ${coverageType === 'SPECIFIC' ? 'border-ink bg-lime/20' : 'border-border'}`}><input className="mr-2" type="radio" checked={coverageType === 'SPECIFIC'} onChange={() => setCoverageType('SPECIFIC')} />Bairros específicos</label></div></fieldset>
+          <Panel title="Cobertura de entrega" description="Configure uma taxa única ou preços por bairro.">
+            {config.deliveryEnabled && !activeZones.length && <p role="alert" className="mb-4 rounded-xl bg-gold/15 p-3 text-sm font-semibold text-warning">Entrega ativada sem uma região de cobertura ativa.</p>}
+            <fieldset className="flex flex-wrap gap-3"><legend className="mb-2 text-sm font-semibold">Tipo de cobertura</legend>
+              <label className="mf-button"><input type="radio" name="coverage" checked={coverageType === 'ALL'} onChange={() => setCoverageType('ALL')} /> Todos os bairros</label>
+              <label className="mf-button"><input type="radio" name="coverage" checked={coverageType === 'SPECIFIC'} onChange={() => setCoverageType('SPECIFIC')} /> Bairros específicos</label>
+            </fieldset>
+            {coverageType === 'ALL'
+              ? <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={saveUniversalZone}>
+                  <label className="text-sm font-semibold">Taxa única (R$)<input required type="number" min="0" step="0.01" className="field" value={allFee} onChange={event => setAllFee(event.target.value)} /></label>
+                  <button className="mf-button mf-button--primary" disabled={busy}>Salvar taxa</button>
+                </form>
+              : <>
+                  <form className="mt-4 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,120px)_auto]" onSubmit={saveSpecificZone}>
+                    <label className="text-sm font-semibold">Bairro<input required className="field" value={zone.name} onChange={event => setZone({ ...zone, name: event.target.value })} /></label>
+                    <label className="text-sm font-semibold">Taxa (R$)<input required type="number" min="0" step="0.01" className="field" value={zone.fee} onChange={event => setZone({ ...zone, fee: event.target.value })} /></label>
+                    <div className="flex flex-wrap gap-2">
+                      <button className="mf-button mf-button--primary" disabled={busy}>{zone.id ? 'Salvar' : 'Adicionar'}</button>
+                      {zone.id && <button className="mf-button" type="button" onClick={() => setZone({ name: '', fee: '' })}>Cancelar</button>}
+                    </div>
+                  </form>
+                  <ul className="mt-3 divide-y divide-border">{deliveryZones.filter(item => item.coverageType !== 'ALL').map(item => (
+                    <li key={item._id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">{item.name} · {moneyCents(item.feeCents ?? Math.round(item.fee * 100))} <StatusBadge tone={item.active ? 'success' : 'neutral'}>{item.active ? 'Ativo' : 'Inativo'}</StatusBadge></span>
+                      <span className="flex gap-2">
+                        <button className="mf-button" type="button" disabled={busy} onClick={() => {
+                          setCoverageType('SPECIFIC');
+                          setZone({ id: item._id, name: item.name, fee: String(item.feeCents === undefined ? item.fee : item.feeCents / 100) });
+                        }}>Editar</button>
+                        <button className="mf-button" type="button" disabled={busy} onClick={() => void toggleZone(item)}>{item.active ? 'Desativar' : 'Ativar'}</button>
+                      </span>
+                    </li>
+                  ))}</ul>
+                  {!deliveryZones.some(item => item.coverageType !== 'ALL') && <EmptyState title="Nenhum bairro cadastrado" />}
+                </>}
+          </Panel>
 
-            {coverageType === 'ALL' ? <form onSubmit={saveUniversalZone} className="mt-4 flex flex-wrap items-end gap-3"><label className="font-bold">Taxa única de entrega (R$)<input required min="0" step="0.01" type="number" className="field w-48" value={allFee} onChange={(event) => setAllFee(event.target.value)} /></label><button disabled={busy} className="min-h-11 rounded-2xl bg-ink px-5 font-black text-white disabled:opacity-50">Salvar taxa</button></form> : <><form onSubmit={saveSpecificZone} className="mt-4 grid gap-3 sm:grid-cols-[1fr_160px_auto]"><input required className="field !mt-0" placeholder="Bairro" value={zone.name} onChange={(event) => setZone({ ...zone, name: event.target.value })} /><input required min="0" step="0.01" type="number" className="field !mt-0" placeholder="Taxa (R$)" value={zone.fee} onChange={(event) => setZone({ ...zone, fee: event.target.value })} /><div className="flex gap-2"><button disabled={busy} className="rounded-2xl bg-ink px-4 font-black text-white disabled:opacity-50">{zone.id ? 'Salvar' : 'Adicionar'}</button>{zone.id && <button type="button" onClick={() => setZone({ name: '', fee: '' })} className="rounded-2xl border border-border px-3 font-black">Cancelar</button>}</div></form><div className="mt-4 space-y-2">{deliveryZones.filter((item) => item.coverageType !== 'ALL').map((item) => <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-border bg-background/35 p-3"><span><b>{item.name}</b> · {(item.feeCents !== undefined ? item.feeCents / 100 : item.fee).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span><span className="flex gap-3"><button disabled={busy} type="button" onClick={() => { setCoverageType('SPECIFIC'); setZone({ id: item._id, name: item.name, fee: String(item.feeCents !== undefined ? item.feeCents / 100 : item.fee) }); }} className="font-bold underline">Editar</button><button disabled={busy} type="button" onClick={() => void toggleZone(item)} className="font-bold underline">{item.active ? 'Desativar' : 'Ativar'}</button></span></div>)}</div></>}
-          </section>
+          <Panel title="Meios de pagamento" description="Formas disponíveis para novos pedidos.">
+            <div className="grid gap-3 sm:grid-cols-2">{Object.entries(PAYMENT_METHOD_LABELS).map(([method, label]) => (
+              <SwitchRow key={method} title={label} checked={paymentMethods.some(item => item.method === method && item.active)} disabled={busy} change={active => void togglePayment(method, active)} />
+            ))}</div>
+          </Panel>
+        </div>}
 
-          <section className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-            <h3 className="text-lg font-black text-stone-900">Formas de pagamento</h3>
-            <p className="mt-1 text-sm text-stone-500">Ative ou desative os meios de pagamento disponíveis ao cliente.</p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(PAYMENT_METHOD_LABELS).map(([method, label]) => { const configured = paymentMethods.find((item) => item.method === method); return <label key={method} className="flex items-center justify-between rounded-[18px] border border-border p-4 font-bold"><span>{label}</span><input type="checkbox" checked={configured?.active ?? false} disabled={busy} onChange={(event) => void togglePayment(method, event.target.checked)} /></label>; })}</div>
-          </section>
-
-          {message && <p aria-live="polite" className="rounded-[20px] border border-border bg-white p-4 font-semibold shadow-sm">{message}</p>}
-        </div>
-      )}
-
-      {tab === 'hours' && <div className="rounded-[30px] border border-border/90 bg-white p-4 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6"><BusinessHoursEditor request={request} endpoint={`/restaurants/${id}/business-hours`} /></div>}
-      {tab === 'catalog' && <div className="rounded-[30px] border border-border/90 bg-white p-4 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6"><CatalogManager request={request} base={`/restaurants/${id}/manage-catalog`} establishment={establishment} /></div>}
+        {tab === 'hours' && <Panel><BusinessHoursEditor request={request} endpoint={`/restaurants/${id}/business-hours`} /></Panel>}
+        {tab === 'catalog' && <Panel><CatalogManager request={request} base={`/restaurants/${id}/manage-catalog`} establishment={establishment} /></Panel>}
+      </>}
     </section>
   );
 }
 
-function Info({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
-  return <div className={`rounded-[20px] border border-border bg-background/45 px-4 py-3 ${wide ? 'sm:col-span-2' : ''}`}><dt className="text-[10px] font-black uppercase tracking-[.13em] text-stone-400">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-stone-700">{value}</dd></div>;
+function DetailItem({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div className="min-w-0 rounded-xl border border-border bg-background px-3 py-2.5">
+    <dt className="text-xs font-medium text-text-secondary">{label}</dt>
+    <dd className="mt-0.5 break-words text-sm font-semibold">{value}</dd>
+  </div>;
+}
+
+function SwitchRow({ title, detail, checked, disabled, change }: { title: string; detail?: string; checked: boolean; disabled?: boolean; change: (checked: boolean) => void }) {
+  return <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+    <span className="min-w-0"><strong className="block text-sm font-semibold">{title}</strong>{detail && <small className="text-text-secondary">{detail}</small>}</span>
+    <input type="checkbox" role="switch" aria-label={title} checked={checked} disabled={disabled} className="peer sr-only" onChange={event => change(event.target.checked)} />
+    <span aria-hidden="true" className="relative h-6 w-10 shrink-0 rounded-full bg-text-secondary/40 transition-colors after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50" />
+  </label>;
 }

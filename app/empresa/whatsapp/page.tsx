@@ -1,21 +1,24 @@
 'use client';
+import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
+import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 type Settings = { connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; optedOut: boolean; lastText: string; lastIncomingAt?: string };
 type Message = { _id: string; direction: string; text: string; status: string; error?: string; createdAt: string };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
-const field = 'mt-1 w-full rounded-xl border border-stone-300 bg-white p-3 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none';
-const button = 'rounded-xl bg-emerald-700 px-4 py-2.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50';
 const statusLabels: Record<string,string> = { pending:'Na fila', sending:'Enviando', sent:'Enviada à Meta', delivered:'Entregue', read:'Lida', failed:'Falhou', unknown:'Envio sem confirmação', cancelled:'Cancelada', received:'Recebida' };
 export default function WhatsappPage() {
   const { request } = useEmpresa();
   const [settings,setSettings] = useState<Settings|null>(null); const [list,setList] = useState<Conversation[]>([]);
+  const [inboxLoaded, setInboxLoaded] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'human' | 'auto' | 'paused'>('all');
   const [selected,setSelected] = useState(''); const [history,setHistory] = useState<History|null>(null);
   const [reply,setReply] = useState(''); const [error,setError] = useState(''); const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'>('inbox');
   const requestId = useRef(''); const active = useRef('');
-  const loadList = useCallback(async () => { setList(await request<Conversation[]>('/whatsapp/conversations',{cache:'no-store'})); },[request]);
+  const loadList = useCallback(async () => { setList(await request<Conversation[]>('/whatsapp/conversations',{cache:'no-store'})); setInboxLoaded(true); },[request]);
   useEffect(() => { let cancelled=false; void request<Settings>('/whatsapp/settings',{cache:'no-store'}).then(v=>{if(!cancelled)setSettings(v)}).catch(e=>{if(!cancelled)setError(e.message)}); return()=>{cancelled=true}; },[request]);
   useEffect(() => { void loadList().catch(e=>setError(e.message)); const timer=setInterval(()=>{void loadList().catch(e=>setError(e.message))},10000);return()=>clearInterval(timer); },[loadList]);
   useEffect(() => {
@@ -36,25 +39,101 @@ export default function WhatsappPage() {
   async function mode(human:boolean) {
     const cid=selected;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);await loadList();}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{setBusy(false)}
   }
-  return <div className="mx-auto max-w-6xl space-y-5">
-    <header className="rounded-3xl bg-emerald-950 p-6 text-white sm:p-8"><p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Atendimento da sua loja</p><h1 className="mt-2 text-3xl font-black">WhatsApp</h1><p className="mt-2 max-w-2xl text-sm text-emerald-100">Seu cardápio e as informações da loja, disponíveis na conversa com o cliente.</p><span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-sm">{settings ? settings.connected ? `${settings.displayPhone} · ${settings.enabled?'Automático ativado':'Automático pausado'}` : 'Aguardando conexão do número' : 'Carregando conexão…'}</span></header>
-    {error&&<div role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}<button onClick={()=>setError('')} className="ml-3 underline">Fechar</button></div>}
-    {notice&&<p role="status" className="rounded-xl bg-emerald-50 p-4 text-emerald-800">{notice}</p>}
-    {settings&&!settings.connected&&<p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">Solicite ao administrador a conexão do WhatsApp da sua loja. Após conectar, ative o atendimento em “Respostas automáticas”.</p>}
-    {settings&&!settings.serverReady&&<p className="rounded-xl bg-amber-50 p-4 text-sm">A configuração do WhatsApp no servidor ainda precisa ser concluída pelo administrador.</p>}
-    <nav aria-label="Área do WhatsApp" className="flex gap-2"><button onClick={()=>setTab('inbox')} className={`rounded-xl px-4 py-3 font-bold ${tab==='inbox'?'bg-emerald-700 text-white':'bg-white'}`}>Conversas {list.filter(c=>c.human).length>0&&`(${list.filter(c=>c.human).length})`}</button><button onClick={()=>setTab('settings')} className={`rounded-xl px-4 py-3 font-bold ${tab==='settings'?'bg-emerald-700 text-white':'bg-white'}`}>Respostas automáticas</button></nav>
-    {tab==='settings'&&settings&&<form onSubmit={save} className="grid gap-6 rounded-3xl border border-stone-200 bg-white p-5 sm:p-7 lg:grid-cols-2"><div className="space-y-5">
-      <label className="flex items-center gap-3 font-bold"><input type="checkbox" checked={settings.enabled} disabled={!settings.connected||!settings.serverReady} onChange={e=>setSettings({...settings,enabled:e.target.checked})}/>Ativar atendimento automático</label>
-      <label className="block text-sm font-bold">Saudação<textarea className={field} rows={3} maxLength={700} placeholder="Olá! Bem-vindo(a) à nossa loja." value={settings.greeting} onChange={e=>setSettings({...settings,greeting:e.target.value})}/></label>
-      <label className="block text-sm font-bold">Informações adicionais sobre entrega<textarea className={field} rows={3} maxLength={700} placeholder="Ex.: entregamos nos bairros atendidos no cardápio." value={settings.deliveryText} onChange={e=>setSettings({...settings,deliveryText:e.target.value})}/></label>
-      <label className="block text-sm font-bold">Mensagem ao chamar um atendente<textarea className={field} rows={3} maxLength={700} placeholder="Sua conversa está aguardando atendimento da loja." value={settings.handoffText} onChange={e=>setSettings({...settings,handoffText:e.target.value})}/></label>
-      <button disabled={busy||!settings.connected} className={button}>{busy?'Salvando…':'Salvar configurações'}</button>
-    </div><aside className="rounded-2xl bg-stone-50 p-5"><h2 className="font-black">Como o cliente será atendido</h2><ol className="mt-4 space-y-3 text-sm"><li>1. Cardápio — link da sua loja.</li><li>2. Horários e endereço — dados do seu cadastro.</li><li>3. Entrega e retirada — opções habilitadas na loja.</li><li>4. Falar com a loja — pausa o robô nesta conversa.</li></ol><p className="mt-5 break-all text-sm text-emerald-800">{settings.menuUrl||'Link disponível após configuração do servidor.'}</p><p className="mt-5 text-sm text-stone-600">O cliente pode escrever MENU para voltar ao automático ou SAIR para pausar as respostas. Ao assumir uma conversa, responda na aba Conversas.</p><p className="mt-3 text-sm text-stone-600">Campos vazios usam as mensagens padrão. Áudios e imagens são encaminhados ao atendimento humano; esta versão exibe apenas um aviso desses anexos.</p></aside></form>}
-    {tab==='inbox'&&<section className="grid overflow-hidden rounded-3xl border border-stone-200 bg-white lg:grid-cols-[300px_1fr]">
-      <aside className="max-h-[580px] overflow-y-auto border-b border-stone-200 lg:border-b-0 lg:border-r"><div className="border-b p-4"><h2 className="font-black">Conversas recentes</h2><p className="text-xs text-stone-500">Até 100 conversas · atualização automática</p></div>{!list.length?<p className="p-5 text-sm text-stone-500">As mensagens recebidas aparecerão aqui depois que o número e o recebimento de mensagens forem configurados.</p>:list.map(c=><button key={c._id} onClick={()=>setSelected(c._id)} className={`block w-full border-b p-4 text-left ${selected===c._id?'bg-emerald-50':'hover:bg-stone-50'}`}><strong className="block truncate">{c.customerName||c.customerPhone}</strong><span className="text-xs text-stone-500">{c.customerPhone}</span><p className="mt-1 truncate text-sm text-stone-600">{c.lastText}</p><span className="mt-2 inline-block rounded-full bg-stone-100 px-2 py-1 text-xs">{c.optedOut?'Cliente pausou':c.human?'Atendimento humano':'Automático'}</span></button>)}</aside>
-      <div className="flex min-h-[520px] flex-col">{!selected?<div className="m-auto p-8 text-center text-stone-500">Selecione uma conversa para acompanhar ou responder.</div>:!history?<p className="p-5">Carregando conversa…</p>:<><div className="flex flex-wrap items-center justify-between gap-3 border-b p-4"><div><h2 className="font-black">{history.conversation.customerName||history.conversation.customerPhone}</h2><p className="text-xs text-stone-500">{history.conversation.customerPhone}</p></div><button disabled={busy||history.conversation.optedOut} onClick={()=>void mode(!history.conversation.human)} className="rounded-xl border border-stone-300 px-3 py-2 text-sm font-bold disabled:opacity-50">{history.conversation.human?'Devolver ao automático':'Assumir atendimento'}</button></div>
-      <div aria-live="polite" className="flex max-h-[420px] flex-1 flex-col gap-3 overflow-y-auto bg-stone-50 p-4">{history.messages.map(m=><article key={m._id} className={`max-w-[90%] rounded-2xl p-3 text-sm sm:max-w-[80%] ${m.direction==='OUT'?'self-end bg-emerald-100':'self-start border bg-white'}`}><p className="whitespace-pre-wrap break-words">{m.text}</p><p className="mt-2 text-[11px] text-stone-500">{new Date(m.createdAt).toLocaleString('pt-BR')} · {statusLabels[m.status]||m.status}</p>{m.error&&<p className="mt-1 text-xs text-red-700">{m.error}</p>}</article>)}</div>
-      <form onSubmit={send} className="border-t p-4">{!history.canReply&&<p className="mb-2 text-sm text-amber-800">{history.conversation.optedOut?'O cliente pausou as mensagens. Aguarde ele enviar MENU.':'A janela de 24 horas encerrou. Aguarde uma nova mensagem do cliente.'}</p>}<label className="sr-only" htmlFor="whatsapp-reply">Sua resposta</label><textarea id="whatsapp-reply" rows={2} maxLength={4000} className={field} value={reply} disabled={busy||!history.canReply||!settings?.connected} onChange={e=>{setReply(e.target.value);requestId.current=''}} placeholder="Digite sua resposta…"/><div className="mt-2 flex items-center justify-between gap-3"><p className="text-xs text-stone-500">Responder pausa o robô. Histórico de mensagens por 30 dias.</p><button className={button} disabled={busy||!history.canReply||!reply.trim()||!settings?.connected}>{busy?'Enviando…':'Enviar'}</button></div></form></>}</div>
+  const pending = list.filter(conversation => conversation.human && !conversation.optedOut).length;
+  const automatic = list.filter(conversation => !conversation.human && !conversation.optedOut).length;
+  const query = search.trim().toLocaleLowerCase('pt-BR');
+  const visible = list.filter(conversation => {
+    const mode = conversation.optedOut ? 'paused' : conversation.human ? 'human' : 'auto';
+    return (filter === 'all' || mode === filter)
+      && (!query || [conversation.customerName, conversation.customerPhone, conversation.lastText].some(value => value?.toLocaleLowerCase('pt-BR').includes(query)));
+  });
+
+  return <section className="space-y-5">
+    <PageHeader title="WhatsApp" description="Acompanhe conversas da loja e personalize as respostas automáticas." actions={
+      <StatusBadge tone={settings?.connected ? 'success' : 'neutral'}>{settings?.connected ? settings.displayPhone || 'Número conectado' : settings ? 'Aguardando conexão' : 'Consultando conexão…'}</StatusBadge>
+    } />
+    {error && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/20 bg-danger/10 p-3 text-sm text-danger">{error}<button type="button" onClick={() => setError('')} className="mf-button">Fechar</button></div>}
+    {notice && <p role="status" className="rounded-xl border border-success/20 bg-success/10 p-3 text-sm text-success">{notice}</p>}
+    {settings && !settings.connected && <p className="rounded-xl border border-warning/20 bg-warning/10 p-3 text-sm">Solicite ao administrador a conexão do número. Depois, ative as respostas automáticas nesta tela.</p>}
+    {settings && !settings.serverReady && <p className="rounded-xl border border-warning/20 bg-warning/10 p-3 text-sm">A administração precisa concluir a configuração do WhatsApp no servidor.</p>}
+
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <MetricCard label="Conversas recentes" value={inboxLoaded ? list.length : '—'} icon={<MessagesSquare size={18} />} detail="Até 100 conversas visíveis" />
+      <MetricCard label="Atendimento humano" value={inboxLoaded ? pending : '—'} icon={<Headset size={18} />} detail="Conversas recentes em modo manual" />
+      <MetricCard label="Atendimento automático" value={inboxLoaded ? automatic : '—'} icon={<Bot size={18} />} detail={settings?.connected ? settings.enabled ? 'Respostas automáticas ativas' : 'Respostas automáticas pausadas' : undefined} />
+    </div>
+
+    <nav aria-label="Área do WhatsApp" className="mf-card flex flex-wrap gap-2 p-2">
+      <button type="button" aria-pressed={tab === 'inbox'} onClick={() => setTab('inbox')} className={tab === 'inbox' ? 'mf-button mf-button--primary' : 'mf-button'}><MessagesSquare size={17} aria-hidden /> Conversas</button>
+      <button type="button" aria-pressed={tab === 'settings'} onClick={() => setTab('settings')} className={tab === 'settings' ? 'mf-button mf-button--primary' : 'mf-button'}><Settings2 size={17} aria-hidden /> Respostas automáticas</button>
+    </nav>
+
+    {tab === 'settings' && (!settings ? <LoadingState label="Carregando preferências" blocks={2} /> :
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,.7fr)]">
+        <Panel title="Respostas da loja" description="Personalize as mensagens enviadas pelo fluxo automático.">
+          <form onSubmit={save} className="space-y-4">
+            <label className="flex items-center gap-3 rounded-xl border border-border px-3 py-3 text-sm font-semibold"><input type="checkbox" role="switch" checked={settings.enabled} disabled={!settings.connected || !settings.serverReady} onChange={event => setSettings({ ...settings, enabled: event.target.checked })} /> Ativar atendimento automático</label>
+            <label className="block text-sm font-semibold">Saudação<textarea className="field" rows={3} maxLength={700} placeholder="Olá! Bem-vindo(a) à nossa loja." value={settings.greeting} onChange={event => setSettings({ ...settings, greeting: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Informações adicionais sobre entrega<textarea className="field" rows={3} maxLength={700} placeholder="Ex.: entregamos nos bairros atendidos no cardápio." value={settings.deliveryText} onChange={event => setSettings({ ...settings, deliveryText: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Mensagem ao chamar um atendente<textarea className="field" rows={3} maxLength={700} placeholder="Sua conversa está aguardando atendimento da loja." value={settings.handoffText} onChange={event => setSettings({ ...settings, handoffText: event.target.value })} /></label>
+            <button disabled={busy || !settings.connected} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar configurações'}</button>
+          </form>
+        </Panel>
+        <Panel title="Opções da conversa">
+          <ol className="divide-y divide-border text-sm">
+            <li className="py-2"><strong>Cardápio</strong><p className="text-text-secondary">Envia o link da loja.</p></li>
+            <li className="py-2"><strong>Horários e endereço</strong><p className="text-text-secondary">Usa os dados do estabelecimento.</p></li>
+            <li className="py-2"><strong>Entrega e retirada</strong><p className="text-text-secondary">Mostra as opções habilitadas na loja.</p></li>
+            <li className="py-2"><strong>Falar com a loja</strong><p className="text-text-secondary">Encaminha para um atendente.</p></li>
+          </ol>
+          <p className="mt-4 break-all rounded-lg bg-background p-3 text-sm">{settings.menuUrl || 'Link disponível após configuração do servidor.'}</p>
+          <p className="mt-4 text-sm text-text-secondary">O cliente pode escrever <b>MENU</b> para retomar o automático ou <b>SAIR</b> para pausar as mensagens.</p>
+          <p className="mt-3 text-sm text-text-secondary">Campos vazios usam as mensagens padrão. Áudios e imagens são encaminhados ao atendimento humano e aparecem como aviso de anexo.</p>
+        </Panel>
+      </div>
+    )}
+
+    {tab === 'inbox' && <section className="mf-panel grid overflow-hidden lg:grid-cols-[minmax(15rem,.7fr)_minmax(0,1.3fr)]">
+      <aside className={(selected ? 'hidden lg:block ' : '') + 'min-w-0 border-b border-border lg:border-b-0 lg:border-r'}>
+        <div className="space-y-3 border-b border-border p-4">
+          <h2 className="font-extrabold">Caixa de entrada</h2>
+          <input aria-label="Buscar conversa" className="field !mt-0" placeholder="Buscar conversa…" value={search} onChange={event => setSearch(event.target.value)} />
+          <select aria-label="Filtrar conversas" className="field !mt-0" value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
+            <option value="all">Todas as conversas</option><option value="human">Atendimento humano</option><option value="auto">Automáticas</option><option value="paused">Pausadas</option>
+          </select>
+        </div>
+        <div className="max-h-[32rem] divide-y divide-border overflow-y-auto">
+          {!inboxLoaded ? <p role="status" className="p-4 text-sm text-text-secondary">Carregando conversas…</p> : visible.length === 0 ? <EmptyState title={list.length ? 'Nenhuma conversa corresponde aos filtros.' : 'Nenhuma conversa recebida'} description={list.length ? undefined : 'As mensagens aparecerão aqui após a conexão do número.'}/> :
+            visible.map(conversation => <button key={conversation._id} type="button" aria-pressed={selected === conversation._id} onClick={() => setSelected(conversation._id)} className={(selected === conversation._id ? 'bg-primary/10 ' : 'hover:bg-background ') + 'block w-full min-w-0 p-4 text-left'}>
+              <span className="flex items-center gap-3"><span className="mf-icon-box shrink-0" aria-hidden><UserRound size={18} /></span><span className="min-w-0"><strong className="block truncate">{conversation.customerName || conversation.customerPhone}</strong><small className="block truncate text-text-secondary">{conversation.customerPhone}</small></span></span>
+              <span className="mt-2 block truncate text-sm text-text-secondary">{conversation.lastText}</span>
+              <span className="mt-2 block"><StatusBadge tone={conversation.optedOut ? 'neutral' : conversation.human ? 'info' : 'success'}>{conversation.optedOut ? 'Cliente pausou' : conversation.human ? 'Humano' : 'Automático'}</StatusBadge></span>
+            </button>)
+          }
+        </div>
+      </aside>
+      <div className={(selected ? 'flex ' : 'hidden lg:flex ') + 'min-w-0 flex-col lg:min-h-[34rem]'}>
+        {selected && <div className="border-b border-border p-3 lg:hidden"><button type="button" className="mf-button" onClick={() => setSelected('')}><ArrowLeft size={17} aria-hidden /> Conversas</button></div>}
+        {!selected ? <div className="m-auto"><EmptyState title="Selecione uma conversa" description="Escolha uma conversa para consultar mensagens ou responder." /></div> : !history ? <p role="status" className="p-5 text-sm text-text-secondary">Carregando conversa…</p> : <>
+          <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+            <div className="min-w-0"><h2 className="break-words font-extrabold">{history.conversation.customerName || history.conversation.customerPhone}</h2><p className="text-sm text-text-secondary">{history.conversation.customerPhone}</p></div>
+            <button type="button" disabled={busy || history.conversation.optedOut} onClick={() => void mode(!history.conversation.human)} className="mf-button">{history.conversation.human ? 'Devolver ao automático' : 'Assumir atendimento'}</button>
+          </header>
+          <div aria-live="polite" className="flex max-h-[25rem] min-h-36 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4">
+            {history.messages.map(message => <article key={message._id} className={(message.direction === 'OUT' ? 'self-end bg-primary/10' : 'border border-border bg-surface') + ' max-w-[90%] rounded-xl p-3 text-sm sm:max-w-[82%]'}>
+              <p className="whitespace-pre-wrap break-words">{message.text}</p>
+              <p className="mt-2 text-xs text-text-secondary">{new Date(message.createdAt).toLocaleString('pt-BR')} · {statusLabels[message.status] || message.status}</p>
+              {message.error && <p className="mt-1 text-xs text-danger">{message.error}</p>}
+            </article>)}
+          </div>
+          <form onSubmit={send} className="border-t border-border p-4">
+            {!history.canReply && <p className="mb-2 text-sm text-warning">{history.conversation.optedOut ? 'O cliente pausou as mensagens. Aguarde ele enviar MENU.' : 'A janela de 24 horas encerrou. Aguarde uma nova mensagem do cliente.'}</p>}
+            <label className="sr-only" htmlFor="whatsapp-reply">Sua resposta</label>
+            <textarea id="whatsapp-reply" rows={2} maxLength={4000} className="field" value={reply} disabled={busy || !history.canReply || !settings?.connected} onChange={event => { setReply(event.target.value); requestId.current = ''; }} placeholder="Digite sua resposta…"/>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-text-secondary">Responder pausa o robô nesta conversa. Histórico disponível por 30 dias.</p><button className="mf-button mf-button--primary" disabled={busy || !history.canReply || !reply.trim() || !settings?.connected}><Send size={17} aria-hidden />{busy ? 'Enviando…' : 'Enviar'}</button></div>
+          </form>
+        </>}
+      </div>
     </section>}
-  </div>;
+  </section>;
 }

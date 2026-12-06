@@ -1,4 +1,4 @@
-const CACHE_NAME = 'menu-flow-pwa-v7';
+const CACHE_NAME = 'menu-flow-pwa-v8';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [
   OFFLINE_URL,
@@ -7,6 +7,9 @@ const PRECACHE = [
   '/manifest-garcom.webmanifest',
   '/assets/branding/menu-flow-icon-192.png',
   '/assets/branding/menu-flow-icon-512.png',
+  '/assets/branding/menu-flow-maskable-512.png',
+  '/assets/branding/apple-touch-icon.png',
+  '/assets/branding/menu-flow-logo.svg',
   '/assets/branding/menu-flow-symbol.png',
   '/assets/branding/menu-flow-wordmark.png'
 ];
@@ -67,7 +70,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('menu-flow-pwa-') && key !== CACHE_NAME).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });

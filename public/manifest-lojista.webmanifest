@@ -8,9 +8,13 @@
   "start_url": "/empresa/pedidos?pwa=lojista",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F8F5F0",
-  "theme_color": "#221C1A",
-  "categories": ["business", "food", "productivity"],
+  "background_color": "#F5F7F9",
+  "theme_color": "#0F141A",
+  "categories": [
+    "business",
+    "food",
+    "productivity"
+  ],
   "prefer_related_applications": false,
   "icons": [
     {
@@ -24,6 +28,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/assets/branding/menu-flow-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
@@ -31,13 +41,25 @@
       "name": "Pedidos",
       "short_name": "Pedidos",
       "url": "/empresa/pedidos",
-      "icons": [{ "src": "/assets/branding/menu-flow-icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Cardápio",
       "short_name": "Cardápio",
       "url": "/empresa/cardapio",
-      "icons": [{ "src": "/assets/branding/menu-flow-icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

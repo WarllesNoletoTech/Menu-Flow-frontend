@@ -1,12 +1,13 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../../components/AuthProvider';
 import { safeReturnTo } from '../../../../lib/auth';
 import { apiUrl } from '../../../../lib/api';
 import { PasswordField } from '../../../../components/auth/PasswordField';
-import { BrandLogo } from '../../../../components/BrandLogo';
+import { AuthFrame } from '../../../../components/auth/AuthFrame';
 
 function customerReturnTo(value: string | null) {
   const destination = safeReturnTo(value);
@@ -25,6 +26,7 @@ export default function CustomerLoginPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
     const form = new FormData(event.currentTarget);
     setLoading(true);
     setError('');
@@ -60,30 +62,28 @@ export default function CustomerLoginPage() {
   }
 
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-background p-5">
-      <form onSubmit={submit} className="w-full max-w-md rounded-3xl border border-border bg-surface p-7 shadow-soft">
-        <BrandLogo priority className="mx-auto w-[clamp(11rem,58vw,15rem)] rounded-2xl shadow-soft" />
-        <h1 className="mt-3 text-3xl font-black">{register ? 'Crie sua conta' : 'Minha conta'}</h1>
-        <p className="mt-2 text-sm text-stone-500">A conta de cliente é independente do login do lojista neste aparelho.</p>
+    <AuthFrame title={register ? 'Crie sua conta' : 'Minha conta'} description={register ? 'Cadastre seus dados para acompanhar pedidos e salvar endereços.' : 'Acesse seu histórico de pedidos e endereços salvos.'}>
+      <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
         {register && (
-          <>
-            <input className="field" required name="name" placeholder="Seu nome" />
-            <input className="field" required name="phone" placeholder="Telefone" />
-          </>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div><label htmlFor="customer-name" className="text-sm font-semibold">Nome</label><input className="field" id="customer-name" required name="name" autoComplete="name" /></div>
+            <div><label htmlFor="customer-phone" className="text-sm font-semibold">Telefone</label><input className="field" id="customer-phone" required name="phone" autoComplete="tel" type="tel" /></div>
+          </div>
         )}
-        <input className="field" required name="email" type="email" autoComplete="email" placeholder="E-mail" />
-        <PasswordField required name="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} placeholder="Senha (mínimo 8 caracteres)" />
-        {error && <p className="mt-4 text-sm font-bold text-danger" role="alert">{error}</p>}
-        <button disabled={loading} className="mt-6 w-full rounded-xl bg-ink py-4 font-black text-white disabled:opacity-50">
-          {loading ? 'AGUARDE…' : register ? 'CRIAR CONTA' : 'ENTRAR'}
+        <div><label htmlFor="customer-email" className="text-sm font-semibold">E-mail</label><input className="field" id="customer-email" required name="email" type="email" autoComplete="email" /></div>
+        <div>
+          <label htmlFor="customer-password" className="text-sm font-semibold">Senha</label>
+          <PasswordField id="customer-password" required name="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} aria-describedby={register ? 'customer-password-help' : undefined} />
+          {register && <p id="customer-password-help" className="mt-1 text-xs text-text-secondary">Use pelo menos 8 caracteres.</p>}
+        </div>
+        {error && <p className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/10 p-3 text-sm font-medium text-danger" role="alert"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{error}</p>}
+        <button type="submit" disabled={loading} className="mf-button mf-button--primary !min-h-12 w-full">
+          {loading ? <><LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> AGUARDE…</> : <>{register ? 'CRIAR CONTA' : 'ENTRAR'} <ArrowRight size={17} aria-hidden="true" /></>}
         </button>
-        <button type="button" onClick={() => { setRegister(!register); setError(''); }} className="mt-4 w-full text-sm font-bold underline">
+        <button type="button" disabled={loading} onClick={() => { setRegister(!register); setError(''); }} className="flex min-h-11 w-full items-center justify-center border-t border-border pt-3 text-center text-sm font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-60">
           {register ? 'Já tenho uma conta' : 'Ainda não tenho uma conta'}
         </button>
-        <button type="button" onClick={() => router.replace('/')} className="mt-4 w-full text-sm font-bold text-stone-500">
-          Voltar para o início
-        </button>
       </form>
-    </main>
+    </AuthFrame>
   );
 }

@@ -1,143 +1,158 @@
-'use client';
-
-import { useEffect, useState } from 'react';
-import { HomeBannerCarousel, type PublicHomeBanner } from '../components/home/HomeBannerCarousel';
+import type { Metadata } from 'next';
+import { ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesColumn, ClipboardList, ExternalLink, Mail, MessagesSquare, ShoppingBag, Truck, UsersRound } from 'lucide-react';
+import Link from 'next/link';
+import { BrandLogo } from '../components/BrandLogo';
+import { Discovery } from '../components/home/Discovery';
 import { Header } from '../components/home/Header';
-import { RestaurantGrid, RestaurantGridSkeleton } from '../components/restaurants/RestaurantGrid';
-import { apiUrl } from '../lib/api';
-import type { City, EstablishmentTypeOption, RestaurantPage } from '../lib/public-restaurants';
+import { PublicPricing } from '../components/home/PublicPricing';
+import { LEGAL_CONTACT_EMAIL } from '../components/legal/LegalPage';
 
-const CITY_KEY = 'menu-flow.selected-city';
+export const metadata: Metadata = {
+  title: { absolute: 'Menu Flow 2.0 — Seu negócio em movimento' },
+  description: 'Cardápio digital, atendimento pelo WhatsApp, controle de mesas, pedidos, entregas e relatórios em uma plataforma para restaurantes e comércios.',
+};
+
+const features = [
+  { icon: ClipboardList, title: 'Cardápio digital', description: 'Seu próprio cardápio, com fotos, adicionais, promoções e pedidos online.' },
+  { icon: ShoppingBag, title: 'Gestão de pedidos', description: 'Acompanhe cada etapa da entrega, da retirada e do consumo no salão.' },
+  { icon: MessagesSquare, title: 'Atendimento pelo WhatsApp', description: 'Compartilhe o cardápio e use respostas automáticas quando configuradas.' },
+  { icon: ChartNoAxesColumn, title: 'Relatórios e gestão', description: 'Consulte vendas, faturamento e cobranças para entender o resultado da operação.' },
+  { icon: UsersRound, title: 'Mesas e equipe', description: 'Organize comandas, garçons, cozinha e caixa com acessos por função.' },
+  { icon: Truck, title: 'Entrega integrada', description: 'Acompanhe as entregas pela integração com o Rappidex quando habilitada.' },
+];
+
+const stages = [
+  { icon: Truck, title: 'Entrega', description: 'Em preparo', tone: 'bg-[var(--mf-mint)] text-primary' },
+  { icon: ShoppingBag, title: 'Retirada', description: 'Novo pedido', tone: 'bg-gold/20 text-warning' },
+  { icon: UsersRound, title: 'Mesa', description: 'Conta solicitada', tone: 'bg-border text-text-secondary' },
+];
+
+const workflow = [
+  { title: 'Publique seu cardápio', description: 'Configure os produtos, preços e horários de atendimento. Compartilhe o link ou QR Code com os clientes.' },
+  { title: 'Receba pedidos', description: 'O consumidor escolhe os produtos e adicionais e consulta o total antes de confirmar o pedido.' },
+  { title: 'Organize a operação', description: 'Acompanhe pedidos no painel e use as áreas de salão, cozinha e caixa quando disponíveis para a loja.' },
+];
+
+const questions = [
+  { question: 'O cliente precisa criar uma conta para pedir?', answer: 'O cardápio permite concluir pedidos como visitante. A conta do cliente reúne endereços e o histórico dos pedidos vinculados ao perfil.' },
+  { question: 'Posso usar minha própria marca no cardápio?', answer: 'Sim. O estabelecimento pode configurar sua logomarca, seus banners e as informações exibidas no cardápio.' },
+  { question: 'Como funciona a mensalidade?', answer: 'A mensalidade do plano padrão usa faixas do faturamento elegível do mês anterior. A configuração do estabelecimento pode definir um plano específico.' },
+  { question: 'O Menu Flow funciona no celular?', answer: 'Você pode abrir o cardápio no navegador. Os painéis do lojista e do garçom também oferecem instalação como aplicativo em dispositivos compatíveis.' },
+];
 
 export default function HomePage() {
-  const [cities, setCities] = useState<City[]>([]);
-  const [types, setTypes] = useState<EstablishmentTypeOption[]>([]);
-  const [banners, setBanners] = useState<PublicHomeBanner[]>([]);
-  const [city, setCity] = useState('');
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [type, setType] = useState('');
-  const [result, setResult] = useState<RestaurantPage>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [openOnly, setOpenOnly] = useState(false);
-  const [page, setPage] = useState(1);
-  const [statusRefresh, setStatusRefresh] = useState(0);
-
-  useEffect(() => {
-    setCity(localStorage.getItem(CITY_KEY) || '');
-    void fetch(apiUrl('/public/home-banners'), { cache: 'no-store' })
-      .then((response) => response.ok ? response.json() : Promise.reject())
-      .then((data) => setBanners(data as PublicHomeBanner[]))
-      .catch(() => setBanners([]));
-    void Promise.all([fetch(apiUrl('/public/cities')), fetch(apiUrl('/public/establishment-types'))])
-      .then(async ([citiesResponse, typesResponse]) => {
-        if (!citiesResponse.ok || !typesResponse.ok) throw new Error();
-        setCities(await citiesResponse.json() as City[]);
-        setTypes(await typesResponse.json() as EstablishmentTypeOption[]);
-      })
-      .catch(() => setError('Não foi possível carregar os filtros agora.'));
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => { setDebouncedSearch(search); setPage(1); }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setStatusRefresh((value) => value + 1), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const params = new URLSearchParams({ page: String(page), limit: '12' });
-    const [selectedCity, state] = city.split('|');
-    if (selectedCity) params.set('city', selectedCity);
-    if (state) params.set('state', state);
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    if (openOnly) params.set('open', 'true');
-    if (type) params.set('type', type);
-    setLoading(true);
-    setError('');
-    void fetch(apiUrl(`/public/establishments?${params}`), { signal: controller.signal, cache: 'no-store' })
-      .then(async (response) => { if (!response.ok) throw new Error(); setResult(await response.json() as RestaurantPage); })
-      .catch((cause: unknown) => { if ((cause as { name?: string }).name !== 'AbortError') setError('Não foi possível carregar os estabelecimentos. Tente novamente.'); })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [city, debouncedSearch, openOnly, type, page, statusRefresh]);
-
-  function selectCity(value: string) {
-    setCity(value); setPage(1);
-    if (value) localStorage.setItem(CITY_KEY, value); else localStorage.removeItem(CITY_KEY);
-  }
-
-  const selectedName = city.split('|')[0];
-  const selectedType = types.find((item) => item.slug === type);
-  const heading = selectedType
-    ? selectedName ? `${selectedType.name} em ${selectedName}` : selectedType.name
-    : selectedName ? `Estabelecimentos em ${selectedName}` : 'Todos os estabelecimentos';
+  const contactEmail = `mailto:${LEGAL_CONTACT_EMAIL}?subject=${encodeURIComponent('Demonstração do Menu Flow')}`;
+  const configuredWhatsapp = (process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP ?? '').replace(/\D/g, '');
+  const whatsapp = /^55[1-9]\d{9,10}$/.test(configuredWhatsapp) ? `https://wa.me/${configuredWhatsapp}` : undefined;
 
   return (
     <main className="min-h-screen bg-background">
-      <Header cities={cities} city={city} onCityChange={selectCity} search={search} onSearchChange={setSearch} />
-      <HomeBannerCarousel banners={banners} />
+      <Header />
 
-      <section className="mx-auto w-full max-w-7xl px-4 pb-14 pt-6 sm:px-6 sm:pt-8 lg:px-8 lg:pb-16">
-        <div className="mf-soft-card rounded-[30px] px-4 py-4 sm:px-5 sm:py-5">
-          <div className="scrollbar-none -mx-1 overflow-x-auto px-1" aria-label="Filtrar por tipo">
-            <div className="flex min-w-max gap-2 pb-1 sm:min-w-0 sm:flex-wrap">
-              {[{ id: 'all', name: 'Todos', slug: '' }, ...types].map((option) => (
-                <button
-                  key={option.id}
-                  onClick={() => { setType(option.slug); setPage(1); }}
-                  aria-pressed={type === option.slug}
-                  className={`min-h-11 rounded-full border px-4 py-2 text-sm font-black transition ${type === option.slug ? 'border-primary bg-primary text-white shadow-sm' : 'border-border bg-white text-stone-700 hover:border-primary/30 hover:bg-primary/5'}`}
-                >
-                  {option.name}
-                </button>
+      <section className="relative isolate overflow-hidden bg-sidebar text-white">
+        <div className="pointer-events-none absolute -bottom-[27rem] -right-[15rem] hidden size-[55rem] -rotate-[36deg] rounded-[45%] border-[9rem] border-primary lg:block" aria-hidden="true" />
+        <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-5 py-9 sm:px-8 sm:py-14 lg:min-h-[620px] lg:grid-cols-[1.1fr_1fr] lg:gap-12 lg:px-[5%] lg:py-20 xl:gap-20">
+          <div className="relative min-w-0">
+            <p className="inline-flex rounded-full bg-lime px-4 py-2 text-xs font-bold uppercase tracking-wide text-sidebar sm:px-6 sm:text-sm">Menu Flow 2.0</p>
+            <h1 className="mt-5 max-w-[13ch] text-balance text-[clamp(2.25rem,5.1vw,4.75rem)] font-bold leading-[1.05] tracking-[-0.045em]">Seu negócio em movimento.</h1>
+            <p className="mt-5 max-w-[28rem] text-base leading-relaxed text-[color:var(--mf-silver)] sm:mt-7 sm:text-xl xl:text-2xl">Venda mais. Gerencie melhor. Automatize tudo<span className="hidden sm:inline"> com uma plataforma completa para sua operação</span>.</p>
+            <div className="mt-7 flex flex-wrap gap-3 sm:mt-9">
+              <a href="#como-funciona" aria-label="Conhecer o Menu Flow" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95 sm:min-h-14 sm:px-6 sm:text-base"><span>Conhecer<span className="hidden sm:inline"> o Menu Flow</span></span> <ArrowRight size={17} aria-hidden="true" /></a>
+              <a href="#explorar" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white/10 px-5 text-sm font-bold text-white hover:bg-white/20 sm:min-h-14 sm:px-6 sm:text-base">Explorar lojas <ArrowDown size={17} aria-hidden="true" /></a>
+            </div>
+          </div>
+
+          <div className="relative min-w-0 rounded-2xl border border-white/25 bg-white p-4 text-sidebar shadow-[0_28px_80px_rgb(0_0_0/.23)] sm:p-6 lg:rounded-3xl lg:p-7" aria-label="Demonstração dos canais de pedido">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <h2 className="text-lg font-bold tracking-tight sm:text-2xl">Pedidos<span className="hidden sm:inline"> em andamento</span></h2>
+              <span className="rounded-full bg-[var(--mf-mint)] px-3 py-1 text-xs font-semibold text-primary">Demonstração</span>
+            </div>
+            <ul className="mt-4 grid gap-2 sm:gap-3">
+              {stages.map(({ icon: Icon, title, description, tone }) => (
+                <li key={title} className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-background px-3 py-2.5 sm:px-4 sm:py-3">
+                  <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                    <span className={`grid size-8 shrink-0 place-items-center rounded-lg sm:size-10 ${tone}`}><Icon size={17} aria-hidden="true" /></span>
+                    <span className="text-sm font-bold sm:text-base">{title}</span>
+                  </div>
+                  <span className="text-right text-xs font-semibold text-text-secondary sm:text-sm">{description}</span>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
-
-          <div className="mt-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[.22em] text-accent">Explore perto de você</p>
-              <h2 className="mt-2 text-2xl font-black tracking-tight text-stone-900 sm:text-3xl lg:text-[36px]">{heading}</h2>
-              {result && <p className="mt-2 text-sm font-medium text-stone-500">{result.pagination.total} {result.pagination.total === 1 ? 'estabelecimento encontrado' : 'estabelecimentos encontrados'}</p>}
-            </div>
-            <label className="mf-pill inline-flex min-h-11 cursor-pointer items-center gap-3 self-start rounded-2xl px-4 py-2.5 text-sm font-black text-stone-700 lg:self-auto">
-              <input type="checkbox" checked={openOnly} onChange={(event) => { setOpenOnly(event.target.checked); setPage(1); }} />
-              Abertos agora
-            </label>
-          </div>
-        </div>
-
-        <div className="mt-6">
-          {error ? (
-            <div role="alert" className="rounded-[28px] border border-danger/20 bg-danger/10 p-8 text-center text-danger">
-              <b>Algo não saiu como esperado.</b><p className="mt-2">{error}</p>
-            </div>
-          ) : loading ? <RestaurantGridSkeleton /> : result?.items.length ? (
-            <>
-              <RestaurantGrid restaurants={result.items} />
-              {result.pagination.pages > 1 && (
-                <nav className="mt-8 flex flex-wrap items-center justify-center gap-3">
-                  <button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="min-h-11 rounded-2xl border border-border bg-white px-5 py-3 text-sm font-black shadow-sm disabled:opacity-40">Anterior</button>
-                  <span className="text-sm font-semibold text-stone-500">Página {page} de {result.pagination.pages}</span>
-                  <button disabled={page === result.pagination.pages} onClick={() => setPage((value) => value + 1)} className="min-h-11 rounded-2xl bg-primary px-5 py-3 text-sm font-black text-white shadow-sm disabled:opacity-40">Próxima</button>
-                </nav>
-              )}
-            </>
-          ) : (
-            <div className="rounded-[28px] border border-dashed border-stone-300 bg-white p-10 text-center shadow-sm">
-              <span className="text-4xl">🏪</span><h3 className="mt-4 text-xl font-black">Nenhum estabelecimento encontrado</h3><p className="mt-2 text-stone-500">Tente outra busca, cidade ou remova algum filtro.</p>
-            </div>
-          )}
         </div>
       </section>
 
-      <footer className="border-t border-border bg-surface/90 px-4 py-8 text-center text-sm text-stone-500"><b className="text-primary">MENU FLOW</b> · Estabelecimentos e produtos em um só lugar.</footer>
+      <section id="recursos" aria-labelledby="features-title" className="mx-auto max-w-[1440px] scroll-mt-6 px-5 py-12 sm:px-8 lg:px-[5%] lg:py-16">
+        <h2 id="features-title" className="max-w-4xl text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Uma operação mais simples, do início ao fim.</h2>
+        <div className="mt-6 grid gap-3 sm:mt-8 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+          {features.map(({ icon: Icon, title, description }) => (
+            <article key={title} className="flex items-start gap-4 rounded-2xl border border-border bg-surface p-4 sm:block sm:p-6">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--mf-mint)] text-primary sm:size-12"><Icon size={23} aria-hidden="true" /></span>
+              <div className="min-w-0 sm:mt-4">
+                <h3 className="text-base font-bold text-text-primary sm:text-xl">{title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-text-secondary sm:mt-2 sm:text-base">{description}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <Discovery />
+
+      <section id="como-funciona" aria-labelledby="workflow-title" className="mx-auto max-w-[1440px] scroll-mt-6 px-5 py-12 sm:px-8 lg:px-[5%] lg:py-16">
+        <div className="grid gap-7 lg:grid-cols-[.8fr_1.2fr] lg:gap-12">
+          <div>
+            <h2 id="workflow-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Do cardápio à operação.</h2>
+            <a href="#contato" className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-primary hover:underline">Solicitar demonstração <ArrowUpRight size={16} aria-hidden="true" /></a>
+          </div>
+          <ol className="grid gap-3" role="list">
+            {workflow.map(({ title, description }, index) => (
+              <li key={title} className="flex items-start gap-4 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+                <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mf-mint)] font-bold text-primary">{index + 1}</span>
+                <div><h3 className="font-bold text-text-primary">{title}</h3><p className="mt-1 text-sm leading-relaxed text-text-secondary">{description}</p></div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <PublicPricing />
+
+      <section aria-labelledby="questions-title" className="mx-auto grid max-w-[1440px] gap-7 px-5 py-12 sm:px-8 lg:grid-cols-[.8fr_1.2fr] lg:gap-12 lg:px-[5%] lg:py-16">
+        <h2 id="questions-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Perguntas frequentes.</h2>
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+          {questions.map(({ question, answer }) => (
+            <details key={question} className="group min-w-0">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 p-4 text-sm font-semibold text-text-primary sm:px-5 sm:text-base [&::-webkit-details-marker]:hidden">{question}<span aria-hidden="true" className="shrink-0 text-xl font-normal leading-none text-primary group-open:rotate-45">+</span></summary>
+              <p className="px-4 pb-4 text-sm leading-relaxed text-text-secondary sm:px-5">{answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section id="contato" aria-labelledby="contact-title" className="mx-auto max-w-[1440px] scroll-mt-6 px-5 pb-12 sm:px-8 lg:px-[5%] lg:pb-16">
+        <div className="flex flex-col gap-6 rounded-3xl bg-sidebar p-6 text-white sm:p-8 lg:flex-row lg:items-center lg:justify-between lg:p-10">
+          <div className="max-w-xl">
+            <h2 id="contact-title" className="text-balance text-2xl font-bold tracking-tight sm:text-4xl">Tecnologia que acompanha o ritmo do seu negócio.</h2>
+            <p className="mt-3 leading-relaxed text-[color:var(--mf-silver)]">Converse com a equipe sobre uma demonstração para o seu estabelecimento.</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95"><MessagesSquare size={17} aria-hidden="true" /> Falar no WhatsApp <ExternalLink size={15} aria-hidden="true" /></a>}
+            <a href={contactEmail} className={`inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-sm font-bold ${whatsapp ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-lime text-sidebar hover:brightness-95'}`}><Mail size={17} aria-hidden="true" /> Solicitar demonstração</a>
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-border bg-white text-text-secondary">
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-5 py-7 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-[5%]">
+          <Link href="/" aria-label="Menu Flow — página inicial" className="w-fit"><BrandLogo variant="wordmark" className="w-44 sm:w-52" /></Link>
+          <nav aria-label="Links institucionais" className="flex flex-wrap gap-x-5 gap-y-3 text-sm font-medium">
+            <Link href="/politica-de-privacidade" className="hover:underline">Privacidade</Link>
+            <Link href="/termos-de-uso" className="hover:underline">Termos de uso</Link>
+            <Link href="/exclusao-de-dados" className="hover:underline">Exclusão de dados</Link>
+          </nav>
+        </div>
+      </footer>
     </main>
   );
 }

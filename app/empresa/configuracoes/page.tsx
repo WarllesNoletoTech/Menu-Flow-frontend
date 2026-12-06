@@ -1,9 +1,12 @@
 'use client';
 
+import { Clock3 } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
+import { EmptyState, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { developmentFeeModeLabels, formatDevelopmentFee } from '../../../lib/development-fee';
+import { money } from '../../../lib/merchant-insights';
 import { PAYMENT_METHOD_LABELS } from '../../../lib/payment-methods';
 
 type Zone = { _id: string; name: string; coverageType?: 'ALL'|'SPECIFIC'; fee: number; feeCents?: number; active: boolean };
@@ -83,41 +86,101 @@ export default function Page() {
     finally { setBusy(false); }
   }
 
-  return <section className="mx-auto max-w-3xl">
-    <h2 className="text-2xl font-black">Configurações</h2><p className="mt-1 text-stone-500">Defina quando e como sua loja recebe pedidos.</p>
-    <article className="mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl border bg-surface p-5 shadow-sm sm:flex-row sm:items-center"><div><h3 className="text-lg font-black">Horários de funcionamento</h3><p className="mt-1 text-sm text-stone-500">Configure os dias e horários em que sua loja recebe pedidos.</p></div><Link href="/empresa/horarios" className="shrink-0 rounded-xl bg-ink px-5 py-3 font-bold text-white">Configurar horários</Link></article>
-    <form onSubmit={save} className="mt-6 space-y-5 rounded-2xl bg-surface p-5 shadow-sm">
-      <label className="flex items-center justify-between gap-4 rounded-xl border p-4"><span><strong className="block">Receber pedidos</strong><small className="text-stone-500">Pause temporariamente sem alterar seus horários.</small></span><input type="checkbox" className="h-6 w-6 accent-ink" checked={form.open} onChange={(event) => setForm({ ...form, open: event.target.checked })}/></label>
-      <div><h3 className="font-black">Formas de atendimento</h3><div className="mt-2 grid gap-3 sm:grid-cols-2"><label className="flex items-center gap-3 rounded-xl border p-4 font-bold"><input type="checkbox" checked={form.pickupEnabled} onChange={e=>setForm({...form,pickupEnabled:e.target.checked})}/> Retirada no local</label><label className="flex items-center gap-3 rounded-xl border p-4 font-bold"><input type="checkbox" checked={form.deliveryEnabled} onChange={e=>setForm({...form,deliveryEnabled:e.target.checked})}/> Entrega</label></div>{!form.pickupEnabled&&!form.deliveryEnabled&&!settings?.tableServiceEnabled&&<p className="mt-2 text-sm font-bold text-danger">Ative pelo menos uma forma para receber pedidos.</p>}</div><div className="grid gap-4 sm:grid-cols-2"><label className="font-bold">Pedido mínimo (R$)<input min="0" step="0.01" type="number" className="field" value={form.minimumOrder} onChange={(event) => setForm({ ...form, minimumOrder: event.target.value })}/></label><label className="font-bold">Tempo de preparo (minutos)<input min="0" type="number" className="field" value={form.preparationMinutes} onChange={(event) => setForm({ ...form, preparationMinutes: event.target.value })}/></label></div>
-      <div className="rounded-xl border p-4"><div className="flex items-start justify-between gap-4"><div><h3 className="font-black">Salão e garçom</h3><p className="mt-1 text-sm text-stone-500">{settings?.tableServiceEnabled ? 'Controle de mesas liberado pelo administrador.' : 'O administrador ainda não liberou o controle de mesas para esta loja.'}</p></div><span className={`rounded-full px-3 py-1 text-xs font-black ${settings?.tableServiceEnabled?'bg-success/15 text-success':'bg-stone-200 text-stone-600'}`}>{settings?.tableServiceEnabled?'Ativo':'Desativado'}</span></div>{settings?.tableServiceEnabled&&<div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="font-bold">Taxa de serviço (%)<input min="0" max="100" step="0.01" type="number" className="field" value={form.serviceFeePercent} onChange={(event)=>setForm({...form,serviceFeePercent:event.target.value})}/></label><label className="flex items-center justify-between rounded-xl border p-4 font-bold"><span>Preparar QR por mesa</span><input type="checkbox" checked={form.qrOrderingEnabled} onChange={(event)=>setForm({...form,qrOrderingEnabled:event.target.checked})}/></label>{form.qrOrderingEnabled&&<label className="flex items-center justify-between rounded-xl border p-4 font-bold sm:col-span-2"><span>Pedido do QR exige aprovação do garçom</span><input type="checkbox" checked={form.qrRequireWaiterApproval} onChange={(event)=>setForm({...form,qrRequireWaiterApproval:event.target.checked})}/></label>}</div>}</div>
-      <button disabled={busy || (!form.pickupEnabled && !form.deliveryEnabled && !settings?.tableServiceEnabled)} className="rounded-xl bg-ink px-6 py-3 font-bold text-white disabled:opacity-50">{busy ? 'Salvando…' : 'Salvar configurações'}</button>
-    </form>
-    <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm"><h3 className="text-lg font-black">Entrega</h3><p className="text-sm text-stone-500">A cobertura define somente o preço. O bairro real sempre será informado pelo cliente.</p>{form.deliveryEnabled&&!operations.deliveryZones.some(item=>item.active)&&<p role="alert" className="mt-3 rounded-xl bg-gold/15 p-3 font-bold text-ink">Entrega está ativada, mas nenhuma regra de entrega ativa foi cadastrada.</p>}<fieldset className="mt-4"><legend className="font-black">Tipo de cobertura</legend><div className="mt-2 grid gap-3 sm:grid-cols-2"><label className={`rounded-xl border p-4 font-bold ${coverageType==='ALL'?'border-ink bg-lime/20':''}`}><input className="mr-2" type="radio" checked={coverageType==='ALL'} onChange={()=>setCoverageType('ALL')}/>Todos os bairros</label><label className={`rounded-xl border p-4 font-bold ${coverageType==='SPECIFIC'?'border-ink bg-lime/20':''}`}><input className="mr-2" type="radio" checked={coverageType==='SPECIFIC'} onChange={()=>setCoverageType('SPECIFIC')}/>Bairros específicos</label></div></fieldset>{coverageType==='ALL'?<form onSubmit={saveUniversal} className="mt-4 flex flex-wrap items-end gap-3"><label className="font-bold">Taxa única de entrega (R$)<input required min="0" step="0.01" type="number" className="field w-48" value={allFee} onChange={event=>setAllFee(event.target.value)}/></label><button disabled={busy} className="min-h-11 rounded-xl bg-ink px-5 font-bold text-white disabled:opacity-50">Salvar taxa</button></form>:<><form onSubmit={addZone} className="mt-4 grid gap-3 sm:grid-cols-[1fr_160px_auto]"><input required className="field !mt-0" placeholder="Bairro" value={zone.name} onChange={(event) => setZone({ ...zone, name: event.target.value })}/><input required min="0" step="0.01" type="number" className="field !mt-0" placeholder="Taxa (R$)" value={zone.fee} onChange={(event) => setZone({ ...zone, fee: event.target.value })}/><div className="flex gap-2"><button disabled={busy} className="rounded-xl bg-ink px-4 font-bold text-white disabled:opacity-50">{zone.id?'Salvar':'Adicionar'}</button>{zone.id&&<button type="button" onClick={()=>setZone({name:'',fee:''})} className="rounded-xl border px-3 font-bold">Cancelar</button>}</div></form><div className="mt-4 space-y-2">{operations.deliveryZones.filter(item=>item.coverageType!=='ALL').map((item) => <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"><span><b>{item.name}</b> · {(item.feeCents!==undefined?item.feeCents/100:item.fee).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span><span className="flex gap-3"><button disabled={busy} type="button" onClick={()=>setZone({id:item._id,name:item.name,fee:String(item.feeCents!==undefined?item.feeCents/100:item.fee)})} className="font-bold underline">Editar</button><button disabled={busy} type="button" onClick={() => void toggleZone(item)} className="font-bold underline">{item.active ? 'Desativar' : 'Ativar'}</button></span></div>)}</div></>}</section>
-    <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm"><h3 className="text-lg font-black">Formas de pagamento</h3><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(PAYMENT_METHOD_LABELS).map(([method, label]) => { const configured = operations.paymentMethods.find((item) => item.method === method); return <label key={method} className="flex items-center justify-between rounded-xl border p-4 font-bold"><span>{label}</span><input type="checkbox" checked={configured?.active ?? false} disabled={busy} onChange={(event) => void togglePayment(method, event.target.checked)}/></label>; })}</div></section>
-    {developmentSettings && (
-      <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm">
-        <h3 className="text-lg font-black">Taxa de desenvolvimento e atendimento com IA</h3>
-        <p className="mt-1 text-sm text-stone-500">Configurações definidas pela administração do Menu Flow.</p>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div>
-            <dt className="text-sm text-stone-600">Cobrar taxa de desenvolvimento</dt>
-            <dd className="font-bold">{developmentSettings.developmentFeeEnabled ? 'Sim' : 'Não'}</dd>
+  return <section className="space-y-5">
+    <PageHeader title="Configurações da loja" description="Controle os pedidos, a cobertura de entrega e as formas de pagamento." actions={
+      <Link href="/empresa/horarios" className="mf-button"><Clock3 size={17} aria-hidden /> Editar horários</Link>
+    } />
+    {message && <p aria-live="polite" className="mf-card px-4 py-3 text-sm font-semibold">{message}</p>}
+
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,.55fr)]">
+      <Panel title="Recebimento de pedidos" description="Disponibilidade e condições aplicadas ao cardápio.">
+        <form onSubmit={save} className="space-y-5">
+          <SettingsToggle label="Receber pedidos" detail="Pause novos pedidos sem alterar os horários." checked={form.open} onChange={open => setForm({ ...form, open })} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SettingsToggle label="Retirada no local" checked={form.pickupEnabled} onChange={pickupEnabled => setForm({ ...form, pickupEnabled })} />
+            <SettingsToggle label="Entrega" checked={form.deliveryEnabled} onChange={deliveryEnabled => setForm({ ...form, deliveryEnabled })} />
           </div>
-          <div>
-            <dt className="text-sm text-stone-600">Aplicar taxa a</dt>
-            <dd className="font-bold">{developmentFeeModeLabels[developmentSettings.developmentFeeMode]}</dd>
+          {!form.pickupEnabled && !form.deliveryEnabled && !settings?.tableServiceEnabled && <p role="alert" className="text-sm text-danger">Ative pelo menos uma forma para receber pedidos.</p>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="text-sm font-semibold">Pedido mínimo (R$)<input min="0" step="0.01" type="number" className="field" value={form.minimumOrder} onChange={e => setForm({ ...form, minimumOrder: e.target.value })}/></label>
+            <label className="text-sm font-semibold">Tempo de preparo (minutos)<input min="0" type="number" className="field" value={form.preparationMinutes} onChange={e => setForm({ ...form, preparationMinutes: e.target.value })}/></label>
           </div>
-          <div>
-            <dt className="text-sm text-stone-600">Valor global por pedido</dt>
-            <dd className="font-bold">{formatDevelopmentFee(developmentSettings.developmentFeeCents)}</dd>
+          <fieldset className="space-y-3 rounded-xl border border-border p-4">
+            <legend className="px-2 text-sm font-semibold">Salão e garçom</legend>
+            <StatusBadge tone={settings?.tableServiceEnabled ? 'success' : 'neutral'}>{settings?.tableServiceEnabled ? 'Controle de mesas ativo' : 'Controle de mesas desativado'}</StatusBadge>
+            {settings?.tableServiceEnabled ? <>
+              <label className="block text-sm font-semibold">Taxa de serviço (%)<input min="0" max="100" step="0.01" type="number" className="field" value={form.serviceFeePercent} onChange={e => setForm({ ...form, serviceFeePercent: e.target.value })}/></label>
+              <SettingsToggle label="Pedidos pelo QR da mesa" checked={form.qrOrderingEnabled} onChange={qrOrderingEnabled => setForm({ ...form, qrOrderingEnabled })} />
+              {form.qrOrderingEnabled && <SettingsToggle label="Exigir aprovação do garçom" checked={form.qrRequireWaiterApproval} onChange={qrRequireWaiterApproval => setForm({ ...form, qrRequireWaiterApproval })} />}
+            </> : <p className="text-sm text-text-secondary">A administração do Menu Flow libera o controle de mesas para o estabelecimento.</p>}
+          </fieldset>
+          <button disabled={busy || (!form.pickupEnabled && !form.deliveryEnabled && !settings?.tableServiceEnabled)} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar configurações'}</button>
+        </form>
+      </Panel>
+
+      <div className="grid content-start gap-5">
+        <Panel title="Formas de pagamento" description="Selecione quais meios aparecem no checkout.">
+          <div className="grid gap-2">
+            {Object.entries(PAYMENT_METHOD_LABELS).map(([method, label]) => <SettingsToggle key={method} label={label} checked={operations.paymentMethods.find(item => item.method === method)?.active ?? false} disabled={busy} onChange={active => void togglePayment(method, active)} />)}
           </div>
-          <div>
-            <dt className="text-sm text-stone-600">Habilitar atendimento com inteligência artificial</dt>
-            <dd className="font-bold">{developmentSettings.aiEnabled ? 'Sim' : 'Não'}</dd>
-          </div>
-        </dl>
-      </section>
-    )}
-    {message && <p aria-live="polite" className="mt-5 rounded-xl bg-surface p-3">{message}</p>}
+        </Panel>
+        {developmentSettings && <Panel title="Taxa de desenvolvimento e IA" description="Configurações atribuídas pela administração.">
+          <dl className="divide-y divide-border">
+            <SettingValue label="Cobrança da taxa" value={developmentSettings.developmentFeeEnabled ? 'Habilitada' : 'Desativada'} />
+            <SettingValue label="Abrangência" value={developmentFeeModeLabels[developmentSettings.developmentFeeMode]} />
+            <SettingValue label="Valor global por pedido" value={formatDevelopmentFee(developmentSettings.developmentFeeCents)} />
+            <SettingValue label="Atendimento com IA" value={developmentSettings.aiEnabled ? 'Habilitado' : 'Desativado'} />
+          </dl>
+        </Panel>}
+      </div>
+    </div>
+
+    <Panel title="Cobertura de entrega" description="A cobertura define a taxa. O cliente informa o bairro ao finalizar o pedido.">
+      {form.deliveryEnabled && !operations.deliveryZones.some(item => item.active) && <p role="alert" className="mb-4 rounded-lg bg-warning/10 p-3 text-sm font-semibold text-warning">Cadastre e ative uma regra de entrega para disponibilizar essa opção.</p>}
+      <fieldset>
+        <legend className="text-sm font-semibold">Tipo de cobertura</legend>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <label className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm"><input type="radio" name="coverage" checked={coverageType === 'ALL'} onChange={() => setCoverageType('ALL')}/> Todos os bairros</label>
+          <label className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm"><input type="radio" name="coverage" checked={coverageType === 'SPECIFIC'} onChange={() => setCoverageType('SPECIFIC')}/> Bairros específicos</label>
+        </div>
+      </fieldset>
+      {coverageType === 'ALL' ? (
+        <form onSubmit={saveUniversal} className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,15rem)_auto] sm:items-end">
+          <label className="text-sm font-semibold">Taxa única (R$)<input required min="0" step="0.01" type="number" className="field" value={allFee} onChange={e => setAllFee(e.target.value)}/></label>
+          <button disabled={busy} className="mf-button mf-button--primary justify-self-start">Salvar taxa</button>
+        </form>
+      ) : <>
+        <form onSubmit={addZone} className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_auto] lg:items-end">
+          <label className="text-sm font-semibold">Bairro<input required className="field" placeholder="Ex.: Centro" value={zone.name} onChange={e => setZone({ ...zone, name: e.target.value })}/></label>
+          <label className="text-sm font-semibold">Taxa (R$)<input required min="0" step="0.01" type="number" className="field" value={zone.fee} onChange={e => setZone({ ...zone, fee: e.target.value })}/></label>
+          <div className="flex flex-wrap gap-2"><button disabled={busy} className="mf-button mf-button--primary">{zone.id ? 'Salvar bairro' : 'Adicionar bairro'}</button>{zone.id && <button type="button" onClick={() => setZone({ name: '', fee: '' })} className="mf-button">Cancelar</button>}</div>
+        </form>
+        <div className="mt-4 divide-y divide-border">
+          {operations.deliveryZones.filter(item => item.coverageType !== 'ALL').map(item => (
+            <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm"><strong className="break-words">{item.name}</strong><span>{money(item.feeCents ?? Math.round(item.fee * 100))}</span><StatusBadge tone={item.active ? 'success' : 'neutral'}>{item.active ? 'Ativo' : 'Inativo'}</StatusBadge></div>
+              <div className="flex flex-wrap gap-2"><button disabled={busy} type="button" onClick={() => setZone({ id: item._id, name: item.name, fee: String(item.feeCents !== undefined ? item.feeCents / 100 : item.fee) })} className="mf-button">Editar</button><button disabled={busy} type="button" onClick={() => void toggleZone(item)} className="mf-button">{item.active ? 'Desativar' : 'Ativar'}</button></div>
+            </div>
+          ))}
+          {!operations.deliveryZones.some(item => item.coverageType !== 'ALL') && <EmptyState title="Nenhum bairro cadastrado" description="Adicione um bairro para definir uma taxa específica." />}
+        </div>
+      </>}
+    </Panel>
   </section>;
+}
+
+function SettingsToggle({ label, detail, checked, onChange, disabled }: {
+  label: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean;
+}) {
+  return <label className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border px-3 py-3 text-sm font-semibold">
+    <span>{label}{detail && <small className="mt-0.5 block font-normal text-text-secondary">{detail}</small>}</span>
+    <span className="relative inline-flex shrink-0">
+      <input type="checkbox" role="switch" className="peer sr-only" checked={checked} onChange={e => onChange(e.target.checked)} disabled={disabled}/>
+      <span className="h-6 w-10 rounded-full bg-border peer-checked:bg-primary peer-disabled:opacity-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+    </span>
+  </label>;
+}
+
+function SettingValue({ label, value }: { label: string; value: string }) {
+  return <div className="py-2.5 text-sm"><dt className="text-text-secondary">{label}</dt><dd className="mt-0.5 font-semibold">{value}</dd></div>;
 }

@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+import { ArrowUpRight, Check, CircleAlert, CircleCheck, MapPin, MessageCircle, Package, ReceiptText, RefreshCw, Store, Truck, WalletCards } from 'lucide-react';
+import { BrandLogo } from '../../../components/BrandLogo';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { DevelopmentFeeRow } from '../../../components/DevelopmentFeeRow';
@@ -10,6 +13,7 @@ import { paymentMethodLabel } from '../../../lib/payment-methods';
 type Order = {
   orderNumber: string;
   status: string;
+  statusHistory?: Array<{ status: string; changedAt: string }>;
   rejectionReason?: string;
   cancellationReason?: string;
   fulfillment: string;
@@ -31,6 +35,7 @@ type Order = {
   restaurantId: {
     name: string;
     tradeName?: string;
+    slug?: string;
     address?: string;
     mapUrl?: string;
   };
@@ -47,6 +52,7 @@ const label: Record<string, string> = {
   ACCEPTED: 'Aceito',
   PREPARING: 'Em preparo',
   READY: 'Pronto',
+  DELIVERED_TO_TABLE: 'Entregue à mesa',
   OUT_FOR_DELIVERY: 'Saiu para entrega',
   COMPLETED: 'Concluído',
   REJECTED: 'Recusado',
@@ -83,6 +89,8 @@ const money = (value = 0) =>
     style: 'currency',
     currency: 'BRL',
   });
+
+const trackingTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
 export default function Page() {
   const { orderNumber } = useParams<{ orderNumber: string }>();
@@ -128,22 +136,37 @@ export default function Page() {
     return () => clearInterval(timer);
   }, [load]);
 
-  if (error) {
+  if (error || !order) {
     return (
-      <main className="mx-auto max-w-2xl p-5">
-        <p className="rounded-2xl bg-danger/10 p-6 font-bold text-danger">
-          {error}
-        </p>
+      <main className="min-h-screen bg-background text-text-primary">
+        <TrackingHeader />
+        <div className="mx-auto flex max-w-lg justify-center px-4 py-12">
+          <section className="mf-card w-full p-6 text-center">
+            {error ? (
+              <>
+                <CircleAlert aria-hidden="true" className="mx-auto h-8 w-8 text-danger" />
+                <h1 className="mt-4 text-xl font-extrabold">Não foi possível acompanhar</h1>
+                <p role="alert" className="mt-2 text-sm text-danger">{error}</p>
+                <button type="button" onClick={() => void load()} className="mt-4 min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">Tentar novamente</button>
+              </>
+            ) : (
+              <div role="status" aria-label="Carregando pedido" className="space-y-3">
+                <div className="mx-auto h-10 w-10 animate-pulse rounded-xl bg-background" />
+                <p className="text-sm font-semibold text-text-secondary">Carregando pedido…</p>
+              </div>
+            )}
+          </section>
+        </div>
       </main>
     );
   }
 
-  if (!order) return <main className="p-8 text-center">Carregando pedido…</main>;
-
   const steps =
     order.fulfillment === 'DELIVERY'
       ? ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED']
-      : ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED'];
+      : order.fulfillment === 'TABLE'
+        ? ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'DELIVERED_TO_TABLE', 'COMPLETED']
+        : ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED'];
   const current = steps.indexOf(order.status);
   const rappidexLabel = order.rappidexStatus
     ? order.rappidexStatusLabel ||
@@ -156,208 +179,168 @@ export default function Page() {
   const visibleStatus = showRappidexAsPrimary
     ? rappidexLabel
     : label[order.status] || order.status;
+  const cancelled = order.status === 'CANCELLED';
+  const rejected = order.status === 'REJECTED';
+  const statusReason = cancelled ? order.cancellationReason : order.rejectionReason;
+  const storeName = order.restaurantId.tradeName || order.restaurantId.name;
+  const fulfillment = order.fulfillment === 'DELIVERY' ? 'Entrega' : order.fulfillment === 'TABLE' ? 'Mesa' : 'Retirada no local';
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl p-4 sm:p-8">
-      {confirmed && (
-        <section className="mb-5 rounded-3xl border border-success/30 bg-surface p-6 shadow-soft">
-          <p className="font-black text-success">✓ Pedido realizado com sucesso!</p>
-          <h1 className="mt-2 text-2xl font-black">Pedido #{order.orderNumber}</h1>
-          <p className="mt-2">
-            Seu pedido foi enviado ao estabelecimento e está aguardando aceitação.
-          </p>
-          <p className="mt-2 font-bold">
-            Você pode acompanhar a aceitação e todas as atualizações pelo Menu Flow.
-          </p>
-          <p className="mt-3 rounded-xl bg-background p-3 text-sm">
-            <b>Importante:</b> acompanhe o status do pedido pelo Menu Flow. O
-            WhatsApp é utilizado apenas como canal adicional de comunicação com o
-            estabelecimento.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <a
-              href="#status"
-              className="rounded-xl bg-ink px-5 py-3 font-black text-white"
-            >
-              ACOMPANHAR PEDIDO
-            </a>
-            {whatsappUrl && (
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-xl bg-success px-5 py-3 font-black text-white"
-              >
-                ENVIAR NO WHATSAPP
-              </a>
-            )}
-          </div>
-          {!whatsappUrl && (
-            <p className="mt-3 text-sm text-stone-500">
-              WhatsApp do estabelecimento não disponível.
-            </p>
-          )}
-        </section>
-      )}
-
-      <header id="status" className="rounded-3xl bg-ink p-6 text-white">
-        <p className="text-sm text-lime">
-          {order.restaurantId.tradeName || order.restaurantId.name}
-        </p>
-        <h1 className="mt-1 text-2xl font-black">Pedido #{order.orderNumber}</h1>
-        <p className="mt-2 font-bold">{visibleStatus}</p>
-      </header>
-
-      {order.status === 'REJECTED' ? (
-        <section className="mt-5 rounded-2xl border border-danger/30 bg-danger/10 p-6">
-          <h2 className="text-xl font-black text-danger">PEDIDO RECUSADO</h2>
-          <p className="mt-2">
-            <b>Motivo:</b> {order.rejectionReason}
-          </p>
-        </section>
-      ) : order.status === 'CANCELLED' ? (
-        <section className="mt-5 rounded-2xl border border-danger/30 bg-danger/10 p-6">
-          <h2 className="text-xl font-black text-danger">PEDIDO CANCELADO</h2>
-          {order.cancellationReason && (
-            <p className="mt-2">
-              <b>Motivo:</b> {order.cancellationReason}
-            </p>
-          )}
-        </section>
-      ) : (
-        <ol className="mt-5 space-y-2 rounded-2xl bg-surface p-5 shadow-sm">
-          {steps.map((step, index) => (
-            <li
-              key={step}
-              className={`flex gap-3 rounded-xl p-3 ${
-                index === current
-                  ? 'bg-lime/30 font-black'
-                  : index < current
-                    ? 'font-bold text-success'
-                    : 'text-stone-400'
-              }`}
-            >
-              <span>{index < current ? '✓' : index === current ? '●' : '○'}</span>
-              {step === 'READY' && order.fulfillment === 'PICKUP'
-                ? 'Pronto para retirada'
-                : step === 'OUT_FOR_DELIVERY' && showRappidexAsPrimary && rappidexLabel
-                  ? rappidexLabel
-                  : label[step]}
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {order.fulfillment === 'DELIVERY' &&
-        (order.rappidexDeliveryId || order.rappidexStatus) && (
-          <section className="mt-5 rounded-2xl border bg-surface p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-black">Entrega Rappidex</h2>
-              {rappidexLabel && (
-                <span className="rounded-full bg-ink px-3 py-2 text-xs font-black text-white">
-                  {rappidexLabel}
-                </span>
+    <main className="min-h-screen bg-background text-text-primary">
+      <TrackingHeader />
+      <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
+        {confirmed && (
+          <section className="mf-card flex flex-wrap items-start justify-between gap-4 border-success/30 p-4 sm:p-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-success/10 text-success"><CircleCheck aria-hidden="true" className="h-5 w-5" /></span>
+              <div className="min-w-0">
+                <h2 className="font-bold">Pedido enviado ao estabelecimento</h2>
+                <p className="mt-1 text-sm leading-5 text-text-secondary">Acompanhe a aceitação e as próximas etapas por aqui.</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a href="#status" className="mf-button mf-button--primary">Acompanhar pedido</a>
+              {whatsappUrl && (
+                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mf-button hover:border-success">
+                  <MessageCircle aria-hidden="true" className="h-4 w-4 text-success" /> Enviar no WhatsApp
+                </a>
               )}
             </div>
-            {order.rappidexMotoboyName && (
-              <p className="mt-3">
-                Motoboy: <b>{order.rappidexMotoboyName}</b>
-              </p>
-            )}
           </section>
         )}
 
-      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
-        <h2 className="text-lg font-black">Detalhes</h2>
-        {order.items.map((item, index) => (
-          <div key={index} className="mt-3 border-t pt-3">
-            <b>
-              {item.quantity}x {item.productName}
-            </b>
-            {item.addons.length > 0 && (
-              <p className="text-sm text-stone-500">
-                + {item.addons.map((addon) => addon.name).join(', ')}
-              </p>
+        <header id="status" className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-sidebar p-5 text-white sm:p-7">
+          <div className="min-w-0">
+            <Link href={order.restaurantId.slug ? `/${encodeURIComponent(order.restaurantId.slug)}` : '/#explorar'} className="inline-flex items-center gap-1.5 text-sm font-semibold text-lime hover:underline">
+              <Store aria-hidden="true" className="h-4 w-4" />{storeName}
+            </Link>
+            <h1 className="mt-2 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">Pedido #{order.orderNumber}</h1>
+            <p className="mt-2 text-sm text-slate-300">{fulfillment}</p>
+          </div>
+          <span aria-live="polite" className="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold">
+            <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${cancelled || rejected ? 'bg-red-400' : 'bg-lime'}`} />{visibleStatus}
+          </span>
+        </header>
+
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,.8fr)]">
+          <div className="min-w-0 space-y-5">
+            {rejected || cancelled ? (
+              <section className="mf-card border-danger/35 p-5">
+                <div className="flex items-center gap-3 text-danger"><CircleAlert aria-hidden="true" className="h-5 w-5 shrink-0" /><h2 className="text-lg font-bold">{rejected ? 'Pedido recusado' : 'Pedido cancelado'}</h2></div>
+                {statusReason && <p className="mt-3 text-sm text-text-secondary"><b>Motivo:</b> {statusReason}</p>}
+              </section>
+            ) : (
+              <section className="mf-card p-5 sm:p-6">
+                <header className="flex flex-wrap justify-between gap-2 border-b border-border pb-4">
+                  <h2 className="text-lg font-extrabold">Andamento do pedido</h2>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary"><RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />Atualiza automaticamente</span>
+                </header>
+                <ol className="pt-2">
+                  {steps.map((step, index) => {
+                    const past = index < current;
+                    const active = index === current;
+                    const event = order.statusHistory?.find((entry) => entry.status === step);
+                    const date = event ? new Date(event.changedAt) : null;
+                    const title = step === 'READY' && order.fulfillment === 'PICKUP'
+                      ? 'Pronto para retirada'
+                      : step === 'OUT_FOR_DELIVERY' && showRappidexAsPrimary && rappidexLabel ? rappidexLabel : label[step];
+                    return (
+                      <li key={step} aria-current={active ? 'step' : undefined} className="relative flex items-start gap-3 py-2.5">
+                        {index < steps.length - 1 && <span aria-hidden="true" className={`absolute left-4 top-11 h-5 border-l ${past ? 'border-success/60' : 'border-border'}`} />}
+                        <span aria-hidden="true" className={`z-[1] grid h-8 w-8 shrink-0 place-items-center rounded-full ${active ? 'bg-lime text-[#0F141A]' : past ? 'bg-success/10 text-success' : 'border border-border bg-surface text-text-secondary'}`}>
+                          {past ? <Check className="h-4 w-4" /> : active ? <span className="h-2 w-2 rounded-full bg-current" /> : <span className="h-1.5 w-1.5 rounded-full bg-current/50" />}
+                        </span>
+                        <div className={`flex min-h-8 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm ${active ? 'font-bold' : past ? 'font-semibold' : 'text-text-secondary'}`}>
+                          <span>{title}</span>
+                          {date && Number.isFinite(date.valueOf()) && <time dateTime={date.toISOString()} className="text-xs font-normal tabular-nums text-text-secondary">{trackingTime.format(date)}</time>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            )}
+
+            {order.fulfillment === 'DELIVERY' && (order.rappidexDeliveryId || order.rappidexStatus) && (
+              <section className="mf-card p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="flex items-center gap-2 text-base font-bold"><Truck aria-hidden="true" className="h-4 w-4 text-success" />Entrega Rappidex</h2>
+                  {rappidexLabel && <span className="rounded-full bg-background px-3 py-1 text-xs font-semibold text-text-secondary">{rappidexLabel}</span>}
+                </div>
+                {order.rappidexMotoboyName && <p className="mt-3 text-sm text-text-secondary">Motoboy: <b className="text-text-primary">{order.rappidexMotoboyName}</b></p>}
+              </section>
             )}
           </div>
-        ))}
-        <div className="mt-4 space-y-1 border-t pt-4 text-sm">
-          <p className="flex justify-between">
-            <span>Subtotal</span>
-            <b>{money(order.subtotalCents)}</b>
-          </p>
-          <p className="flex justify-between">
-            <span>Taxa de entrega</span>
-            <b>{money(order.deliveryFeeCents)}</b>
-          </p>
-          {(order.customerServiceFeeCents ?? 0) > 0 && (
-            <p className="flex justify-between">
-              <span>Taxa de serviço Menu Flow</span>
-              <b>{money(order.customerServiceFeeCents)}</b>
-            </p>
-          )}
-          <DevelopmentFeeRow amountCents={order.developmentFeeCents} />
-          {Boolean(order.discountCents) && (
-            <p className="flex justify-between">
-              <span>Desconto</span>
-              <b>-{money(order.discountCents)}</b>
-            </p>
-          )}
-          <p className="flex justify-between border-t pt-2 text-lg font-black">
-            <span>Total do pedido</span>
-            <span>{money(order.totalCents)}</span>
-          </p>
+
+          <section className="mf-card min-w-0 p-5 sm:p-6">
+            <h2 className="flex items-center gap-2 border-b border-border pb-4 text-lg font-extrabold"><ReceiptText aria-hidden="true" className="h-5 w-5 text-success" />Resumo do pedido</h2>
+            <ul className="divide-y divide-border">
+              {order.items.map((item, index) => (
+                <li key={index} className="flex gap-3 py-3 text-sm">
+                  <span className="h-fit shrink-0 rounded-md bg-background px-2 py-1 text-xs font-bold tabular-nums text-text-secondary">{item.quantity}×</span>
+                  <div className="min-w-0"><b className="break-words">{item.productName}</b>{item.addons.length > 0 && <p className="mt-0.5 break-words text-sm text-text-secondary">+ {item.addons.map((addon) => addon.name).join(', ')}</p>}</div>
+                </li>
+              ))}
+            </ul>
+            <div className="space-y-2 rounded-xl border border-border bg-background p-3 text-sm sm:p-4">
+              <MoneyLine label="Subtotal" amount={money(order.subtotalCents)} />
+              <MoneyLine label="Taxa de entrega" amount={money(order.deliveryFeeCents)} />
+              {(order.customerServiceFeeCents ?? 0) > 0 && <MoneyLine label="Taxa de serviço Menu Flow" amount={money(order.customerServiceFeeCents)} />}
+              <DevelopmentFeeRow amountCents={order.developmentFeeCents} />
+              {Boolean(order.discountCents) && <MoneyLine label="Desconto" amount={`-${money(order.discountCents)}`} />}
+              <p className="flex justify-between gap-3 border-t border-border pt-3 text-base font-extrabold tabular-nums"><span>Total do pedido</span><span>{money(order.totalCents)}</span></p>
+            </div>
+
+            <div className="mt-4 flex items-start gap-3 border-b border-border pb-4 text-sm">
+              <WalletCards aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+              <div><p className="font-semibold">Pagamento</p><p className="mt-1 text-text-secondary">{paymentMethodLabel(order.paymentMethod)}</p>
+                {order.paymentMethod === 'CASH' && <p className="mt-1 text-text-secondary">Troco: {order.needsChange ? `para ${money(order.changeForCents)} (estimado ${money(order.expectedChangeCents)})` : 'não precisa'}</p>}
+              </div>
+            </div>
+
+            {order.fulfillment === 'DELIVERY' && order.address && (
+              <div className="mt-4 flex items-start gap-3 text-sm">
+                <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                <div className="min-w-0">
+                  <p className="font-semibold">Endereço de entrega</p>
+                  <address className="mt-1 break-words not-italic leading-6 text-text-secondary">
+                    <p>{order.address.street}, {order.address.number}</p>
+                    <p>{order.address.neighborhood}</p>
+                    <p>{order.address.city} - {order.address.state} · CEP {order.address.zipCode}</p>
+                    {order.address.complement && <p>Complemento: {order.address.complement}</p>}
+                    {order.address.reference && <p>Referência: {order.address.reference}</p>}
+                  </address>
+                </div>
+              </div>
+            )}
+
+            {order.fulfillment === 'PICKUP' && (order.restaurantId.address || order.restaurantId.mapUrl) && (
+              <div className="mt-4 flex items-start gap-3 text-sm">
+                <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                <div>
+                  <p className="font-semibold">Local da retirada</p><p className="mt-1 text-text-secondary">{order.restaurantId.address}</p>
+                  {order.restaurantId.mapUrl && <a href={order.restaurantId.mapUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-8 items-center gap-1 font-semibold text-success hover:underline">Ver localização <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></a>}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
-        <p className="mt-2">
-          Modalidade:{' '}
-          <b>{order.fulfillment === 'DELIVERY' ? 'Entrega' : 'Retirada no local'}</b>
-        </p>
-        <p>
-          Pagamento: <b>{paymentMethodLabel(order.paymentMethod)}</b>
-        </p>
-        {order.paymentMethod === 'CASH' && (
-          <p>
-            Troco:{' '}
-            <b>
-              {order.needsChange
-                ? `para ${money(order.changeForCents)} (estimado ${money(order.expectedChangeCents)})`
-                : 'não precisa'}
-            </b>
-          </p>
-        )}
-        {order.fulfillment === 'DELIVERY' && order.address && (
-          <div className="mt-4 rounded-xl bg-background p-4">
-            <b>Endereço de entrega</b>
-            <p>
-              {order.address.street}, {order.address.number}
-            </p>
-            <p>{order.address.neighborhood}</p>
-            <p>
-              {order.address.city} - {order.address.state} · CEP {order.address.zipCode}
-            </p>
-            {order.address.complement && <p>Complemento: {order.address.complement}</p>}
-            {order.address.reference && <p>Referência: {order.address.reference}</p>}
-            <p className="mt-2">
-              Taxa de entrega: <b>{money(order.deliveryFeeCents)}</b>
-            </p>
-          </div>
-        )}
-        {order.fulfillment === 'PICKUP' && (
-          <div className="mt-4 rounded-xl bg-background p-4">
-            <b>{order.restaurantId.address}</b>
-            {order.restaurantId.mapUrl && (
-              <a
-                className="ml-3 font-bold text-accent underline"
-                href={order.restaurantId.mapUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Ver localização
-              </a>
-            )}
-          </div>
-        )}
-      </section>
+      </div>
     </main>
   );
+}
+
+function TrackingHeader() {
+  return (
+    <div className="border-b border-border bg-surface">
+      <nav className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+        <Link href="/#explorar" aria-label="Explorar estabelecimentos no Menu Flow"><BrandLogo variant="wordmark" className="h-8 w-auto sm:h-9 [&_img]:h-full [&_img]:w-auto" /></Link>
+        <Link href="/cliente/pedidos" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold hover:border-success"><Package aria-hidden="true" className="h-4 w-4 text-success" />Meus pedidos</Link>
+      </nav>
+    </div>
+  );
+}
+
+function MoneyLine({ label: text, amount }: { label: string; amount: string }) {
+  return <p className="flex justify-between gap-3"><span className="text-text-secondary">{text}</span><b className="whitespace-nowrap tabular-nums">{amount}</b></p>;
 }

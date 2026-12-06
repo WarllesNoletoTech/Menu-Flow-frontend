@@ -1,5 +1,7 @@
 'use client';
 
+import { CalendarDays, Clock3, Plus, Trash2 } from 'lucide-react';
+import { ErrorState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../ui/dashboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type BusinessDay = { dayOfWeek: number; isOpen: boolean; periods: Array<{ openTime: string; closeTime: string }> };
@@ -78,15 +80,41 @@ export function BusinessHoursEditor({ request, endpoint }: { request: <T>(path: 
     }
   }
 
-  return <section className="mx-auto max-w-5xl">
-    <header><h1 className="text-3xl font-black text-ink">Horários de funcionamento</h1><p className="mt-1 text-stone-500">Configure quando sua loja abre. Horários após meia-noite são aceitos.</p><p className="mt-1 text-xs font-bold text-stone-400">Fuso horário: {timezone}</p></header>
-    {loading && <p role="status" className="mt-6 rounded-xl bg-surface p-5 font-semibold">Carregando horários...</p>}
-    {!loading && loadError && <div role="alert" className="mt-6 rounded-xl border border-danger bg-surface p-5"><p className="font-semibold text-danger">{loadError}</p><button type="button" className="mt-3 min-h-11 rounded-xl bg-ink px-4 font-bold text-white" onClick={() => void load()}>Tentar novamente</button></div>}
+  return <section className="space-y-5">
+    <PageHeader title="Horários de funcionamento" description="Defina quando a loja recebe pedidos, incluindo turnos que terminam após a meia-noite." actions={<StatusBadge tone={configured ? 'success' : 'neutral'}>{configured ? 'Horários configurados' : 'Configuração inicial'}</StatusBadge>} />
+    {loading && <LoadingState label="Carregando horários de funcionamento" />}
+    {!loading && loadError && <ErrorState description={loadError} retry={() => void load()} />}
     {!loading && !loadError && <>
-      {!configured && <p className="mt-5 rounded-xl bg-amber-50 p-4 font-semibold text-amber-900">Horários ainda não configurados.</p>}
-      <div className="mt-6 grid gap-4">{days.map((day, index) => <article key={day.dayOfWeek} className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-black">{names[day.dayOfWeek]}</h2><label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-full bg-background px-4 font-bold"><input type="checkbox" checked={day.isOpen} onChange={(event) => change(index, { ...day, isOpen: event.target.checked, periods: event.target.checked ? (day.periods.length ? day.periods : [{ openTime: '08:00', closeTime: '18:00' }]) : [] })}/>{day.isOpen ? 'Aberto' : 'Fechado'}</label></div>{day.isOpen ? <div className="mt-4 space-y-3">{day.periods.map((period, periodIndex) => <div key={periodIndex} className="grid items-end gap-2 sm:grid-cols-[1fr_auto_1fr_44px]"><label className="text-sm font-bold">Abertura<input aria-label={`Abertura de ${names[day.dayOfWeek]}`} type="time" className="field" value={period.openTime} onChange={(event) => change(index, { ...day, periods: day.periods.map((item, itemIndex) => itemIndex === periodIndex ? { ...item, openTime: event.target.value } : item) })}/></label><span className="hidden pb-3 text-stone-400 sm:block">até</span><label className="text-sm font-bold">Fechamento<input aria-label={`Fechamento de ${names[day.dayOfWeek]}`} type="time" className="field" value={period.closeTime} onChange={(event) => change(index, { ...day, periods: day.periods.map((item, itemIndex) => itemIndex === periodIndex ? { ...item, closeTime: event.target.value } : item) })}/></label><button type="button" disabled={day.periods.length === 1} aria-label="Remover período" className="min-h-11 rounded-xl text-danger disabled:opacity-30" onClick={() => change(index, { ...day, periods: day.periods.filter((_, itemIndex) => itemIndex !== periodIndex) })}>✕</button></div>)}<button type="button" className="min-h-11 font-bold text-accent underline" onClick={() => change(index, { ...day, periods: [...day.periods, { openTime: '08:00', closeTime: '18:00' }] })}>+ Adicionar período</button></div> : <p className="mt-4 text-sm font-black text-stone-400">FECHADO</p>}</article>)}</div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <MetricCard label="Dias abertos" value={days.filter(day => day.isOpen).length} icon={<CalendarDays size={19} />} />
+        <MetricCard label="Turnos cadastrados" value={days.reduce((total, day) => total + day.periods.length, 0)} icon={<Clock3 size={19} />} />
+        <MetricCard label="Fuso horário" value={timezone} className="[&>p]:text-base sm:[&>p]:text-lg" />
+      </div>
+      <Panel title="Agenda semanal" description="Adicione um ou mais turnos a cada dia aberto.">
+        <div className="divide-y divide-border">
+          {days.map((day, index) => <article key={day.dayOfWeek} className="grid min-w-0 gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+            <div>
+              <h2 className="font-bold">{names[day.dayOfWeek]}</h2>
+              <label className="mt-2 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold">
+                <input type="checkbox" role="switch" checked={day.isOpen} onChange={(event) => change(index, { ...day, isOpen: event.target.checked, periods: event.target.checked ? (day.periods.length ? day.periods : [{ openTime: '08:00', closeTime: '18:00' }]) : [] })}/>
+                {day.isOpen ? 'Aberto' : 'Fechado'}
+              </label>
+            </div>
+            {day.isOpen ? <div className="space-y-2">
+              {day.periods.map((period, periodIndex) => <div key={periodIndex} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <label className="min-w-0 text-sm font-semibold">Abertura<input aria-label={'Abertura de ' + names[day.dayOfWeek]} type="time" className="field" value={period.openTime} onChange={event => change(index, { ...day, periods: day.periods.map((item, itemIndex) => itemIndex === periodIndex ? { ...item, openTime: event.target.value } : item) })}/></label>
+                <label className="min-w-0 text-sm font-semibold">Fechamento<input aria-label={'Fechamento de ' + names[day.dayOfWeek]} type="time" className="field" value={period.closeTime} onChange={event => change(index, { ...day, periods: day.periods.map((item, itemIndex) => itemIndex === periodIndex ? { ...item, closeTime: event.target.value } : item) })}/></label>
+                <button type="button" disabled={day.periods.length === 1} aria-label="Remover período" className="mf-button mf-button--danger col-span-2 justify-self-start sm:col-span-1" onClick={() => change(index, { ...day, periods: day.periods.filter((_, itemIndex) => itemIndex !== periodIndex) })}><Trash2 size={17} aria-hidden /><span className="sm:sr-only">Remover período</span></button>
+              </div>)}
+              <button type="button" className="mf-button" onClick={() => change(index, { ...day, periods: [...day.periods, { openTime: '08:00', closeTime: '18:00' }] })}><Plus size={17} aria-hidden /> Adicionar período</button>
+            </div> : <p className="self-center text-sm text-text-secondary">Fechado para pedidos</p>}
+          </article>)}
+        </div>
+      </Panel>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {message && <p role="status" className="mr-auto text-sm font-semibold">{message}</p>}
+        <button type="button" disabled={busy} onClick={() => void save()} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar horários'}</button>
+      </div>
     </>}
-    {message && <p role="status" className="mt-5 rounded-xl bg-surface p-4 font-semibold">{message}</p>}
-    <button type="button" disabled={busy || loading || Boolean(loadError)} onClick={() => void save()} className="mt-6 w-full rounded-xl bg-ink px-6 py-3 font-black text-white disabled:opacity-60 sm:w-auto">{busy ? 'Salvando...' : 'Salvar horários'}</button>
   </section>;
 }

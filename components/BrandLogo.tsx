@@ -2,48 +2,22 @@ import Image from 'next/image';
 
 type BrandLogoProps = {
   variant?: 'full' | 'wordmark' | 'symbol';
+  tone?: 'light' | 'dark';
   className?: string;
   priority?: boolean;
 };
 
+const base = '/assets/branding';
 const assets = {
-  full: {
-    src: '/assets/branding/menu-flow-logo.png',
-    width: 1024,
-    height: 1024,
-    alt: 'Menu Flow',
-  },
-  wordmark: {
-    src: '/assets/branding/menu-flow-wordmark.png',
-    width: 1400,
-    height: 438,
-    alt: 'Menu Flow',
-  },
-  symbol: {
-    src: '/assets/branding/menu-flow-symbol.png',
-    width: 512,
-    height: 512,
-    alt: 'Menu Flow',
-  },
+  full: { src: `${base}/menu-flow-logo-vertical.svg`, width: 3000, height: 2000, sizes: '(max-width: 640px) 70vw, 260px' },
+  wordmark: { src: `${base}/menu-flow-logo.svg`, width: 3000, height: 900, sizes: '220px' },
+  symbol: { src: `${base}/menu-flow-icon-192.png`, width: 192, height: 192, sizes: '64px' },
 } as const;
 
-export function BrandLogo({ variant = 'full', className = '', priority = false }: BrandLogoProps) {
+export function BrandLogo({ variant = 'full', tone = 'light', className = '', priority = false }: BrandLogoProps) {
   const asset = assets[variant];
-
-  return (
-    <span
-      data-priority={priority || undefined}
-      className={`inline-block max-w-full overflow-hidden bg-transparent align-middle ${className}`}
-    >
-      <Image
-        src={asset.src}
-        width={asset.width}
-        height={asset.height}
-        alt={asset.alt}
-        priority={priority}
-        sizes={variant === 'full' ? '(max-width: 640px) 70vw, 260px' : variant === 'wordmark' ? '220px' : '64px'}
-        className="block h-auto w-full object-contain"
-      />
-    </span>
-  );
+  const src = variant === 'wordmark' && tone === 'dark' ? `${base}/menu-flow-logo-dark.svg` : asset.src;
+  return <span className={`inline-block max-w-full bg-transparent align-middle ${className}`}>
+    <Image src={src} width={asset.width} height={asset.height} alt="Menu Flow" priority={priority} sizes={asset.sizes} className="block h-auto w-full object-contain" />
+  </span>;
 }

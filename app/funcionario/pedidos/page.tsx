@@ -1,1 +1,11 @@
-import { OrdersList } from '../../../components/dashboard/OrdersList';export default function Page(){return <section className="mx-auto max-w-6xl"><h2 className="text-2xl font-black">Pedidos</h2><p className="mt-1 text-stone-500">Pedidos do estabelecimento ao qual sua conta está vinculada.</p><OrdersList employee/></section>}
+import { OrdersList } from '../../../components/dashboard/OrdersList';
+import { PageHeader } from '../../../components/ui/dashboard';
+
+export default function EmployeeOrdersPage() {
+  return (
+    <section className="mx-auto max-w-7xl space-y-6">
+      <PageHeader title="Pedidos" description="Consulte os pedidos e o andamento da operação do seu estabelecimento." />
+      <OrdersList employee />
+    </section>
+  );
+}

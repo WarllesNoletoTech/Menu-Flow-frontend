@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePwaInstall } from './PwaInstallContext';
 import { useAuth } from '../AuthProvider';
@@ -29,7 +30,7 @@ export function PwaInstallPrompt() {
     <aside
       role="dialog"
       aria-label={merchant ? 'Instalar Menu Flow Lojista' : waiter ? 'Instalar Menu Flow Garçom' : 'Instalar Menu Flow'}
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[100] mx-auto flex w-auto max-w-[470px] items-center gap-3 rounded-[22px] border border-stone-200 bg-white/95 p-3 shadow-[0_18px_60px_rgba(41,28,22,.20)] backdrop-blur-xl sm:inset-x-auto sm:right-5 sm:mx-0"
+      className="mf-panel fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[100] mx-auto grid w-auto max-w-[470px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 p-3 shadow-lg sm:inset-x-auto sm:right-5 sm:mx-0 sm:flex"
     >
       <img src="/assets/branding/menu-flow-icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl object-contain" />
       <div className="min-w-0 flex-1">
@@ -41,7 +42,7 @@ export function PwaInstallPrompt() {
       <button
         type="button"
         onClick={() => void startInstall()}
-        className="min-h-10 shrink-0 rounded-xl bg-primary px-4 text-xs font-black text-white shadow-sm transition hover:brightness-95"
+        className="mf-button mf-button--primary col-start-2 row-start-2 justify-self-start sm:col-auto sm:row-auto"
       >
         Instalar
       </button>
@@ -49,9 +50,9 @@ export function PwaInstallPrompt() {
         type="button"
         aria-label="Fechar aviso de instalação"
         onClick={() => setHidden(true)}
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-lg font-bold text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
+        className="col-start-3 row-start-1 grid size-10 shrink-0 place-items-center rounded-xl text-text-secondary hover:bg-background sm:col-auto sm:row-auto"
       >
-        ×
+        <X size={18} aria-hidden />
       </button>
     </aside>
   );

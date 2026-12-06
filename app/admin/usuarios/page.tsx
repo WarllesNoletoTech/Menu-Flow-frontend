@@ -1,10 +1,11 @@
 'use client';
 
-import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
+import { Archive, CircleCheck, CircleSlash, Ellipsis, Eye, KeyRound, Pencil, Search, Shield, Trash2, Undo2, UsersRound } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { PasswordField } from '../../../components/auth/PasswordField';
-import type { Role } from '../../../lib/auth';
-import { roleLabel } from '../../../lib/auth';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
+import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Pagination, StatusBadge } from '../../../components/ui/dashboard';
+import { type Role, roleLabel } from '../../../lib/auth';
 
 type User = {
   id: string;
@@ -16,255 +17,279 @@ type User = {
   active: boolean;
   deletedAt?: string | null;
   establishment?: string;
-  createdAt: string;
+  createdAt?: string;
 };
 type Result = { items: User[]; pagination: { page: number; pages: number; total: number } };
 type UserForm = { name: string; email: string; phone: string; reportWhatsapp?: string; password: string; confirm: string };
 type ModalType = 'edit' | 'password' | 'block' | 'delete' | 'detail';
 
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' });
+const registration = (value?: string) => value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : undefined;
+const emptyForm: UserForm = { name: '', email: '', phone: '', password: '', confirm: '' };
+
 export default function UsersPage() {
   const { request } = useDashboard();
-  const [users, setUsers] = useState<User[]>([]);
+  const [result, setResult] = useState<Result>();
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [message, setMessage] = useState('Carregando usuários…');
-  const [selected, setSelected] = useState<User>();
-  const [modal, setModal] = useState<ModalType>();
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-  const [form, setForm] = useState<UserForm>({ name: '', email: '', phone: '', reportWhatsapp: '', password: '', confirm: '' });
-
-  const load = useCallback(async () => {
-    const query = new URLSearchParams({ page: String(page), limit: '20', status });
-    if (search) query.set('search', search);
-    if (role) query.set('role', role);
-    try {
-      const value = await request<Result>(`/users?${query}`);
-      setUsers(value.items);
-      setPages(value.pagination.pages || 1);
-      setTotal(value.pagination.total || 0);
-      setMessage(value.items.length ? '' : 'Nenhum usuário encontrado com os filtros atuais.');
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'Erro ao carregar usuários.');
-    }
-  }, [page, request, role, search, status]);
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
+  const [selected, setSelected] = useState<{ user: User; modal: ModalType }>();
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [form, setForm] = useState<UserForm>(emptyForm);
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 250);
-    return () => clearTimeout(timer);
-  }, [load]);
+    let current = true;
+    const query = new URLSearchParams({ page: String(page), limit: '20', status });
+    if (search.trim()) query.set('search', search.trim());
+    if (role) query.set('role', role);
+    setLoading(true);
+    setLoadError('');
+    const timer = setTimeout(() => {
+      void request<Result>(`/users?${query}`).then((value) => {
+        if (!current) return;
+        const lastPage = Math.max(1, value.pagination.pages);
+        if (page > lastPage) setPage(lastPage);
+        else setResult(value);
+      }).catch((cause) => {
+        if (!current) return;
+        setLoadError(cause instanceof Error ? cause.message : 'Erro ao carregar os usuários.');
+      }).finally(() => {
+        if (current) setLoading(false);
+      });
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [page, refresh, request, role, search, status]);
 
-  function open(user: User, next: ModalType) {
-    setSelected(user);
-    setModal(next);
-    setError('');
+  const visible = !loading && !loadError ? result : undefined;
+  const users = visible?.items ?? [];
+  const pages = Math.max(1, visible?.pagination.pages ?? 1);
+
+  function open(user: User, modal: ModalType) {
+    setSelected({ user, modal });
+    setNotice(undefined);
+    setFormError('');
     setForm({
+      ...emptyForm,
       name: user.name,
       email: user.email,
       phone: user.phone || '',
-      reportWhatsapp: user.role === 'RESTAURANT_ADMIN' ? (user.reportWhatsapp || '') : undefined,
-      password: '',
-      confirm: '',
+      reportWhatsapp: user.role === 'RESTAURANT_ADMIN' ? user.reportWhatsapp || '' : undefined,
     });
   }
 
-  async function action(path: string, method = 'PATCH', body?: unknown, label = 'Processando...') {
-    setBusy(label);
-    setError('');
+  function close() {
+    if (!busy) setSelected(undefined);
+  }
+
+  async function action(path: string, success: string, body?: unknown) {
+    if (busy) return;
+    setBusy(true);
+    setFormError('');
+    setNotice(undefined);
     try {
-      await request(path, { method, body: body ? JSON.stringify(body) : undefined });
-      setModal(undefined);
-      await load();
+      await request(path, { method: 'PATCH', ...(body !== undefined && { body: JSON.stringify(body) }) });
+      setSelected(undefined);
+      setNotice({ message: success });
+      setRefresh((value) => value + 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível concluir a operação.');
+      const message = cause instanceof Error ? cause.message : 'Não foi possível concluir a operação.';
+      if (selected) setFormError(message);
+      else setNotice({ message, error: true });
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
 
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
-    await action(`/users/${selected.id}`, 'PATCH', {
+    const { user, modal } = selected;
+    if (modal === 'password') {
+      if (form.password !== form.confirm) {
+        setFormError('As senhas não coincidem.');
+        return;
+      }
+      await action(`/users/${user.id}/password`, 'Senha redefinida.', { password: form.password });
+      return;
+    }
+    await action(`/users/${user.id}`, 'Dados do usuário salvos.', {
       name: form.name,
       email: form.email,
       phone: form.phone,
-      ...(selected.role === 'RESTAURANT_ADMIN' ? { reportWhatsapp: form.reportWhatsapp } : {}),
-    }, 'Salvando...');
+      ...(user.role === 'RESTAURANT_ADMIN' && { reportWhatsapp: form.reportWhatsapp }),
+    });
   }
 
-  async function password(event: FormEvent) {
-    event.preventDefault();
-    if (!selected) return;
-    if (form.password !== form.confirm) {
-      setError('As senhas não coincidem.');
-      return;
-    }
-    await action(`/users/${selected.id}/password`, 'PATCH', { password: form.password }, 'Redefinindo...');
-  }
-
-  const activeVisible = users.filter((user) => !user.deletedAt && user.active).length;
-  const blockedVisible = users.filter((user) => !user.deletedAt && !user.active).length;
-  const deletedVisible = users.filter((user) => Boolean(user.deletedAt)).length;
+  const selectedUser = selected?.user;
+  const dialogTitles: Record<ModalType, string> = {
+    edit: 'Editar usuário',
+    password: 'Redefinir senha',
+    detail: 'Detalhes do usuário',
+    block: selectedUser?.active ? 'Bloquear acesso?' : 'Desbloquear acesso?',
+    delete: 'Excluir usuário?',
+  };
 
   return (
     <section className="mx-auto max-w-7xl space-y-6">
-      <header className="mf-panel overflow-hidden rounded-[32px] px-5 py-6 sm:px-6 lg:px-8">
-        <div className="max-w-3xl">
-          <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.18em] text-primary">Acessos da plataforma</span>
-          <h1 className="mt-3 text-3xl font-black tracking-tight text-stone-900 sm:text-[2.35rem]">Usuários</h1>
-          <p className="mt-2 text-sm leading-6 text-stone-500 sm:text-base">Gerencie dados de acesso, situação da conta e redefinição de senha. O tipo de usuário e o estabelecimento vinculado permanecem protegidos.</p>
-        </div>
+      <PageHeader title="Usuários" description="Gerencie dados cadastrais, acesso e senhas da plataforma." />
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric label="Usuários encontrados" value={total} tone="primary" />
-          <Metric label="Ativos nesta página" value={activeVisible} tone="success" />
-          <Metric label="Bloqueados nesta página" value={blockedVisible} tone="warning" />
-          <Metric label="Excluídos nesta página" value={deletedVisible} tone="neutral" />
-        </div>
-      </header>
-
-      <div className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <span className="inline-flex rounded-full bg-accent/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.16em] text-accent">Busca e filtros</span>
-            <h2 className="mt-3 text-xl font-black tracking-tight text-stone-900">Localizar usuários</h2>
-          </div>
-          <span className="rounded-2xl border border-border bg-background/55 px-4 py-2.5 text-sm font-semibold text-stone-600">Página {page} de {pages}</span>
-        </div>
-        <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(210px,.6fr)_minmax(210px,.6fr)]">
-          <input aria-label="Buscar usuários" className="field !mt-0" placeholder="Buscar por nome ou e-mail" value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} />
-          <select aria-label="Filtrar por tipo de usuário" className="field !mt-0" value={role} onChange={(event) => { setPage(1); setRole(event.target.value); }}>
-            <option value="">Todos os tipos de usuário</option>
-            {Object.entries(roleLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <select aria-label="Filtrar por situação" className="field !mt-0" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
-            <option value="all">Todas as situações</option>
-            <option value="active">Ativos</option>
-            <option value="blocked">Bloqueados</option>
-            <option value="deleted">Excluídos</option>
-          </select>
-        </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <MetricCard label="Usuários encontrados" value={visible?.pagination.total ?? '—'} icon={<UsersRound size={19} />} detail="Resultado dos filtros" />
+        <MetricCard label="Ativos" value={visible ? users.filter((user) => !user.deletedAt && user.active).length : '—'} icon={<CircleCheck size={19} />} detail="Nesta página" />
+        <MetricCard label="Bloqueados" value={visible ? users.filter((user) => !user.deletedAt && !user.active).length : '—'} icon={<CircleSlash size={19} />} detail="Nesta página" />
+        <MetricCard label="Excluídos" value={visible ? users.filter((user) => user.deletedAt).length : '—'} icon={<Archive size={19} />} detail="Nesta página" />
       </div>
 
-      {message && <p className="rounded-[22px] border border-border bg-surface px-4 py-3 text-sm font-semibold text-stone-700">{message}</p>}
-      <div className="grid gap-4">
-        {users.map((user) => (
-          <article key={user.id} className="overflow-hidden rounded-[28px] border border-border/90 bg-white shadow-[0_12px_32px_rgba(41,37,36,.05)] transition hover:-translate-y-0.5 hover:shadow-[0_18px_40px_rgba(41,37,36,.08)]">
-            <div className="grid min-w-0 gap-5 p-5 sm:p-6 xl:grid-cols-[minmax(230px,1.25fr)_minmax(210px,1fr)_minmax(150px,.7fr)_minmax(180px,.8fr)_minmax(140px,.65fr)_auto] xl:items-center">
-              <div className="flex min-w-0 items-start gap-3">
-                <Avatar user={user} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="break-words text-base font-black text-stone-900">{user.name}</h2>
-                    <Status user={user} />
-                  </div>
-                  <p className="mt-1 break-all text-sm font-medium text-stone-500">{user.email}</p>
-                  <p className="mt-2 text-xs text-stone-400">Cadastro em {new Date(user.createdAt).toLocaleDateString('pt-BR')}</p>
-                </div>
-              </div>
+      <section className="mf-card" aria-busy={loading}>
+        <div className="flex flex-wrap items-end gap-3 border-b border-border p-4 sm:p-5">
+          <label className="min-w-[min(100%,220px)] flex-1 text-sm font-semibold">
+            Busca
+            <span className="relative mt-1.5 block">
+              <Search aria-hidden size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+              <input aria-label="Buscar usuários" className="field !mt-0 !pl-10" placeholder="Nome ou e-mail" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+            </span>
+          </label>
+          <label className="min-w-36 flex-1 text-sm font-semibold xl:max-w-52">
+            Perfil
+            <select className="field !mt-1.5" value={role} onChange={(event) => { setRole(event.target.value); setPage(1); }}>
+              <option value="">Todos os perfis</option>
+              {Object.entries(roleLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="min-w-36 flex-1 text-sm font-semibold xl:max-w-52">
+            Situação
+            <select className="field !mt-1.5" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+              <option value="all">Cadastros vigentes</option>
+              <option value="active">Ativos</option>
+              <option value="blocked">Bloqueados</option>
+              <option value="deleted">Excluídos</option>
+            </select>
+          </label>
+        </div>
 
-              <Info label="Contato" value={user.phone || 'Telefone não informado'} />
-              <Info label="Tipo" value={roleLabel[user.role]} />
-              <Info label="Estabelecimento" value={user.establishment || 'Não vinculado'} />
-              <Info label="Situação" value={user.deletedAt ? 'Excluído' : user.active ? 'Ativo' : 'Bloqueado'} />
+        {notice && <div className="border-b border-border px-4 py-3 sm:px-5">{notice.error ? <ErrorState description={notice.message} /> : <p role="status" className="text-sm text-success">{notice.message}</p>}</div>}
 
-              <div className="flex flex-wrap gap-2 xl:max-w-[310px] xl:justify-end">
-                {user.deletedAt ? (
-                  <ActionButton primary onClick={() => void action(`/users/${user.id}/restore`, 'PATCH', undefined, 'Restaurando...')}>{busy ? 'Aguarde...' : 'Restaurar'}</ActionButton>
-                ) : (
-                  <>
-                    <ActionButton onClick={() => open(user, 'edit')}>Editar</ActionButton>
-                    <ActionButton onClick={() => open(user, 'block')}>{user.active ? 'Bloquear' : 'Desbloquear'}</ActionButton>
-                    <ActionButton onClick={() => open(user, 'password')}>Redefinir senha</ActionButton>
-                    <ActionButton danger onClick={() => open(user, 'delete')}>Excluir</ActionButton>
-                  </>
-                )}
-                <ActionButton primary onClick={() => open(user, 'detail')}>Detalhes</ActionButton>
-              </div>
+        {loading ? (
+          <div className="p-5"><LoadingState label="Carregando usuários" /></div>
+        ) : loadError ? (
+          <div className="p-5"><ErrorState description={loadError} retry={() => setRefresh((value) => value + 1)} /></div>
+        ) : !users.length ? (
+          <div className="p-5"><EmptyState title="Nenhum usuário encontrado" description="Ajuste a busca ou escolha outros filtros." /></div>
+        ) : (
+          <>
+            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(100px,.6fr)_auto] gap-4 border-b border-border bg-background px-5 py-3 text-xs font-semibold text-text-secondary md:grid" aria-hidden>
+              <span>Usuário</span><span>Perfil e vínculo</span><span>Situação</span><span>Ações</span>
             </div>
-          </article>
-        ))}
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="min-h-11 rounded-2xl border border-border bg-white px-4 text-sm font-black text-stone-700 shadow-sm disabled:opacity-40">← Anterior</button>
-        <span className="text-center text-sm font-semibold text-stone-500">Página {page} de {pages}</span>
-        <button disabled={page === pages} onClick={() => setPage((value) => value + 1)} className="min-h-11 rounded-2xl border border-border bg-white px-4 text-sm font-black text-stone-700 shadow-sm disabled:opacity-40">Próxima →</button>
-      </div>
+            <ul className="divide-y divide-border">
+              {users.map((user) => {
+                const registeredAt = registration(user.createdAt);
+                return (
+                <li key={user.id} className="grid min-w-0 gap-3 px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(100px,.6fr)_auto] md:items-center md:gap-4">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-background text-sm font-bold text-primary">{user.name.trim().charAt(0).toUpperCase() || 'U'}</span>
+                    <div className="min-w-0">
+                      <h2 className="break-words text-sm font-bold">{user.name}</h2>
+                      <p className="break-all text-sm text-text-secondary">{user.email}</p>
+                      {registeredAt && <p className="mt-1 text-xs text-text-secondary">Cadastro em {registeredAt}</p>}
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold">{roleLabel[user.role]}</p>
+                    <p className="break-words text-sm text-text-secondary">{user.establishment || 'Sem estabelecimento vinculado'}</p>
+                  </div>
+                  <div>
+                    <StatusBadge tone={user.deletedAt ? 'neutral' : user.active ? 'success' : 'warning'}>
+                      {user.deletedAt ? 'Excluído' : user.active ? 'Ativo' : 'Bloqueado'}
+                    </StatusBadge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className="mf-button" onClick={() => open(user, 'detail')}><Eye aria-hidden size={16} /> Detalhes</button>
+                    {user.deletedAt ? (
+                      <button type="button" className="mf-button" disabled={busy} onClick={() => void action(`/users/${user.id}/restore`, 'Usuário restaurado com acesso bloqueado.')}><Undo2 aria-hidden size={16} /> Restaurar</button>
+                    ) : (
+                      <details className="group relative">
+                        <summary aria-label={`Mais ações para ${user.name}`} className="mf-button cursor-pointer list-none"><Ellipsis aria-hidden size={18} /><span className="md:sr-only">Mais ações</span></summary>
+                        <div className="relative z-10 mt-2 grid min-w-44 gap-0.5 rounded-xl border border-border bg-surface p-1.5 shadow-soft md:absolute md:right-0">
+                          <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-background" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); open(user, 'edit'); }}><Pencil aria-hidden size={15} /> Editar</button>
+                          <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-background" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); open(user, 'block'); }}><Shield aria-hidden size={15} /> {user.active ? 'Bloquear' : 'Desbloquear'}</button>
+                          <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-background" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); open(user, 'password'); }}><KeyRound aria-hidden size={15} /> Redefinir senha</button>
+                          <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-background" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); open(user, 'delete'); }}><Trash2 aria-hidden size={15} /> Excluir</button>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
 
-      {modal && selected && (
-        <Modal
-          title={modal === 'edit' ? 'Editar usuário' : modal === 'password' ? 'Redefinir senha' : modal === 'detail' ? 'Detalhes do usuário' : modal === 'delete' ? `Excluir ${selected.name}?` : `${selected.active ? 'Bloquear' : 'Desbloquear'} ${selected.name}?`}
-          close={() => setModal(undefined)}
-          error={error}
-        >
-          {modal === 'edit' ? (
-            <form onSubmit={save}><Fields form={form} set={setForm} /><Submit busy={busy} label="Salvar alterações" /></form>
-          ) : modal === 'password' ? (
-            <form onSubmit={password}>
-              <label className="font-bold text-stone-800">Nova senha<PasswordField required minLength={8} autoComplete="new-password" className="field" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
-              <label className="mt-4 block font-bold text-stone-800">Confirmar nova senha<PasswordField required minLength={8} autoComplete="new-password" className="field" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} /></label>
-              <Submit busy={busy} label="Redefinir senha" />
+        {visible && pages > 1 && (
+          <div className="border-t border-border px-4 py-3 sm:px-5">
+            <Pagination label="Paginação dos usuários" page={page} pages={pages} onPageChange={setPage} />
+          </div>
+        )}
+      </section>
+
+      {selected && (
+        <Dialog title={dialogTitles[selected.modal]} description={selected.user.name} onClose={close}>
+          {formError && <p role="alert" className="mb-4 rounded-xl border border-danger/30 p-3 text-sm text-danger">{formError}</p>}
+          {selected.modal === 'edit' || selected.modal === 'password' ? (
+            <form onSubmit={save} className="space-y-4">
+              {selected.modal === 'password' ? (
+                <>
+                  <label className="block text-sm font-semibold">Nova senha<PasswordField required minLength={8} autoComplete="new-password" className="field" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
+                  <label className="block text-sm font-semibold">Confirmar nova senha<PasswordField required minLength={8} autoComplete="new-password" className="field" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} /></label>
+                </>
+              ) : (
+                <>
+                  <label className="block text-sm font-semibold">Nome<input required className="field" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+                  <label className="block text-sm font-semibold">E-mail<input required type="email" className="field" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
+                  <label className="block text-sm font-semibold">Telefone<input type="tel" className="field" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
+                  {form.reportWhatsapp !== undefined && <label className="block text-sm font-semibold">WhatsApp para relatórios<input type="tel" className="field" placeholder="(94) 99999-9999" value={form.reportWhatsapp} onChange={(event) => setForm({ ...form, reportWhatsapp: event.target.value })} /></label>}
+                </>
+              )}
+              <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+                <button type="button" className="mf-button" disabled={busy} onClick={close}>Cancelar</button>
+                <button type="submit" className="mf-button mf-button--primary" disabled={busy}>{busy ? 'Salvando…' : selected.modal === 'password' ? 'Redefinir senha' : 'Salvar alterações'}</button>
+              </footer>
             </form>
-          ) : modal === 'detail' ? (
+          ) : selected.modal === 'detail' ? (
             <dl className="grid gap-3 sm:grid-cols-2">
-              <Info label="Nome" value={selected.name} />
-              <Info label="E-mail" value={selected.email} />
-              <Info label="Tipo" value={roleLabel[selected.role]} />
-              <Info label="Estabelecimento" value={selected.establishment || 'Não vinculado'} />
-              <Info label="Telefone" value={selected.phone || 'Não informado'} />
-              <Info label="Situação" value={selected.deletedAt ? 'Excluído' : selected.active ? 'Ativo' : 'Bloqueado'} />
+              <Info label="E-mail" value={selected.user.email} />
+              <Info label="Telefone" value={selected.user.phone || 'Não informado'} />
+              <Info label="Perfil" value={roleLabel[selected.user.role]} />
+              <Info label="Estabelecimento" value={selected.user.establishment || 'Sem vínculo'} />
+              <Info label="Situação" value={selected.user.deletedAt ? 'Excluído' : selected.user.active ? 'Ativo' : 'Bloqueado'} />
             </dl>
           ) : (
             <>
-              <p className="text-sm leading-6 text-stone-600">{modal === 'delete' ? 'O acesso será removido, mas o histórico será preservado.' : selected.active ? 'O acesso deste usuário será interrompido até que ele seja desbloqueado.' : 'O usuário poderá entrar novamente após o desbloqueio.'}</p>
-              <button disabled={!!busy} className={`mt-5 min-h-11 rounded-2xl px-5 py-3 text-sm font-black text-white shadow-sm ${modal === 'delete' || selected.active ? 'bg-danger' : 'bg-ink'}`} onClick={() => void action(`/users/${selected.id}/${modal === 'delete' ? 'delete' : 'status'}`, 'PATCH', modal === 'block' ? { active: !selected.active } : undefined, modal === 'delete' ? 'Excluindo...' : selected.active ? 'Bloqueando...' : 'Desbloqueando...')}>{busy || 'Confirmar'}</button>
+              <p className="text-sm leading-6 text-text-secondary">{selected.modal === 'delete' ? 'O acesso será removido e o histórico será preservado.' : selected.user.active ? 'O usuário perderá o acesso até que você desbloqueie a conta.' : 'O usuário poderá entrar novamente na plataforma.'}</p>
+              <footer className="mt-5 flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+                <button type="button" className="mf-button" disabled={busy} onClick={close}>Cancelar</button>
+                <button type="button" className={`mf-button ${selected.modal === 'delete' || selected.user.active ? 'mf-button--danger' : 'mf-button--primary'}`} disabled={busy} onClick={() => {
+                  if (selected.modal === 'delete') void action(`/users/${selected.user.id}/delete`, 'Usuário excluído.');
+                  else void action(`/users/${selected.user.id}/status`, selected.user.active ? 'Acesso bloqueado.' : 'Acesso desbloqueado.', { active: !selected.user.active });
+                }}>{busy ? 'Processando…' : 'Confirmar'}</button>
+              </footer>
             </>
           )}
-        </Modal>
+        </Dialog>
       )}
     </section>
   );
 }
 
-function Metric({ label, value, tone }: { label: string; value: number; tone: 'primary' | 'success' | 'warning' | 'neutral' }) {
-  const toneClass = tone === 'success' ? 'bg-success/10 text-success' : tone === 'warning' ? 'bg-warning/10 text-warning' : tone === 'neutral' ? 'bg-stone-100 text-stone-600' : 'bg-primary/10 text-primary';
-  return <article className="rounded-[24px] border border-border/90 bg-white p-5 shadow-[0_12px_30px_rgba(41,37,36,.05)]"><div className="flex items-start justify-between gap-3"><p className="text-sm font-bold text-stone-500">{label}</p><span className={`h-2.5 w-2.5 rounded-full ${toneClass.split(' ')[0]}`} /></div><strong className="mt-3 block text-[30px] font-black tracking-tight text-stone-900">{value}</strong></article>;
-}
-
-function Avatar({ user, small = false }: { user: User; small?: boolean }) {
-  return <span className={`grid shrink-0 place-items-center bg-[linear-gradient(135deg,var(--mf-primary),#a65245)] font-black text-white shadow-sm ${small ? 'h-10 w-10 rounded-[13px] text-xs' : 'h-12 w-12 rounded-[16px] text-sm'}`}>{user.name.trim().charAt(0).toUpperCase() || 'U'}</span>;
-}
-
-function Status({ user }: { user: User }) {
-  const config = user.deletedAt ? ['Excluído', 'bg-danger/10 text-danger'] : user.active ? ['Ativo', 'bg-success/10 text-success'] : ['Bloqueado', 'bg-warning/10 text-warning'];
-  return <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] ${config[1]}`}>{config[0]}</span>;
-}
-
-function RoleBadge({ role }: { role: Role }) {
-  return <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] text-primary">{roleLabel[role]}</span>;
-}
-
 function Info({ label, value }: { label: string; value: string }) {
-  return <div className="min-w-0 rounded-[18px] border border-border bg-background/45 px-4 py-3 xl:border-transparent xl:bg-transparent xl:px-0 xl:py-0"><dt className="text-[10px] font-black uppercase tracking-[.13em] text-stone-400">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-stone-700">{value}</dd></div>;
-}
-
-function Fields({ form, set }: { form: UserForm; set: (value: UserForm) => void }) {
-  return <div className="grid gap-4"><label className="font-bold text-stone-800">Nome<input required className="field" value={form.name} onChange={(event) => set({ ...form, name: event.target.value })} /></label><label className="font-bold text-stone-800">E-mail<input required type="email" className="field" value={form.email} onChange={(event) => set({ ...form, email: event.target.value })} /></label><label className="font-bold text-stone-800">Telefone<input className="field" value={form.phone} onChange={(event) => set({ ...form, phone: event.target.value })} /></label>{form.reportWhatsapp !== undefined && <label className="font-bold text-stone-800">WhatsApp para relatórios<input className="field" placeholder="(94) 99999-9999" value={form.reportWhatsapp} onChange={(event) => set({ ...form, reportWhatsapp: event.target.value })} /></label>}</div>;
-}
-
-function Submit({ busy, label }: { busy: string; label: string }) {
-  return <button disabled={!!busy} className="mt-5 min-h-11 rounded-2xl bg-ink px-5 py-3 text-sm font-black text-white shadow-sm disabled:opacity-50">{busy || label}</button>;
-}
-
-function Modal({ title, close, error, children }: { title: string; close: () => void; error: string; children: ReactNode }) {
-  return <div className="fixed inset-0 z-[70] overflow-y-auto bg-stone-950/60 p-3 backdrop-blur-sm sm:p-6"><div role="dialog" aria-modal="true" className="mx-auto my-3 max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-[30px] border border-white/10 bg-surface p-5 shadow-2xl sm:my-8 sm:p-6"><div className="mb-5 flex items-start justify-between gap-4"><div><span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-primary">Gestão de acesso</span><h2 className="mt-3 text-2xl font-black tracking-tight text-stone-900">{title}</h2></div><button onClick={close} aria-label="Fechar" className="grid h-10 w-10 place-items-center rounded-2xl border border-border bg-white font-bold text-stone-700">✕</button></div>{error && <p className="mb-4 rounded-2xl border border-danger/20 bg-danger/10 p-3 text-sm font-semibold text-danger">{error}</p>}{children}</div></div>;
-}
-
-function ActionButton({ children, onClick, primary = false, danger = false }: { children: ReactNode; onClick: () => void; primary?: boolean; danger?: boolean }) {
-  return <button type="button" onClick={onClick} className={`min-h-10 rounded-2xl border px-3.5 py-2 text-xs font-black transition ${primary ? 'border-transparent bg-ink text-white hover:bg-primary-hover' : danger ? 'border-danger/15 bg-danger/10 text-danger hover:bg-danger/15' : 'border-border bg-white text-stone-700 hover:border-primary/20 hover:bg-primary/5'}`}>{children}</button>;
+  return <div className="rounded-xl bg-background p-3"><dt className="text-xs text-text-secondary">{label}</dt><dd className="mt-1 break-words text-sm font-semibold">{value}</dd></div>;
 }

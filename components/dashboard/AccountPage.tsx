@@ -1,9 +1,11 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { CircleCheck, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
 import type { Role, User } from '../../lib/auth';
 import { getCustomerSession, getSession, roleLabel } from '../../lib/auth';
 import { useAuth } from '../AuthProvider';
+import { PageHeader } from '../ui/dashboard';
 import { useDashboard } from './DashboardContext';
 
 export function AccountPage({ role, customer = false }: { role: Role; customer?: boolean }) {
@@ -12,100 +14,96 @@ export function AccountPage({ role, customer = false }: { role: Role; customer?:
   const login = customer ? auth.loginCustomer : auth.login;
   const { request } = useDashboard();
   const [form, setForm] = useState({ name: user?.name || '', phone: user?.phone || '', reportWhatsapp: user?.reportWhatsapp || '' });
-  const [message, setMessage] = useState('');
+  const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string }>();
   const [saving, setSaving] = useState(false);
 
   useEffect(() => setForm({ name: user?.name || '', phone: user?.phone || '', reportWhatsapp: user?.reportWhatsapp || '' }), [user]);
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     setSaving(true);
-    setMessage('Salvando alterações…');
+    setFeedback(undefined);
     try {
-      const updated = await request<User>(customer ? '/customer/me' : '/auth/me', { method: 'PATCH', body: JSON.stringify(form) });
+      const input = customer ? { name: form.name, phone: form.phone } : form;
+      const updated = await request<User>(customer ? '/customer/me' : '/auth/me', { method: 'PATCH', body: JSON.stringify(input) });
       const session = customer ? getCustomerSession() : getSession();
       if (session) login({ ...session, user: { ...session.user, ...updated, role } });
-      setMessage('Dados salvos com sucesso.');
+      setFeedback({ type: 'success', message: 'Dados salvos com sucesso.' });
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível salvar.');
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Não foi possível salvar.' });
     } finally {
       setSaving(false);
     }
   }
 
-  const initial = user?.name?.trim().charAt(0).toUpperCase() || 'U';
-
   return (
-    <section className="mx-auto max-w-5xl space-y-6">
-      <header className="mf-panel rounded-[32px] px-5 py-6 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-[22px] bg-[linear-gradient(135deg,var(--mf-primary),#a65245)] text-xl font-black text-white shadow-sm">{initial}</span>
-          <div className="min-w-0">
-            <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.16em] text-primary">Perfil e acesso</span>
-            <h2 className="mt-3 text-3xl font-black tracking-tight text-stone-900">Minha conta</h2>
-            <p className="mt-2 text-sm leading-6 text-stone-500">Atualize seus dados pessoais usados no Menu Flow. E-mail e tipo de acesso são protegidos pelo sistema.</p>
-          </div>
-        </div>
-      </header>
+    <section className="mx-auto max-w-6xl space-y-6">
+      <PageHeader title="Minha conta" description="Gerencie os dados de contato e consulte seu perfil de acesso." />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,.65fr)]">
-        <form onSubmit={submit} className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-          <div className="border-b border-border pb-5">
-            <h3 className="text-xl font-black tracking-tight text-stone-900">Dados pessoais</h3>
-            <p className="mt-1 text-sm text-stone-500">Mantenha nome e telefone atualizados para facilitar o contato.</p>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)]">
+        <form onSubmit={(event) => void submit(event)} className="mf-card min-w-0 p-5 sm:p-6">
+          <div className="flex items-start gap-3 border-b border-border pb-5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-success/10 text-success"><UserRound aria-hidden="true" className="h-5 w-5" /></span>
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">Dados pessoais</h2>
+              <p className="mt-1 text-sm text-text-secondary">Atualize as informações usadas para contato.</p>
+            </div>
           </div>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="font-bold text-stone-800">Nome
-              <input required className="field" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            <label className="text-sm font-semibold text-text-primary">
+              Nome
+              <input autoComplete="name" required className="field" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
             </label>
-            <label className="font-bold text-stone-800">E-mail
-              <input disabled className="field disabled:bg-background/80 disabled:text-stone-500" value={user?.email || ''} />
-              <small className="mt-1 block font-normal text-stone-400">O e-mail de acesso não pode ser alterado nesta tela.</small>
+            <label className="text-sm font-semibold text-text-primary">
+              Telefone
+              <input autoComplete="tel" type="tel" className="field" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
             </label>
-            <label className="font-bold text-stone-800">Telefone
-              <input className="field" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+            <label className="text-sm font-semibold text-text-primary">
+              E-mail de acesso
+              <input disabled className="field" value={user?.email || ''} />
+            </label>
+            <label className="text-sm font-semibold text-text-primary">
+              Tipo de acesso
+              <input disabled className="field" value={roleLabel[role]} />
             </label>
             {role === 'RESTAURANT_ADMIN' && (
-              <label className="font-bold text-stone-800">WhatsApp para relatórios
-                <input required className="field" placeholder="(94) 99999-9999" value={form.reportWhatsapp} onChange={(event) => setForm({ ...form, reportWhatsapp: event.target.value })} />
+              <label className="text-sm font-semibold text-text-primary">
+                WhatsApp para relatórios
+                <input type="tel" required className="field" placeholder="(94) 99999-9999" value={form.reportWhatsapp} onChange={(event) => setForm({ ...form, reportWhatsapp: event.target.value })} />
               </label>
             )}
-            <label className="font-bold text-stone-800">Tipo de acesso
-              <input disabled className="field disabled:bg-background/80 disabled:text-stone-500" value={roleLabel[role]} />
-            </label>
           </div>
 
-          {message && <p aria-live="polite" className="mt-5 rounded-[20px] border border-border bg-background/55 p-3 text-sm font-semibold text-stone-700">{message}</p>}
+          {feedback && (
+            <p role={feedback.type === 'error' ? 'alert' : 'status'} className={`mt-5 rounded-xl border p-3 text-sm font-semibold ${feedback.type === 'error' ? 'border-danger/30 bg-danger/10 text-danger' : 'border-success/30 bg-success/10 text-success'}`}>{feedback.message}</p>
+          )}
 
-          <div className="mt-6 flex justify-end border-t border-border pt-5">
-            <button type="submit" disabled={saving} className="min-h-11 rounded-2xl bg-ink px-6 py-3 text-sm font-black text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-soft disabled:translate-y-0 disabled:opacity-50">{saving ? 'Salvando…' : 'Salvar alterações'}</button>
-          </div>
+          <footer className="mt-6 flex justify-end border-t border-border pt-4">
+            <button type="submit" disabled={saving} className="min-h-11 w-full rounded-xl bg-lime px-5 text-sm font-extrabold text-[#0F141A] disabled:opacity-50 sm:w-auto">{saving ? 'Salvando…' : 'Salvar alterações'}</button>
+          </footer>
         </form>
 
-        <aside className="space-y-5">
-          <article className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-            <span className="inline-flex rounded-full bg-success/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-success">Conta ativa</span>
-            <h3 className="mt-4 text-xl font-black tracking-tight text-stone-900">Resumo do acesso</h3>
-            <dl className="mt-5 grid gap-3">
-              <Info label="Nome" value={user?.name || '—'} />
-              <Info label="Perfil" value={roleLabel[role]} />
-              <Info label="E-mail" value={user?.email || '—'} />
-            </dl>
-          </article>
-
-          <article className="rounded-[30px] border border-primary/10 bg-[linear-gradient(135deg,rgba(120,47,49,.08),rgba(212,123,75,.06))] p-5 sm:p-6">
-            <p className="text-[10px] font-black uppercase tracking-[.16em] text-primary">Segurança</p>
-            <h3 className="mt-2 text-lg font-black tracking-tight text-stone-900">Proteja seu acesso</h3>
-            <p className="mt-2 text-sm leading-6 text-stone-600">Não compartilhe sua senha. Alterações de e-mail, perfil ou permissões devem ser feitas pela administração responsável.</p>
-          </article>
+        <aside className="mf-card min-w-0 p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-success/10 text-success"><ShieldCheck aria-hidden="true" className="h-5 w-5" /></span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-1 text-xs font-bold text-success"><CircleCheck aria-hidden="true" className="h-3.5 w-3.5" />Conta ativa</span>
+          </div>
+          <h2 className="mt-4 text-xl font-bold text-text-primary">Seu acesso</h2>
+          <dl className="mt-4 space-y-4">
+            <div className="flex min-w-0 items-start gap-3">
+              <UserRound aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-text-secondary" />
+              <div className="min-w-0"><dt className="text-xs text-text-secondary">Perfil</dt><dd className="mt-0.5 break-words text-sm font-semibold text-text-primary">{roleLabel[role]}</dd></div>
+            </div>
+            <div className="flex min-w-0 items-start gap-3">
+              <Mail aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-text-secondary" />
+              <div className="min-w-0"><dt className="text-xs text-text-secondary">E-mail</dt><dd className="mt-0.5 break-all text-sm font-semibold text-text-primary">{user?.email || '—'}</dd></div>
+            </div>
+          </dl>
+          <p className="mt-5 flex gap-2 rounded-xl border border-border bg-background p-3 text-sm leading-5 text-text-secondary"><LockKeyhole aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />O e-mail de acesso e o perfil são protegidos pelo sistema.</p>
         </aside>
       </div>
     </section>
   );
-}
-
-function Info({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-[18px] border border-border bg-background/45 px-4 py-3"><dt className="text-[10px] font-black uppercase tracking-[.13em] text-stone-400">{label}</dt><dd className="mt-1 break-all text-sm font-semibold text-stone-700">{value}</dd></div>;
 }

@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowDown, Bike, CalendarRange, CheckCircle2, CircleSlash, Clock3, CreditCard, History, MapPin, MessageCircle, Package, Printer, Search, Store, Timer, UsersRound } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../lib/authenticated-request';
 import { browserPrint } from '../../lib/browser-print';
 import { currentTuesdayMondayRange, type DateRange } from '../../lib/date-range';
@@ -11,6 +12,7 @@ import { paymentMethodLabel } from '../../lib/payment-methods';
 import { useOrderSocket } from '../../lib/order-socket';
 import { DevelopmentFeeRow } from '../DevelopmentFeeRow';
 import { useEmpresa } from '../empresa/EmpresaContext';
+import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, StatusBadge } from '../ui/dashboard';
 import { useDashboard } from './DashboardContext';
 
 type RestaurantRef = string | { _id:string; name?:string; tradeName?:string; city?:string; state?:string; blocked?:boolean };
@@ -18,7 +20,8 @@ type Order = {
   _id:string; orderNumber:string; publicToken?:string; customerName:string; phone:string;
   total:number; totalCents?:number; subtotalCents?:number; deliveryFeeCents?:number;
   customerServiceFeeCents?:number; developmentFeeCents?:number; discountCents?:number; status:string; createdAt:string;
-  completedAt?:string; rejectedAt?:string; cancelledAt?:string;
+  acceptedAt?:string; completedAt?:string; rejectedAt?:string; cancelledAt?:string;
+  statusHistory?:Array<{status:string;changedAt:string}>;
   fulfillment:string; paymentMethod:string; needsChange?:boolean; changeForCents?:number;
   expectedChangeCents?:number; rejectionReason?:string; cancellationReason?:string;
   address?:Record<string,string>;
@@ -102,6 +105,7 @@ export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurant
 
 function MerchantOrders({restaurantId}:{restaurantId:string}) {
   const {request}=useDashboard();
+  const {settings}=useEmpresa();
   const router=useRouter();
   const search=useSearchParams();
   const requested=search.get('status');
@@ -210,15 +214,20 @@ function MerchantOrders({restaurantId}:{restaurantId:string}) {
   }
 
   const tab=tabs[active];
-  return <div className="mt-5">
-    <OrderTabs active={active} counts={counts} select={select}/>
-    {isHistoryGroup(active)&&<DateFilter draft={draftRange} setDraft={setDraftRange} apply={applyPeriod} error={periodError}/>} 
-    {success&&<p role="status" className="mt-4 rounded-xl bg-success/10 p-3 font-bold text-success">{success}</p>}
-    {error&&<p role="alert" className="mt-4 rounded-xl bg-danger/10 p-4 font-bold text-danger">{error}</p>}
-    {loading&&!tab.loaded?<p className="mt-4 rounded-xl bg-surface p-5">Carregando pedidos...</p>:<div className="mt-4 grid gap-4 xl:grid-cols-2">{tab.items.map(order=><OrderCard key={order._id} order={order} canPrintReceipt updatingOrderId={updatingOrderId} updatingStatus={updatingStatus} actionError={actionError} onReject={setReject} onChange={change}/>)}{!tab.items.length&&<p className="rounded-2xl border border-dashed bg-surface p-8 text-center text-stone-500 xl:col-span-2">{groups[active].empty}</p>}</div>}
-    {tab.hasMore&&<div className="mt-5 text-center"><button disabled={loadingMore} onClick={()=>void fetchPage(active,tab.page+1,true)} className="rounded-xl border border-ink bg-surface px-6 py-3 font-black text-ink disabled:opacity-50">{loadingMore?'Carregando...':'Mostrar mais'}</button></div>}
-    {reject&&<RejectModal close={()=>setReject(undefined)} error={actionError?.orderId===reject._id?actionError.message:undefined} submit={reason=>change(reject,'REJECTED',reason)}/>} 
-  </div>;
+  return (
+    <div className="space-y-5">
+      <OrderTabs active={active} counts={counts} ready={Object.values(tabs).some(value=>value.loaded)} select={select} />
+      {isHistoryGroup(active)&&<DateFilter draft={draftRange} setDraft={setDraftRange} apply={applyPeriod} error={periodError} />}
+      {success&&<OrderSuccess>{success}</OrderSuccess>}
+      {error&&<ErrorState description={error} retry={()=>void fetchPage(active,1)} />}
+      <OrderResults
+        title={groups[active].label} orders={tab.items} loading={loading&&!tab.loaded} empty={groups[active].empty}
+        loadingMore={loadingMore} loadMore={tab.hasMore?()=>void fetchPage(active,tab.page+1,true):undefined}
+        render={(order, now)=><OrderCard key={order._id} order={order} now={now} showContactDetails canPrintReceipt preparationMinutes={settings?.preparationMinutes} updatingOrderId={updatingOrderId} updatingStatus={updatingStatus} actionError={actionError} onReject={setReject} onChange={change} />}
+      />
+      {reject&&<RejectModal close={()=>setReject(undefined)} error={actionError?.orderId===reject._id?actionError.message:undefined} submit={reason=>change(reject,'REJECTED',reason)} />}
+    </div>
+  );
 }
 
 function AdminOrders() {
@@ -328,85 +337,277 @@ function AdminOrders() {
   }
 
   const tab=tabs[active];
-  return <div className="mt-5">
-    <div className="mb-4 rounded-2xl border bg-surface p-4 shadow-sm">
-      <label className="block max-w-md text-sm font-bold">Cidade
-        <select className="field !mt-2" value={cityFilter} onChange={event=>changeCity(event.target.value)}>
-          <option value="">Todas as cidades ativas</option>
-          {cityOptions.map(option=><option key={option.key} value={option.key}>{option.label}</option>)}
-        </select>
-      </label>
-      <p className="mt-2 text-xs text-stone-500">A lista considera somente estabelecimentos ativos (não bloqueados).</p>
+  return (
+    <div className="space-y-5">
+      <div className="mf-card flex flex-wrap items-end justify-between gap-3 p-4">
+        <label className="block w-full max-w-72 text-sm font-semibold">Cidade
+          <select className="field !mt-1.5" value={cityFilter} onChange={event=>changeCity(event.target.value)}>
+            <option value="">Todas as cidades ativas</option>
+            {cityOptions.map(option=><option key={option.key} value={option.key}>{option.label}</option>)}
+          </select>
+        </label>
+        <p className="text-sm text-text-secondary">Pedidos dos estabelecimentos ativos.</p>
+      </div>
+      <OrderTabs active={active} counts={counts} ready={Object.values(tabs).some(value=>value.loaded)} select={select} />
+      {isHistoryGroup(active)&&<DateFilter draft={draftRange} setDraft={setDraftRange} apply={applyPeriod} error={periodError} />}
+      {success&&<OrderSuccess>{success}</OrderSuccess>}
+      {error&&<ErrorState description={error} retry={()=>void fetchPage(active,1)} />}
+      <OrderResults
+        title={groups[active].label} orders={tab.items} loading={loading&&!tab.loaded} empty={groups[active].empty}
+        loadingMore={loadingMore} loadMore={tab.hasMore?()=>void fetchPage(active,tab.page+1,true):undefined}
+        render={(order, now)=><OrderCard key={order._id} order={order} now={now} showRestaurant showContactDetails updatingOrderId={updatingOrderId} updatingStatus={updatingStatus} actionError={actionError} onReject={setReject} onChange={change} />}
+      />
+      {reject&&<RejectModal close={()=>setReject(undefined)} error={actionError?.orderId===reject._id?actionError.message:undefined} submit={reason=>change(reject,'REJECTED',reason)} />}
     </div>
-    <OrderTabs active={active} counts={counts} select={select}/>
-    {isHistoryGroup(active)&&<DateFilter draft={draftRange} setDraft={setDraftRange} apply={applyPeriod} error={periodError}/>} 
-    {success&&<p role="status" className="mt-4 rounded-xl bg-success/10 p-3 font-bold text-success">{success}</p>}
-    {error&&<p role="alert" className="mt-4 rounded-xl bg-danger/10 p-4 font-bold text-danger">{error}</p>}
-    {loading&&!tab.loaded?<p className="mt-4 rounded-xl bg-surface p-5">Carregando pedidos...</p>:<div className="mt-4 grid gap-4 xl:grid-cols-2">{tab.items.map(order=><OrderCard key={order._id} order={order} showRestaurant updatingOrderId={updatingOrderId} updatingStatus={updatingStatus} actionError={actionError} onReject={setReject} onChange={change}/>)}{!tab.items.length&&<p className="rounded-2xl border border-dashed bg-surface p-8 text-center text-stone-500 xl:col-span-2">{groups[active].empty}</p>}</div>}
-    {tab.hasMore&&<div className="mt-5 text-center"><button disabled={loadingMore} onClick={()=>void fetchPage(active,tab.page+1,true)} className="rounded-xl border border-ink bg-surface px-6 py-3 font-black text-ink disabled:opacity-50">{loadingMore?'Carregando...':'Mostrar mais'}</button></div>}
-    {reject&&<RejectModal close={()=>setReject(undefined)} error={actionError?.orderId===reject._id?actionError.message:undefined} submit={reason=>change(reject,'REJECTED',reason)}/>} 
-  </div>;
+  );
 }
 
-function OrderTabs({active,counts,select}:{active:Group;counts:Counts;select:(group:Group)=>void}){
-  return <div role="tablist" aria-label="Grupos de pedidos" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-    {(Object.keys(groups) as Group[]).map(key=>{
-      const selected=active===key;
-      const count=countFor(counts,key);
-      return <button role="tab" aria-selected={selected} key={key} onClick={()=>select(key)} className={`flex min-w-0 items-center justify-between gap-2 whitespace-nowrap rounded-xl border px-3 py-3 text-sm font-black transition ${selected?'border-ink bg-ink text-white':'border-stone-200 bg-surface hover:border-accent'} ${key==='pending'&&count&&!selected?'border-accent':''}`}>
-        <span>{groups[key].label}</span>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${key==='pending'&&count?'bg-accent text-white':selected?'bg-white/20':'bg-background'}`}>{count}</span>
-      </button>;
-    })}
-  </div>;
+const groupIcons = { pending: Clock3, 'in-progress': Package, completed: CheckCircle2, cancelled: CircleSlash };
+const orderDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+function OrderTabs({ active, counts, ready, select }: { active: Group; counts: Counts; ready: boolean; select: (group: Group) => void }) {
+  return (
+    <div role="tablist" aria-label="Grupos de pedidos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {(Object.keys(groups) as Group[]).map((key) => {
+        const selected = active === key;
+        const count = countFor(counts, key);
+        const Icon = groupIcons[key];
+        return (
+          <button type="button" role="tab" aria-selected={selected} key={key} onClick={() => select(key)} className={`mf-card relative grid min-w-0 content-between gap-3 overflow-hidden p-3 text-left transition-colors sm:p-4 ${selected ? 'ring-2 ring-primary' : 'hover:border-primary'}`}>
+            {selected && <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-accent" />}
+            <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-text-secondary"><span aria-hidden className="mf-icon-box"><Icon size={18} /></span>{groups[key].label}</span>
+            <span className="font-heading text-2xl font-extrabold tabular-nums sm:text-[1.7rem]">{ready ? count.toLocaleString('pt-BR') : '—'}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
-function DateFilter({draft,setDraft,apply,error}:{draft:DateRange;setDraft:(value:DateRange)=>void;apply:()=>void;error:string}){
-  return <div className="mt-4 rounded-2xl border bg-surface p-4 shadow-sm">
-    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-      <label className="text-sm font-bold">Data inicial
-        <input type="date" className="field !mt-2" value={draft.start} onChange={event=>setDraft({...draft,start:event.target.value})}/>
-      </label>
-      <label className="text-sm font-bold">Data final
-        <input type="date" className="field !mt-2" value={draft.end} onChange={event=>setDraft({...draft,end:event.target.value})}/>
-      </label>
-      <button type="button" onClick={apply} className="h-fit rounded-xl bg-ink px-5 py-3 font-black text-white">FILTRAR</button>
-    </div>
-    <p className="mt-2 text-xs text-stone-500">Por padrão, o período vem preenchido da terça-feira mais recente até a próxima segunda-feira.</p>
-    {error&&<p role="alert" className="mt-2 text-sm font-bold text-danger">{error}</p>}
-  </div>;
+function DateFilter({ draft, setDraft, apply, error }: { draft: DateRange; setDraft: (value: DateRange) => void; apply: () => void; error: string }) {
+  return (
+    <section className="mf-card space-y-3 p-4">
+      <h2 className="flex items-center gap-2 text-sm font-bold"><CalendarRange aria-hidden size={17} /> Período do histórico</h2>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+        <label className="text-sm font-semibold">Data inicial<input type="date" className="field !mt-1.5" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} /></label>
+        <label className="text-sm font-semibold">Data final<input type="date" className="field !mt-1.5" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} /></label>
+        <button type="button" onClick={apply} className="mf-button mf-button--primary">Filtrar</button>
+      </div>
+      <p className="text-xs text-text-secondary">O período padrão vai de terça-feira a segunda-feira.</p>
+      {error && <ErrorState description={error} />}
+    </section>
+  );
 }
 
-function statusClass(status:string){if(['COMPLETED','READY','DELIVERED_TO_TABLE'].includes(status))return'bg-success/10 text-success';if(['REJECTED','CANCELLED'].includes(status))return'bg-danger/10 text-danger';if(['PENDING','PREPARING'].includes(status))return'bg-accent/15 text-accent';return'bg-background text-ink'}
-function OrderCard({order:o,showRestaurant=false,canPrintReceipt=false,updatingOrderId,updatingStatus,actionError,onReject,onChange}:{order:Order;showRestaurant?:boolean;canPrintReceipt?:boolean;updatingOrderId?:string;updatingStatus?:string;actionError?:{orderId:string;message:string};onReject:(o:Order)=>void;onChange:(o:Order,s:string,r?:string)=>Promise<void>}){
-  const restaurant=typeof o.restaurantId==='object'?o.restaurantId:undefined;
-  const rappidexManaged=Boolean(o.rappidexDeliveryId)||Boolean(o.rappidexSyncRequested)||['SYNCED','PENDING','FAILED','RELEASE_PENDING','CANCEL_PENDING'].includes(o.rappidexSyncStatus||'');
-  const rappidexAssigned=Boolean(o.rappidexStatus&&rappidexAssignedStatuses.has(o.rappidexStatus));
-  const motoboyHref=customerWhatsAppHref(o.rappidexMotoboyPhone);
-  const showRappidexAsPrimary=Boolean(o.rappidexStatus&&rappidexVisibleStatuses.has(o.rappidexStatus));
-  const visibleStatus=showRappidexAsPrimary
-    ? (o.rappidexStatusLabel||rappidexStatusLabel[o.rappidexStatus||'']||o.rappidexStatus)
-    : (o.status==='READY'&&o.fulfillment==='PICKUP'?'Pronto para retirada':orderStatus[o.status]||o.status);
-  return <article className={`min-w-0 rounded-2xl border bg-surface p-5 shadow-sm ${o.status==='PENDING'?'border-accent ring-2 ring-accent/20':''}`}>
-    <header className="flex flex-wrap justify-between gap-2"><div><strong className="text-lg">#{o.orderNumber||o._id.slice(-6)}</strong>{showRestaurant&&restaurant&&<p className="mt-1 text-sm font-bold text-ink">{restaurant.tradeName||restaurant.name||'Estabelecimento'}{restaurant.city&&<span className="font-normal text-stone-500"> · {restaurant.city}{restaurant.state?` / ${restaurant.state}`:''}</span>}</p>}<p className="text-sm text-stone-500">{o.customerName} • {new Date(o.createdAt).toLocaleString('pt-BR')}</p></div><span className={`h-fit max-w-[18rem] rounded-full px-3 py-2 text-right text-xs font-black ${statusClass(o.status)}`}>{visibleStatus}</span></header>
-    <div className="mt-4 space-y-3 border-y py-4">{o.items?.map((item,i)=><div key={i}><div className="flex items-start justify-between gap-4"><b className="min-w-0">{item.quantity}x {item.productName}</b><b className="shrink-0">{money(itemTotalCents(item))}</b></div>{item.addons?.length>0&&<p className="text-sm text-stone-500">+ {item.addons.map(a=>a.name).join(', ')}</p>}{item.observation&&<p className="text-sm">Obs.: {item.observation}</p>}</div>)}</div>
-    <div className="mt-4 text-sm"><p><b>{o.fulfillment==='DELIVERY'?'ENTREGA':o.fulfillment==='TABLE'?'MESA / SALÃO':'RETIRADA'}</b></p>{o.fulfillment!=='TABLE'&&o.phone&&(()=>{const href=customerWhatsAppHref(o.phone);return <p className="mt-2 flex flex-wrap items-center gap-2"><span>Telefone:</span>{href?<a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Abrir WhatsApp de ${o.customerName}`} className="inline-flex items-center gap-1.5 font-bold text-success underline underline-offset-2"><svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.2A8 8 0 1 1 20 11.5Z"/><path d="M9.1 8.2c.2-.3.4-.3.6-.3h.4c.2 0 .4.1.5.4l.8 1.9c.1.3.1.5-.1.7l-.6.8c-.1.2-.1.3 0 .5.6 1.2 1.5 2.1 2.7 2.7.2.1.4.1.5-.1l.8-1c.2-.2.4-.3.7-.2l1.8.8c.3.1.4.3.4.6 0 .4-.2 1.3-.8 1.8-.5.5-1.3.8-2.1.8-1.1 0-2.7-.5-4.4-2-2-1.7-3.2-4.2-3.3-5.7 0-.7.2-1.3.5-1.7l.6-1Z"/></svg><span>WhatsApp {o.phone}</span></a>:<b>{o.phone}</b>}</p>})()}{o.address&&<div className="mt-2"><p>{o.address.street}, {o.address.number}</p><p>{o.address.neighborhood}</p><p>{o.address.city} - {o.address.state} · CEP {o.address.zipCode}</p>{o.address.complement&&<p>Complemento: {o.address.complement}</p>}{o.address.reference&&<p>Referência: {o.address.reference}</p>}</div>}{o.fulfillment!=='TABLE'&&<p className="mt-2">Pagamento: <b>{paymentMethodLabel(o.paymentMethod)}</b></p>}{o.paymentMethod==='CASH'&&<p>Troco: <b>{o.needsChange?`para ${money(o.changeForCents||0)} · estimado ${money(o.expectedChangeCents||0)}`:'não precisa'}</b></p>}</div>
-    <div className="mt-4 space-y-1 text-sm">
-      <p className="flex justify-between"><span>Subtotal</span><b>{money(o.subtotalCents??0)}</b></p>
-      <p className="flex justify-between"><span>Taxa de entrega</span><b>{money(o.deliveryFeeCents??0)}</b></p>
-      {(o.customerServiceFeeCents??0)>0&&<p className="flex justify-between"><span>Taxa de serviço Menu Flow</span><b>{money(o.customerServiceFeeCents??0)}</b></p>}
-      <DevelopmentFeeRow amountCents={o.developmentFeeCents}/>
-      {(o.discountCents??0)>0&&<p className="flex justify-between"><span>Desconto</span><b>-{money(o.discountCents??0)}</b></p>}
-      <p className="flex justify-between text-lg font-black"><span>Total do pedido</span><span>{money(o.totalCents??Math.round(o.total*100))}</span></p>
-    </div>
-    {canPrintReceipt && ['DELIVERY', 'PICKUP'].includes(o.fulfillment) && !['CANCELLED', 'REJECTED'].includes(o.status) && (
-      <OrderReceiptPrint order={o} />
-    )}
-    {(o.rappidexDeliveryId||o.rappidexStatus||o.rappidexSyncStatus)&&<div className="mt-4 rounded-xl border border-stone-200 bg-background p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><b className="rounded-full bg-ink px-3 py-1 text-xs text-white">RAPPIDEX</b>{o.rappidexStatus&&<b>{o.rappidexStatusLabel||rappidexStatusLabel[o.rappidexStatus]||o.rappidexStatus}</b>}</div>{o.rappidexDeliveryId&&<p className="mt-2 text-xs text-stone-500">Entrega: {o.rappidexDeliveryId}</p>}{o.rappidexMotoboyName&&<p className="mt-2">Motoboy: <b>{o.rappidexMotoboyName}</b></p>}{o.rappidexMotoboyPhone&&<p className="mt-1">Telefone: {motoboyHref?<a href={motoboyHref} target="_blank" rel="noopener noreferrer" className="font-bold text-success underline underline-offset-2">WhatsApp {o.rappidexMotoboyPhone}</a>:<b>{o.rappidexMotoboyPhone}</b>}</p>}{o.rappidexSyncStatus==='FAILED'&&o.rappidexSyncError&&<p className="mt-2 text-danger">Sincronização pendente: {o.rappidexSyncError}</p>}</div>}
-    {!['COMPLETED','REJECTED','CANCELLED'].includes(o.status)&&<div className="mt-4 flex flex-wrap justify-end gap-2">{(actions[o.status]||[]).filter(([s])=>!(o.fulfillment==='PICKUP'&&['OUT_FOR_DELIVERY','DELIVERED_TO_TABLE'].includes(s))&&!(o.fulfillment==='DELIVERY'&&['DELIVERED_TO_TABLE'].includes(s))&&!(o.fulfillment==='DELIVERY'&&o.status==='READY'&&s==='COMPLETED')&&!(o.fulfillment==='TABLE'&&['OUT_FOR_DELIVERY','COMPLETED','DELIVERED_TO_TABLE'].includes(s))&&!(rappidexManaged&&['OUT_FOR_DELIVERY','COMPLETED','DELIVERED_TO_TABLE'].includes(s))&&!(rappidexAssigned&&s==='CANCELLED')).map(([status,label])=><button key={status} disabled={Boolean(updatingOrderId)} onClick={()=>{if(status==='REJECTED'){onReject(o);return;}if(status==='CANCELLED'&&!window.confirm('Deseja cancelar este pedido?'))return;void onChange(o,status,status==='CANCELLED'?'Cancelado pelo estabelecimento.':undefined).catch(()=>undefined)}} className={`rounded-xl px-4 py-3 font-bold disabled:opacity-50 ${['REJECTED','CANCELLED'].includes(status)?'border text-danger':'bg-ink text-white'}`}>{updatingOrderId===o._id&&updatingStatus===status?'Atualizando...':label}</button>)}</div>}
-    {actionError?.orderId===o._id&&<p role="alert" className="mt-3 rounded-xl bg-danger/10 p-3 font-bold text-danger">{actionError.message}</p>}
-    {(o.rejectionReason||o.cancellationReason)&&<p className="mt-3 rounded-xl bg-danger/10 p-3 text-danger">Motivo: {o.rejectionReason||o.cancellationReason}</p>}
-  </article>;
+function OrderSuccess({ children }: { children: string }) {
+  return <p role="status" className="flex items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm font-semibold text-success"><CheckCircle2 aria-hidden size={17} />{children}</p>;
+}
+
+function OrderResults({ title, orders, empty, loading, loadingMore, loadMore, render }: {
+  title: string;
+  orders: Order[];
+  empty: string;
+  loading?: boolean;
+  loadingMore?: boolean;
+  loadMore?: () => void;
+  render: (order: Order, now: number) => ReactNode;
+}) {
+  const [search, setSearch] = useState('');
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const term = search.trim().toLocaleLowerCase('pt-BR');
+  const shown = orders.filter((order) => {
+    if (!term) return true;
+    const restaurant = typeof order.restaurantId === 'object' ? order.restaurantId : undefined;
+    return [order.orderNumber, order.customerName, restaurant?.tradeName, restaurant?.name, ...(order.items ?? []).map((item) => item.productName)]
+      .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
+  });
+
+  return (
+    <section className="min-w-0 space-y-4" aria-label={title} aria-busy={loading}>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div><h2 className="text-lg font-bold">{title}</h2>{!loading && <p className="mt-1 text-sm text-text-secondary">{shown.length} de {orders.length} pedidos carregados</p>}</div>
+        <label className="relative w-full sm:w-72">
+          <span className="sr-only">Buscar nos pedidos carregados</span>
+          <Search aria-hidden size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+          <input type="search" className="field !mt-0 !pl-10" placeholder="Número, cliente ou item" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+      </header>
+      {loading ? <LoadingState label="Carregando pedidos" /> : shown.length ? (
+        <div className="grid min-w-0 gap-4 xl:grid-cols-2">{shown.map((order) => render(order, now))}</div>
+      ) : (
+        <div className="mf-card"><EmptyState title={term ? 'Nenhum pedido encontrado na busca' : empty} description={term ? 'A busca considera os pedidos carregados neste grupo.' : undefined} /></div>
+      )}
+      {loadMore && <div className="flex justify-center"><button type="button" className="mf-button" disabled={loadingMore} onClick={loadMore}><ArrowDown aria-hidden size={16} /> {loadingMore ? 'Carregando…' : 'Mostrar mais'}</button></div>}
+    </section>
+  );
+}
+
+type OrderCardProps = {
+  order: Order;
+  now: number;
+  showRestaurant?: boolean;
+  showContactDetails?: boolean;
+  canPrintReceipt?: boolean;
+  preparationMinutes?: number;
+  updatingOrderId?: string;
+  updatingStatus?: string;
+  actionError?: { orderId: string; message: string };
+  onReject?: (order: Order) => void;
+  onChange?: (order: Order, status: string, reason?: string) => Promise<void>;
+};
+
+function statusTone(status: string): 'success' | 'danger' | 'warning' | 'info' | 'neutral' {
+  if (['COMPLETED','READY','DELIVERED_TO_TABLE'].includes(status)) return 'success';
+  if (['REJECTED','CANCELLED'].includes(status)) return 'danger';
+  if (['PENDING','NEW','PREPARING'].includes(status)) return 'warning';
+  return ['ACCEPTED','OUT_FOR_DELIVERY'].includes(status) ? 'info' : 'neutral';
+}
+
+function timestamp(value: string) {
+  const date = new Date(value);
+  return Number.isFinite(date.valueOf()) ? orderDate.format(date) : 'Horário indisponível';
+}
+
+function elapsedLabel(milliseconds: number) {
+  const minutes = Math.floor(Math.max(0, milliseconds) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days) return `${days}d ${hours % 24}h`;
+  if (hours) return `${hours}h ${minutes % 60}min`;
+  return minutes ? `${minutes} min` : 'menos de 1 min';
+}
+
+function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrintReceipt, preparationMinutes, updatingOrderId, updatingStatus, actionError, onReject, onChange }: OrderCardProps) {
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const restaurant = typeof o.restaurantId === 'object' ? o.restaurantId : undefined;
+  const rappidexManaged = Boolean(o.rappidexDeliveryId) || Boolean(o.rappidexSyncRequested) || ['SYNCED','PENDING','FAILED','RELEASE_PENDING','CANCEL_PENDING'].includes(o.rappidexSyncStatus || '');
+  const rappidexAssigned = Boolean(o.rappidexStatus && rappidexAssignedStatuses.has(o.rappidexStatus));
+  const motoboyHref = customerWhatsAppHref(o.rappidexMotoboyPhone);
+  const showRappidexAsPrimary = Boolean(o.rappidexStatus && rappidexVisibleStatuses.has(o.rappidexStatus));
+  const visibleStatus = showRappidexAsPrimary
+    ? o.rappidexStatusLabel || rappidexStatusLabel[o.rappidexStatus || ''] || o.rappidexStatus
+    : o.status === 'READY' && o.fulfillment === 'PICKUP' ? 'Pronto para retirada' : orderStatus[o.status] || o.status;
+  const delivery = o.fulfillment === 'DELIVERY';
+  const table = o.fulfillment === 'TABLE';
+  const early = o.status === 'PENDING' || o.status === 'NEW';
+  const finished = ['COMPLETED','REJECTED','CANCELLED'].includes(o.status);
+  const fulfillment = delivery ? 'Entrega' : table ? 'Mesa / salão' : 'Retirada';
+  const FulfillmentIcon = delivery ? Bike : table ? UsersRound : Store;
+  const phoneHref = customerWhatsAppHref(o.phone);
+  const timeline = (o.statusHistory ?? []).filter((event) => event.changedAt && Number.isFinite(Date.parse(event.changedAt)))
+    .sort((first, second) => Date.parse(first.changedAt) - Date.parse(second.changedAt));
+  const closeTime = o.completedAt || o.cancelledAt || o.rejectedAt || timeline.find((event) => event.status === o.status)?.changedAt;
+  const end = finished ? Date.parse(closeTime || '') : now;
+  const duration = end - Date.parse(o.createdAt);
+  const acceptedAt = Date.parse(o.acceptedAt || timeline.find((event) => event.status === 'ACCEPTED')?.changedAt || '');
+  const delayed = preparationMinutes && preparationMinutes > 0 && !table
+    && ['ACCEPTED', 'PREPARING'].includes(o.status) && Number.isFinite(acceptedAt) && now - acceptedAt > preparationMinutes * 60000;
+  const total = money(o.totalCents ?? Math.round(o.total * 100));
+  const error = actionError?.orderId === o._id ? actionError.message : undefined;
+  const orderActions = !onChange || finished ? [] : (actions[o.status] || []).filter(([status]) =>
+    !(o.fulfillment === 'PICKUP' && ['OUT_FOR_DELIVERY','DELIVERED_TO_TABLE'].includes(status))
+    && !(delivery && status === 'DELIVERED_TO_TABLE')
+    && !(delivery && o.status === 'READY' && status === 'COMPLETED')
+    && !(table && ['OUT_FOR_DELIVERY','COMPLETED','DELIVERED_TO_TABLE'].includes(status))
+    && !(rappidexManaged && ['OUT_FOR_DELIVERY','COMPLETED','DELIVERED_TO_TABLE'].includes(status))
+    && !(rappidexAssigned && status === 'CANCELLED'));
+
+  return (
+    <article className={`mf-card min-w-0 space-y-4 p-4 sm:p-5 ${early ? 'border-l-4 border-l-accent' : ''}`}>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="break-words font-heading text-lg font-extrabold">#{o.orderNumber || o._id.slice(-6)}</h3>
+          <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>
+          {showRestaurant && restaurant && <p className="mt-1 flex items-start gap-1.5 text-sm text-text-secondary"><Store aria-hidden size={15} className="mt-0.5 shrink-0" /><span>{restaurant.tradeName || restaurant.name || 'Estabelecimento'}{restaurant.city && ` · ${restaurant.city}${restaurant.state ? ` / ${restaurant.state}` : ''}`}</span></p>}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><StatusBadge tone={statusTone(o.status)}>{visibleStatus}</StatusBadge>{delayed ? <StatusBadge tone="warning">Preparo acima de {preparationMinutes} min</StatusBadge> : null}</div>
+      </header>
+
+      <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-xl bg-background p-3 text-sm text-text-secondary">
+        <span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden size={16} /><time dateTime={o.createdAt}>{timestamp(o.createdAt)}</time></span>
+        {Number.isFinite(duration) && <span className="inline-flex items-center gap-1.5"><Timer aria-hidden size={16} />{finished ? 'Duração: ' : 'Decorrido: '}{elapsedLabel(duration)}</span>}
+        <span className="inline-flex items-center gap-1.5"><FulfillmentIcon aria-hidden size={16} />{fulfillment}</span>
+        {!table && <span className="inline-flex items-center gap-1.5"><CreditCard aria-hidden size={16} />{paymentMethodLabel(o.paymentMethod)}</span>}
+      </div>
+
+      {(showContactDetails || o.paymentMethod === 'CASH') && <div className="space-y-2 text-sm">
+        {showContactDetails && !table && o.phone && (phoneHref
+          ? <a href={phoneHref} target="_blank" rel="noopener noreferrer" aria-label={`Abrir WhatsApp de ${o.customerName}`} className="inline-flex items-center gap-1.5 font-semibold text-success underline underline-offset-2"><MessageCircle aria-hidden size={17} /> WhatsApp {o.phone}</a>
+          : <p>Telefone: <b>{o.phone}</b></p>)}
+        {showContactDetails && o.address && <div className="flex gap-2 text-text-secondary"><MapPin size={17} aria-hidden className="mt-0.5 shrink-0" /><div><p>{o.address.street}, {o.address.number}</p><p>{o.address.neighborhood} · {o.address.city} - {o.address.state} · CEP {o.address.zipCode}</p>{o.address.complement && <p>Complemento: {o.address.complement}</p>}{o.address.reference && <p>Referência: {o.address.reference}</p>}</div></div>}
+        {o.paymentMethod === 'CASH' && <p>Troco: <b>{o.needsChange ? `para ${money(o.changeForCents || 0)} · estimado ${money(o.expectedChangeCents || 0)}` : 'não precisa'}</b></p>}
+      </div>}
+
+      <div className="space-y-3 border-t border-border pt-3">
+        {o.items?.map((item, index) => (
+          <div key={index} className="text-sm">
+            <div className="flex items-start justify-between gap-3"><b className="min-w-0 break-words">{item.quantity} × {item.productName}</b><b className="shrink-0 tabular-nums">{money(itemTotalCents(item))}</b></div>
+            {item.addons?.length > 0 && <p className="text-text-secondary">+ {item.addons.map((addon) => addon.name).join(', ')}</p>}
+            {item.observation && <p className="break-words text-text-secondary">Obs.: {item.observation}</p>}
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-1 rounded-xl bg-background p-3 text-sm">
+        <p className="flex justify-between gap-3"><span>Subtotal</span><b>{money(o.subtotalCents ?? 0)}</b></p>
+        <p className="flex justify-between gap-3"><span>Taxa de entrega</span><b>{money(o.deliveryFeeCents ?? 0)}</b></p>
+        {(o.customerServiceFeeCents ?? 0) > 0 && <p className="flex justify-between gap-3"><span>Taxa de serviço Menu Flow</span><b>{money(o.customerServiceFeeCents ?? 0)}</b></p>}
+        <DevelopmentFeeRow amountCents={o.developmentFeeCents} />
+        {(o.discountCents ?? 0) > 0 && <p className="flex justify-between gap-3"><span>Desconto</span><b>-{money(o.discountCents ?? 0)}</b></p>}
+        <p className="mt-2 flex flex-wrap justify-between gap-2 border-t border-border pt-2 font-heading text-base font-extrabold"><span>Total do pedido</span><span className="tabular-nums">{total}</span></p>
+      </div>
+
+      {(o.rappidexDeliveryId || o.rappidexStatus || o.rappidexSyncStatus) && (
+        <div className="space-y-1 rounded-xl border border-border p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2"><strong className="inline-flex items-center gap-1.5"><Bike aria-hidden size={17} /> Rappidex</strong>{o.rappidexStatus && <StatusBadge tone="info">{o.rappidexStatusLabel || rappidexStatusLabel[o.rappidexStatus] || o.rappidexStatus}</StatusBadge>}</div>
+          {o.rappidexDeliveryId && <p className="break-all text-xs text-text-secondary">Entrega: {o.rappidexDeliveryId}</p>}
+          {o.rappidexMotoboyName && <p>Motoboy: <b>{o.rappidexMotoboyName}</b></p>}
+          {showContactDetails && o.rappidexMotoboyPhone && <p>Telefone: {motoboyHref ? <a href={motoboyHref} target="_blank" rel="noopener noreferrer" className="font-semibold text-success underline">WhatsApp {o.rappidexMotoboyPhone}</a> : <b>{o.rappidexMotoboyPhone}</b>}</p>}
+          {o.rappidexSyncStatus === 'FAILED' && o.rappidexSyncError && <p className="break-words text-danger">Sincronização pendente: {o.rappidexSyncError}</p>}
+        </div>
+      )}
+
+      {timeline.length > 0 && (
+        <details className="rounded-xl border border-border p-3">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold"><History aria-hidden size={17} /> Histórico do pedido</summary>
+          <ol className="ms-2 mt-3 space-y-3 border-s border-border ps-4">
+            {timeline.map((event, index) => <li key={`${event.status}-${event.changedAt}-${index}`} className="relative text-sm before:absolute before:-left-[22px] before:top-1.5 before:h-2.5 before:w-2.5 before:rounded-full before:bg-primary"><b>{orderStatus[event.status] || event.status}</b><time className="block text-xs text-text-secondary" dateTime={event.changedAt}>{timestamp(event.changedAt)}</time></li>)}
+          </ol>
+        </details>
+      )}
+
+      {canPrintReceipt && (delivery || o.fulfillment === 'PICKUP') && !['CANCELLED','REJECTED'].includes(o.status) && <OrderReceiptPrint order={o} />}
+      {orderActions.length > 0 && (
+        <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+          {orderActions.map(([status, label]) => (
+            <button type="button" key={status} disabled={Boolean(updatingOrderId)} className={`mf-button ${['REJECTED','CANCELLED'].includes(status) ? 'mf-button--danger' : 'mf-button--primary'}`} onClick={() => {
+              if (status === 'REJECTED') { onReject?.(o); return; }
+              if (status === 'CANCELLED') { setConfirmCancel(true); return; }
+              void onChange?.(o, status).catch(() => undefined);
+            }}>{updatingOrderId === o._id && updatingStatus === status ? 'Atualizando…' : label}</button>
+          ))}
+        </footer>
+      )}
+      {error && !confirmCancel && <ErrorState description={error} />}
+      {(o.rejectionReason || o.cancellationReason) && <p className="break-words rounded-xl bg-danger/10 p-3 text-sm text-danger">Motivo: {o.rejectionReason || o.cancellationReason}</p>}
+      {confirmCancel && (
+        <Dialog title="Cancelar pedido?" description={`Pedido #${o.orderNumber || o._id.slice(-6)}`} onClose={() => { if (!updatingOrderId) setConfirmCancel(false); }}>
+          {error && <ErrorState description={error} />}
+          <p className="mt-3 text-sm text-text-secondary">O pedido sairá da fila ativa após a confirmação.</p>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <button type="button" className="mf-button" disabled={Boolean(updatingOrderId)} onClick={() => setConfirmCancel(false)}>Voltar</button>
+            <button type="button" className="mf-button mf-button--danger" disabled={Boolean(updatingOrderId)} onClick={() => void onChange?.(o, 'CANCELLED', 'Cancelado pelo estabelecimento.').then(() => setConfirmCancel(false)).catch(() => undefined)}>{updatingOrderId ? 'Cancelando…' : 'Confirmar cancelamento'}</button>
+          </div>
+        </Dialog>
+      )}
+    </article>
+  );
 }
 
 function orderReceiptLines(order: Order, restaurantName: string) {
@@ -470,13 +671,13 @@ function OrderReceiptPrint({ order }: { order: Order }) {
   }
 
   return (
-    <div className="mt-4">
-      <button type="button" disabled={state.phase === 'sending'} onClick={() => void printReceipt()} className="rounded-xl border px-4 py-2 text-sm font-bold disabled:opacity-50">
-        {state.phase === 'sending' ? 'Preparando impressão…' : state.phase === 'browser' ? 'Imprimir pelo navegador' : 'Imprimir comprovante'}
+    <div>
+      <button type="button" disabled={state.phase === 'sending'} onClick={() => void printReceipt()} className="mf-button">
+        <Printer size={16} aria-hidden /> {state.phase === 'sending' ? 'Preparando impressão…' : state.phase === 'browser' ? 'Imprimir pelo navegador' : 'Imprimir comprovante'}
       </button>
       {state.phase === 'queued' && <p role="status" className="mt-2 text-sm text-success">Comprovante enviado à fila de impressão do caixa.</p>}
       {state.phase === 'browser' && (
-        <p role="status" className="mt-2 text-sm text-stone-600">
+        <p role="status" className="mt-2 text-sm text-text-secondary">
           {state.blocked ? 'Permita janelas pop-up para abrir a impressão.' : 'Impressora indisponível. Use a impressão pelo navegador.'}
         </p>
       )}
@@ -485,22 +686,91 @@ function OrderReceiptPrint({ order }: { order: Order }) {
   );
 }
 
-function LegacyOrders({customer=false,employee=false}:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean}){
-  const {request}=useDashboard();
-  const [orders,setOrders]=useState<Order[]>([]);
-  const [loading,setLoading]=useState(true);
-  const path=customer?'/customer/orders':'/employee/orders';
-  const load=useCallback(async()=>{setOrders(await request<Order[]>(path));setLoading(false)},[path,request]);
-  useEffect(()=>{void load()},[load]);
-  useOrderSocket(useCallback(()=>{void load()},[load]), customer ? 'CUSTOMER' : 'STAFF');
-  if(loading)return <p className="mt-5">Carregando pedidos...</p>;
-  return <div className="mt-5 grid gap-4 xl:grid-cols-2">{orders.map(o=><article key={o._id} className="rounded-2xl bg-surface p-5"><b>#{o.orderNumber}</b><p>{orderStatus[o.status]}</p>{customer&&<Link href={`/acompanhar/${o.orderNumber}?token=${encodeURIComponent(o.publicToken||'')}`} className="mt-3 inline-block font-bold text-accent">Acompanhar pedido</Link>}</article>)}</div>;
+function LegacyOrders({ customer = false }: { customer?: boolean }) {
+  const { request } = useDashboard();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [group, setGroup] = useState<Group | ''>('');
+  const path = customer ? '/customer/orders' : '/employee/orders';
+
+  const load = useCallback(async () => {
+    try {
+      setOrders(await request<Order[]>(path));
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível carregar os pedidos.');
+    } finally {
+      setLoading(false);
+    }
+  }, [path, request]);
+
+  useEffect(() => { void load(); }, [load]);
+  useOrderSocket(useCallback(() => { void load(); }, [load]), customer ? 'CUSTOMER' : 'STAFF');
+
+  const counts = (Object.keys(groups) as Group[]).map((key) => [key, orders.filter(order => groupFor(order.status) === key).length] as const);
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {counts.map(([key, count]) => {
+          const Icon = groupIcons[key];
+          return <MetricCard key={key} label={groups[key].label} value={loading || error ? '—' : count} icon={<Icon size={18} />} detail="Nos pedidos carregados" />;
+        })}
+      </div>
+      {error && <ErrorState description={error} retry={() => void load()} />}
+      <div className="mf-card p-4">
+        <label className="block max-w-72 text-sm font-semibold">Situação
+          <select value={group} onChange={(event) => setGroup(event.target.value as Group | '')} className="field !mt-1.5">
+            <option value="">Todos os pedidos carregados</option>
+            {(Object.keys(groups) as Group[]).map((key) => <option value={key} key={key}>{groups[key].label}</option>)}
+          </select>
+        </label>
+      </div>
+      <OrderResults
+        title={group ? groups[group].label : 'Pedidos do estabelecimento'}
+        orders={group ? orders.filter((order) => groupFor(order.status) === group) : orders}
+        empty={group ? groups[group].empty : 'Nenhum pedido disponível'}
+        loading={loading}
+        render={(order, now) => (
+          <div key={order._id} className="space-y-2">
+            <OrderCard order={order} now={now} />
+            {customer && <Link href={`/acompanhar/${order.orderNumber}?token=${encodeURIComponent(order.publicToken || '')}`} className="mf-button">Acompanhar pedido</Link>}
+          </div>
+        )}
+      />
+    </div>
+  );
 }
 
-function RejectModal({close,submit,error}:{close:()=>void;submit:(reason:string)=>Promise<void>;error?:string}) {
-  const [quick,setQuick]=useState('');
-  const [detail,setDetail]=useState('');
-  const [busy,setBusy]=useState(false);
-  const reason=quick==='Outro'?detail.trim():[quick,detail.trim()].filter(Boolean).join(' — ');
-  return <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4"><form onSubmit={async event=>{event.preventDefault();if(!reason||busy)return;setBusy(true);try{await submit(reason)}catch{}finally{setBusy(false)}}} className="mx-auto my-8 w-full max-w-md rounded-2xl bg-surface p-5"><h2 className="text-xl font-black">Motivo da recusa</h2><label className="mt-4 block font-bold">Motivo rápido<select required className="field" value={quick} onChange={event=>setQuick(event.target.value)}><option value="">Selecione…</option><option>Produto indisponível</option><option>Loja encerrando atendimento</option><option>Não conseguimos atender o pedido</option><option>Problema com endereço</option><option>Outro</option></select></label><label className="mt-3 block font-bold">{quick==='Outro'?'Descreva o motivo':'Observação adicional (opcional)'}<textarea required={quick==='Outro'} maxLength={500} className="field min-h-24" value={detail} onChange={event=>setDetail(event.target.value)}/></label>{error&&<p role="alert" className="mt-4 rounded-xl bg-danger/10 p-3 font-bold text-danger">{error}</p>}<div className="mt-4 flex justify-end gap-2"><button type="button" disabled={busy} onClick={close} className="rounded-xl border px-4 py-3 font-bold">Voltar</button><button disabled={!reason||busy} className="rounded-xl bg-danger px-4 py-3 font-bold text-white disabled:opacity-50">{busy?'Recusando...':'Recusar pedido'}</button></div></form></div>;
+function RejectModal({ close, submit, error }: { close: () => void; submit: (reason: string) => Promise<void>; error?: string }) {
+  const [quick, setQuick] = useState('');
+  const [detail, setDetail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reason = quick === 'Outro' ? detail.trim() : [quick, detail.trim()].filter(Boolean).join(' — ');
+  return (
+    <Dialog title="Motivo da recusa" onClose={() => { if (!busy) close(); }}>
+      <form className="space-y-4" onSubmit={async (event) => {
+        event.preventDefault();
+        if (!reason || busy) return;
+        setBusy(true);
+        try { await submit(reason); }
+        catch { /* Errors are reported by the order action. */ }
+        finally { setBusy(false); }
+      }}>
+        <label className="block text-sm font-semibold">Motivo rápido
+          <select required className="field" value={quick} onChange={(event) => setQuick(event.target.value)}>
+            <option value="">Selecione…</option><option>Produto indisponível</option><option>Loja encerrando atendimento</option><option>Não conseguimos atender o pedido</option><option>Problema com endereço</option><option>Outro</option>
+          </select>
+        </label>
+        <label className="block text-sm font-semibold">{quick === 'Outro' ? 'Descreva o motivo' : 'Observação adicional (opcional)'}
+          <textarea required={quick === 'Outro'} maxLength={500} className="field min-h-24" value={detail} onChange={(event) => setDetail(event.target.value)} />
+        </label>
+        {error && <ErrorState description={error} />}
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+          <button type="button" className="mf-button" disabled={busy} onClick={close}>Voltar</button>
+          <button type="submit" className="mf-button mf-button--danger" disabled={!reason || busy}>{busy ? 'Recusando…' : 'Recusar pedido'}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
 }

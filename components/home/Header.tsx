@@ -1,39 +1,46 @@
 'use client';
 
+import { ArrowUpRight, Menu } from 'lucide-react';
 import Link from 'next/link';
-import type { City } from '../../lib/public-restaurants';
+import { useRef } from 'react';
 import { UserMenu } from '../auth/UserMenu';
 import { BrandLogo } from '../BrandLogo';
-import { CitySelector } from './CitySelector';
-import { SearchBar } from './SearchBar';
 
-export function Header(props: { cities: City[]; city: string; onCityChange: (value: string) => void; search: string; onSearchChange: (value: string) => void }) {
+const links = [
+  { href: '#recursos', label: 'Recursos' },
+  { href: '#como-funciona', label: 'Como funciona' },
+  { href: '#explorar', label: 'Explorar lojas' },
+  { href: '#contato', label: 'Contato' },
+];
+
+export function Header() {
+  const mobile = useRef<HTMLDetailsElement>(null);
+
+  function closeMobileMenu() {
+    if (mobile.current) mobile.current.open = false;
+  }
+
   return (
-    <header className="relative z-30 border-b border-border/60 bg-background/55">
-      <div className="mx-auto w-full max-w-7xl px-4 py-3 sm:px-6 sm:py-4 lg:px-8">
-        <div className="mf-panel overflow-visible rounded-[28px] px-4 py-4 sm:px-5 lg:px-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-center justify-between gap-3">
-              <Link href="/" className="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-                <div className="min-w-0">
-                  <BrandLogo variant="wordmark" priority className="w-[clamp(10rem,22vw,13rem)] rounded-lg" />
-                  <p className="mt-1 hidden text-xs font-semibold text-stone-500 sm:block">Descubra cardápios, pedidos online e lojas perto de você.</p>
-                </div>
-              </Link>
-              <div className="lg:hidden">
-                <UserMenu audience="customer" />
-              </div>
-            </div>
-
-            <div className="hidden lg:block">
-              <UserMenu audience="customer" />
-            </div>
-          </div>
-
-          <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(220px,320px)_minmax(0,1fr)] lg:items-center">
-            <CitySelector cities={props.cities} value={props.city} onChange={props.onCityChange} />
-            <SearchBar value={props.search} onChange={props.onSearchChange} />
-          </div>
+    <header className="relative z-30 border-b border-border bg-white text-sidebar">
+      <div className="mx-auto flex min-h-[68px] max-w-[1440px] items-center justify-between gap-3 px-5 sm:px-8 lg:min-h-[94px] lg:px-[5%]">
+        <Link href="/" aria-label="Menu Flow — página inicial" className="shrink-0 rounded-md">
+          <BrandLogo variant="wordmark" priority className="w-[clamp(8.75rem,15vw,15.5rem)]" />
+        </Link>
+        <nav aria-label="Menu principal" className="hidden items-center gap-5 text-sm font-semibold lg:flex xl:gap-8">
+          {links.map(({ href, label }) => <a key={href} href={href} className="whitespace-nowrap text-text-secondary hover:text-primary">{label}</a>)}
+        </nav>
+        <div className="flex shrink-0 items-center gap-2">
+          <UserMenu audience="customer" signInLabel="Minha conta" />
+          <Link href="/login" className="hidden min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-lime px-4 text-sm font-bold text-sidebar hover:brightness-95 lg:inline-flex">
+            Acessar painel <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+          <details ref={mobile} className="group relative lg:hidden">
+            <summary aria-label="Abrir navegação" className="grid min-h-11 min-w-11 cursor-pointer list-none place-items-center rounded-xl border border-border [&::-webkit-details-marker]:hidden"><Menu size={21} aria-hidden="true" /></summary>
+            <nav aria-label="Navegação móvel" className="absolute right-0 top-full mt-2 grid w-60 max-w-[calc(100vw-2.5rem)] gap-1 rounded-2xl border border-border bg-white p-2.5 text-sm font-semibold shadow-lg">
+              {links.map(({ href, label }) => <a key={href} href={href} onClick={closeMobileMenu} className="rounded-lg px-3 py-3 hover:bg-background">{label}</a>)}
+              <Link href="/login" onClick={closeMobileMenu} className="rounded-lg bg-lime px-3 py-3 font-bold">Acessar painel</Link>
+            </nav>
+          </details>
         </div>
       </div>
     </header>

@@ -1,165 +1,142 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { Activity, ArrowUpRight, CircleCheck, CircleX, Clipboard, Clock3, Send, Store, Truck } from 'lucide-react';
+import { FormEvent, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
+import { ChartCard } from '../../../components/ui/charts';
+import { EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Pagination, Panel, StatusBadge } from '../../../components/ui/dashboard';
+import { adminAnalyticsQuery, adminCount, trailingDates } from '../../../lib/admin-analytics';
 
 type RappidexStore = {
-  restaurantId: string;
-  name: string;
-  legalName: string;
-  city: string;
-  state: string;
-  open: boolean;
-  blocked: boolean;
-  deliveryEnabled: boolean;
+  restaurantId: string; name: string; legalName: string; city: string; state: string;
+  open: boolean; blocked: boolean; deliveryEnabled: boolean; rappidexEnabled: boolean;
 };
+type Report = {
+  enabledStores: number; sent: number; waitingRelease: number; inProgress: number; delivered: number; cancelled: number;
+  averageFromSyncMinutes: number | null;
+  latest: Array<{ restaurantId: string; restaurantName?: string; orderNumber: string; rappidexDeliveryId: string; rappidexStatus?: string; rappidexStatusLabel?: string; rappidexSyncedAt: string }>;
+};
+
+const cityLabel = (store: RappidexStore) => [store.city, store.state].filter(Boolean).join(' / ');
+const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 export default function AdminIntegracoesPage() {
   const { request } = useDashboard();
-  const [stores, setStores] = useState<RappidexStore[]>([]);
+  const [stores, setStores] = useState<RappidexStore[]>();
   const [search, setSearch] = useState('');
+  const keyword = useDeferredValue(search.trim().toLocaleLowerCase('pt-BR'));
   const [city, setCity] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState('');
+  const [page, setPage] = useState(1);
+  const [notice, setNotice] = useState('');
+  const [storeError, setStoreError] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [report, setReport] = useState<Report>();
+  const [draft, setDraft] = useState(() => trailingDates(14));
+  const [range, setRange] = useState(draft);
 
-  async function load() {
-    setLoading(true);
-    try {
-      setStores(await request<RappidexStore[]>('/restaurants/integrations/rappidex'));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível carregar as integrações.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const cities = useMemo(
-    () => Array.from(new Set(stores.map((store) => [store.city, store.state].filter(Boolean).join(' / ')).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR')),
-    [stores],
-  );
-
-  const filtered = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase('pt-BR');
-    return stores.filter((store) => {
-      const storeCity = [store.city, store.state].filter(Boolean).join(' / ');
-      const matchesSearch = !term || [store.name, store.legalName, store.city, store.state, store.restaurantId].some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
-      return matchesSearch && (!city || storeCity === city);
+  useEffect(() => {
+    const controller = new AbortController();
+    request<RappidexStore[]>('/restaurants/integrations/rappidex', { signal: controller.signal }).then(setStores).catch(error => {
+      if (!controller.signal.aborted) setStoreError(error instanceof Error ? error.message : 'Não foi possível carregar as lojas.');
     });
-  }, [city, search, stores]);
+    return () => controller.abort();
+  }, [request]);
+
+  const location = stores?.find(store => city && cityLabel(store) === city);
+  const filterCity = location?.city;
+  const filterState = location?.state;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReport(undefined);
+    setReportError('');
+    request<Report>('/admin/analytics/rappidex?' + adminAnalyticsQuery({ ...range, city: filterCity, state: filterState }), { signal: controller.signal, cache: 'no-store' })
+      .then(value => { if (!controller.signal.aborted) setReport(value); })
+      .catch(error => { if (!controller.signal.aborted) setReportError(error instanceof Error ? error.message : 'Não foi possível carregar o histórico.'); });
+    return () => controller.abort();
+  }, [filterCity, filterState, range, request]);
+
+  const cities = [...new Set(stores?.map(cityLabel).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'pt-BR'));
+  const filtered = useMemo(() => stores?.filter(store =>
+    (!city || cityLabel(store) === city) &&
+    (!keyword || [store.name, store.legalName, store.city, store.state, store.restaurantId].some(value => value?.toLocaleLowerCase('pt-BR').includes(keyword))),
+  ) ?? [], [city, keyword, stores]);
+  const pages = Math.max(1, Math.ceil(filtered.length / 12));
+  const currentPage = Math.min(page, pages);
+  const entries = filtered.slice((currentPage - 1) * 12, currentPage * 12);
 
   async function copyId(store: RappidexStore) {
     try {
       await navigator.clipboard.writeText(store.restaurantId);
-      setMessage(`ID da empresa ${store.name} copiado com sucesso.`);
+      setNotice('ID copiado para vincular ' + store.name + '.');
     } catch {
-      setMessage(`Não foi possível copiar automaticamente. ID: ${store.restaurantId}`);
+      setNotice('Não foi possível copiar automaticamente. Você pode selecionar o ID na lista.');
     }
   }
 
-  const deliveryCount = stores.filter((store) => store.deliveryEnabled).length;
-  const openCount = stores.filter((store) => store.open && !store.blocked).length;
+  function applyRange(event: FormEvent) {
+    event.preventDefault();
+    setRange({ ...draft });
+  }
 
-  return (
-    <section className="mx-auto max-w-7xl space-y-6">
-      <header className="mf-panel rounded-[32px] px-5 py-6 sm:px-6 lg:px-8">
-        <div className="max-w-3xl">
-          <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.18em] text-primary">Conexões externas</span>
-          <h1 className="mt-3 text-3xl font-black tracking-tight text-stone-900 sm:text-[2.35rem]">Integrações</h1>
-          <p className="mt-2 text-sm leading-6 text-stone-500 sm:text-base">Consulte os identificadores das empresas do Menu Flow usados para vincular serviços externos, como a integração de entregas com a Rappidex.</p>
-        </div>
-
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Metric label="Empresas disponíveis" value={stores.length} />
-          <Metric label="Com entrega ativa" value={deliveryCount} tone="success" />
-          <Metric label="Abertas agora" value={openCount} tone="gold" />
-        </div>
-      </header>
-
-      <article className="overflow-hidden rounded-[30px] border border-border/90 bg-white shadow-[0_14px_36px_rgba(41,37,36,.05)]">
-        <div className="flex flex-col gap-4 border-b border-border bg-[linear-gradient(135deg,rgba(120,47,49,.055),rgba(212,123,75,.035))] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <div className="flex items-center gap-4">
-            <span className="grid h-12 min-w-12 place-items-center rounded-[16px] bg-ink px-3 text-xs font-black text-white shadow-sm">RAPPIDEX</span>
-            <div>
-              <h2 className="text-xl font-black tracking-tight text-stone-900">Integração de entregas</h2>
-              <p className="mt-1 text-sm text-stone-500">Vinculação por ID de empresa Menu Flow.</p>
-            </div>
-          </div>
-          <span className="inline-flex self-start rounded-full bg-success/10 px-3 py-1 text-[10px] font-black uppercase tracking-[.14em] text-success sm:self-auto">Integração disponível</span>
-        </div>
-        <div className="p-5 sm:p-6">
-          <p className="max-w-4xl text-sm leading-6 text-stone-600">Copie o ID da empresa no Menu Flow e informe na empresa correspondente em <b>Rappidex → Empresas cadastradas → Integração Menu Flow</b>. A ativação é feita na Rappidex.</p>
-          <div className="mt-4 rounded-[22px] border border-gold/25 bg-gold/10 p-4 text-sm leading-6 text-stone-700"><b>Importante:</b> pedidos de retirada não são enviados para a Rappidex. Pedidos de entrega só são criados quando a empresa correspondente estiver vinculada e com a integração Menu Flow ativa.</div>
-        </div>
-      </article>
-
-      <div className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <span className="inline-flex rounded-full bg-accent/10 px-3 py-1 text-[11px] font-black uppercase tracking-[.16em] text-accent">Empresas integráveis</span>
-            <h2 className="mt-3 text-xl font-black tracking-tight text-stone-900">Localizar estabelecimento</h2>
-          </div>
-          <span className="rounded-2xl border border-border bg-background/55 px-4 py-2.5 text-sm font-semibold text-stone-600">{filtered.length} {filtered.length === 1 ? 'resultado' : 'resultados'}</span>
-        </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-2">
-          <input className="field !mt-0" placeholder="Buscar loja, cidade ou ID" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <select className="field !mt-0" value={city} onChange={(event) => setCity(event.target.value)}>
-            <option value="">Todas as cidades</option>
-            {cities.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </div>
+  return <section className="space-y-6">
+    <PageHeader title="Integrações de entrega" description="Acompanhe a sincronização com a Rappidex e localize o identificador de cada loja." />
+    <Panel title="Rappidex" description="Cadastre o ID do Menu Flow na empresa correspondente na Rappidex para vincular pedidos elegíveis de entrega.">
+      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4" onSubmit={applyRange}>
+        <label className="text-sm font-semibold">Cidade<select className="field" value={city} onChange={event => { setCity(event.target.value); setPage(1); }}>
+          <option value="">Todas as cidades</option>{cities.map(item => <option key={item}>{item}</option>)}
+        </select></label>
+        <label className="text-sm font-semibold">Envios a partir de<input className="field" required type="date" value={draft.start} max={draft.end} onChange={event => setDraft({ ...draft, start: event.target.value })} /></label>
+        <label className="text-sm font-semibold">Envios até<input className="field" required type="date" value={draft.end} min={draft.start} onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>
+        <button type="submit" className="mf-button mf-button--primary">Atualizar período</button>
+      </form>
+      <p className="mt-3 text-sm text-text-secondary">Na Rappidex, abra Empresas cadastradas → Integração Menu Flow. A ativação do vínculo é feita na Rappidex. Somente pedidos de entrega são enviados.</p>
+    </Panel>
+    {reportError && <ErrorState description={reportError} retry={() => setRange({ ...range })} />}
+    {!reportError && !report && <LoadingState label="Carregando entregas sincronizadas" />}
+    {report && <>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard label="Lojas habilitadas no Menu Flow" value={adminCount(report.enabledStores)} icon={<Store size={19} />} detail="Configuração local" />
+        <MetricCard label="Pedidos enviados" value={adminCount(report.sent)} icon={<Send size={19} />} detail="Envios confirmados no período" />
+        <MetricCard label="Aguardando liberação" value={adminCount(report.waitingRelease)} icon={<Clock3 size={19} />} />
+        <MetricCard label="Entregas em andamento" value={adminCount(report.inProgress)} icon={<Truck size={19} />} />
+        <MetricCard label="Entregas concluídas" value={adminCount(report.delivered)} icon={<CircleCheck size={19} />} />
+        <MetricCard label="Entregas canceladas" value={adminCount(report.cancelled)} icon={<CircleX size={19} />} />
+        <MetricCard label="Tempo médio até a conclusão" value={report.averageFromSyncMinutes === null ? 'Indisponível' : adminCount(report.averageFromSyncMinutes) + ' min'} icon={<Activity size={19} />} detail="Da primeira sincronização à conclusão registrada" />
       </div>
-
-      {message && <p aria-live="polite" className="rounded-[22px] border border-border bg-surface px-4 py-3 text-sm font-semibold text-stone-700">{message}</p>}
-
-      <div className="grid gap-4 lg:hidden">
-        {loading ? <div className="h-40 animate-pulse rounded-[28px] bg-stone-200" /> : filtered.map((store) => (
-          <article key={store.restaurantId} className="rounded-[28px] border border-border/90 bg-white p-5 shadow-[0_12px_32px_rgba(41,37,36,.05)]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0"><h3 className="font-black text-stone-900">{store.name}</h3>{store.legalName !== store.name && <p className="mt-1 text-xs text-stone-500">{store.legalName}</p>}</div>
-              <StoreStatus store={store} />
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2"><Info label="Cidade / UF" value={[store.city, store.state].filter(Boolean).join(' / ') || '—'} /><Info label="Entrega Menu Flow" value={store.deliveryEnabled ? 'Ativa' : 'Desativada'} /></div>
-            <div className="mt-4 rounded-[20px] border border-border bg-background/50 p-4"><span className="text-[10px] font-black uppercase tracking-[.13em] text-stone-400">ID da empresa Menu Flow</span><code className="mt-2 block break-all text-xs font-bold text-stone-700">{store.restaurantId}</code></div>
-            <button type="button" onClick={() => void copyId(store)} className="mt-4 min-h-11 w-full rounded-2xl bg-ink px-4 text-sm font-black text-white shadow-sm">Copiar ID</button>
-          </article>
-        ))}
+      <div className="grid gap-4 xl:grid-cols-[.75fr_1.25fr]">
+        <ChartCard title="Situação das entregas" description="Status atual dos envios no período." data={report.sent ? [
+          { label: 'Aguardando liberação', value: report.waitingRelease },
+          { label: 'Em andamento', value: report.inProgress },
+          { label: 'Concluídas', value: report.delivered },
+          { label: 'Canceladas', value: report.cancelled },
+        ] : []} />
+        <Panel title="Entregas recentes" description="Até 20 envios mais recentes do período.">
+          {report.latest.length ? <ul className="divide-y divide-border">{report.latest.map(row => (
+            <li key={row.rappidexDeliveryId} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+              <span className="min-w-0"><strong className="block break-words text-sm">{row.orderNumber || 'Pedido'} · {row.restaurantName ?? 'Estabelecimento'}</strong><small className="break-words text-text-secondary">{dateTime.format(new Date(row.rappidexSyncedAt))} · {row.rappidexDeliveryId}</small></span>
+              <StatusBadge tone={row.rappidexStatus === 'FINALIZADO' ? 'success' : row.rappidexStatus === 'CANCELADO' ? 'danger' : 'info'}>{row.rappidexStatusLabel || row.rappidexStatus || 'Sincronizado'}</StatusBadge>
+            </li>
+          ))}</ul> : <EmptyState title="Nenhuma entrega sincronizada" />}
+        </Panel>
       </div>
+    </>}
 
-      <div className="hidden overflow-hidden rounded-[30px] border border-border/90 bg-white shadow-[0_14px_36px_rgba(41,37,36,.05)] lg:block">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="bg-background/70"><tr>{['Estabelecimento', 'Cidade / UF', 'Situação da loja', 'Entrega Menu Flow', 'ID da empresa Menu Flow', 'Ação'].map((label) => <th key={label} className="px-5 py-4 text-[11px] font-black uppercase tracking-[.12em] text-stone-500">{label}</th>)}</tr></thead>
-            <tbody className="divide-y divide-border">
-              {loading ? <tr><td colSpan={6} className="p-8 text-center text-stone-500">Carregando integrações...</td></tr> : filtered.length === 0 ? <tr><td colSpan={6} className="p-8 text-center text-stone-500">Nenhum estabelecimento encontrado.</td></tr> : filtered.map((store) => (
-                <tr key={store.restaurantId} className="transition hover:bg-background/35">
-                  <td className="px-5 py-4"><b className="block text-stone-900">{store.name}</b>{store.legalName !== store.name && <span className="mt-1 block text-xs text-stone-500">{store.legalName}</span>}</td>
-                  <td className="px-5 py-4 font-semibold text-stone-600">{[store.city, store.state].filter(Boolean).join(' / ') || '—'}</td>
-                  <td className="px-5 py-4"><StoreStatus store={store} /></td>
-                  <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] ${store.deliveryEnabled ? 'bg-success/10 text-success' : 'bg-stone-100 text-stone-600'}`}>{store.deliveryEnabled ? 'Ativa' : 'Desativada'}</span></td>
-                  <td className="px-5 py-4"><code className="break-all rounded-xl bg-background px-2.5 py-1.5 text-xs font-bold text-stone-700">{store.restaurantId}</code></td>
-                  <td className="px-5 py-4"><button type="button" onClick={() => void copyId(store)} className="min-h-10 rounded-2xl bg-ink px-4 text-xs font-black text-white shadow-sm">Copiar ID</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Metric({ label, value, tone = 'primary' }: { label: string; value: number; tone?: 'primary' | 'success' | 'gold' }) {
-  const toneClass = tone === 'success' ? 'bg-success/10 text-success' : tone === 'gold' ? 'bg-gold/20 text-amber-700' : 'bg-primary/10 text-primary';
-  return <article className="rounded-[24px] border border-border/90 bg-white p-5 shadow-[0_12px_30px_rgba(41,37,36,.05)]"><div className="flex items-start justify-between gap-3"><p className="text-sm font-bold text-stone-500">{label}</p><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-[.14em] ${toneClass}`}>Resumo</span></div><strong className="mt-3 block text-[30px] font-black tracking-tight text-stone-900">{value}</strong></article>;
-}
-
-function StoreStatus({ store }: { store: RappidexStore }) {
-  const config = store.blocked ? ['Bloqueada', 'bg-danger/10 text-danger'] : store.open ? ['Aberta', 'bg-success/10 text-success'] : ['Pausada', 'bg-warning/10 text-warning'];
-  return <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] ${config[1]}`}>{config[0]}</span>;
-}
-
-function Info({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-[18px] border border-border bg-background/45 px-4 py-3"><span className="block text-[10px] font-black uppercase tracking-[.13em] text-stone-400">{label}</span><b className="mt-1 block text-sm text-stone-700">{value}</b></div>;
+    <Panel title="Vincular empresas" description="Copie apenas o identificador da empresa correspondente na Rappidex.">
+      <label className="block max-w-md text-sm font-semibold">Pesquisar estabelecimento<input className="field" placeholder="Nome, cidade ou ID" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
+      {notice && <p role="status" className="my-3 rounded-xl bg-background p-3 text-sm">{notice}</p>}
+      {storeError && <ErrorState description={storeError} />}
+      {!stores && !storeError && <div className="mt-4"><LoadingState label="Carregando empresas" /></div>}
+      {stores && !entries.length && <EmptyState title="Nenhuma empresa encontrada" description="Ajuste a pesquisa ou a cidade selecionada." />}
+      {entries.length > 0 && <ul className="mt-3 divide-y divide-border">{entries.map(store => (
+        <li key={store.restaurantId} className="grid min-w-0 gap-2 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
+          <div className="min-w-0"><Link href={`/admin/restaurantes/${store.restaurantId}`} className="inline-flex flex-wrap items-center gap-1 break-words text-sm font-bold hover:text-primary">{store.name} <ArrowUpRight size={14} /></Link><p className="text-xs text-text-secondary">{cityLabel(store) || 'Cidade não cadastrada'} · {store.deliveryEnabled ? 'Entrega ativa' : 'Entrega desativada'}</p></div>
+          <div className="min-w-0"><StatusBadge tone={store.blocked ? 'danger' : store.rappidexEnabled ? 'success' : 'neutral'}>{store.blocked ? 'Loja bloqueada' : store.rappidexEnabled ? 'Habilitada no Menu Flow' : 'Sem habilitação local'}</StatusBadge><code className="mt-1 block break-all text-xs text-text-secondary">{store.restaurantId}</code></div>
+          <button type="button" className="mf-button justify-self-start" onClick={() => void copyId(store)}><Clipboard size={16} /> Copiar ID</button>
+        </li>
+      ))}</ul>}
+      <Pagination page={currentPage} pages={pages} onPageChange={setPage} />
+    </Panel>
+  </section>;
 }

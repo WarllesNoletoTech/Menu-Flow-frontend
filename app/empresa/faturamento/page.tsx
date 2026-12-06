@@ -1,11 +1,14 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDownToLine, BadgePercent, Banknote, ChartNoAxesCombined, Clock, CreditCard, Package, Printer, Receipt, ShoppingBag, Table2, Truck, Users, XCircle } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from 'react-dom';
 import { useEmpresa } from "../../../components/empresa/EmpresaContext";
-import { apiUrl } from "../../../lib/api";
-import { getSession } from "../../../lib/auth";
+import { FinanceNavigation } from "../../../components/finance/FinanceNavigation";
+import { ChartCard } from "../../../components/ui/charts";
+import { DataTable, EmptyState, LoadingState, MetricCard, PageHeader, Pagination, Panel, StatusBadge } from "../../../components/ui/dashboard";
 import { currentTuesdayMondayRange, type DateRange } from "../../../lib/date-range";
+import { downloadFinancePdf, money, saveFinanceFile } from "../../../lib/finance-display";
 import { useOrderSocket } from "../../../lib/order-socket";
 import { paymentMethodLabel } from "../../../lib/payment-methods";
 
@@ -75,26 +78,37 @@ type SalesReport = {
   };
 };
 
-type Tab = "OVERVIEW" | "PRODUCTS" | "PAYMENTS" | "WAITERS" | "CASH" | "CANCELLATIONS";
+const reportTabs = [
+  { key: "OVERVIEW", label: "Visão geral", Icon: ChartNoAxesCombined },
+  { key: "PRODUCTS", label: "Produtos", Icon: Package },
+  { key: "PAYMENTS", label: "Pagamentos", Icon: CreditCard },
+  { key: "WAITERS", label: "Garçons", Icon: Users },
+  { key: "CASH", label: "Caixa", Icon: Banknote },
+  { key: "CANCELLATIONS", label: "Cancelamentos", Icon: XCircle },
+] as const;
+type Tab = typeof reportTabs[number]["key"];
+const PrintingReport = createContext(false);
 
-const money = (value = 0) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value / 100);
 const number = (value = 0) => new Intl.NumberFormat("pt-BR").format(value);
 
 export default function Page() {
   const { request } = useEmpresa();
-  const initial = currentTuesdayMondayRange();
-  const [range, setRange] = useState<DateRange>(initial);
-  const [draftRange, setDraftRange] = useState<DateRange>(initial);
+  const [range, setRange] = useState<DateRange>(currentTuesdayMondayRange);
+  const [draftRange, setDraftRange] = useState<DateRange>(range);
   const [salesReport, setSalesReport] = useState<SalesReport>();
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [error, setError] = useState("");
   const [periodError, setPeriodError] = useState("");
   const [tab, setTab] = useState<Tab>("OVERVIEW");
   const [waiterFilter, setWaiterFilter] = useState("ALL");
+  const [previousSales, setPreviousSales] = useState<{ report: SalesReport; range: DateRange }>();
+  const sequence = useRef(0);
 
   const load = useCallback(async (selectedRange: DateRange) => {
+    const requestId = ++sequence.current;
     setLoading(true);
     setError("");
     try {
@@ -103,17 +117,33 @@ export default function Page() {
         request<SalesReport>(`/billing/me/sales-report?${params.toString()}`, { cache: "no-store" }),
         request<Report[]>("/billing/me/reports", { cache: "no-store" }).catch(() => []),
       ]);
+      if (requestId !== sequence.current) return;
       setSalesReport(sales);
       setReports(billingReports);
       void request<{ updated: number }>("/billing/me/reports/viewed", { method: "PATCH" }).catch(() => undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível carregar os relatórios.");
+      if (requestId === sequence.current) setError(cause instanceof Error ? cause.message : "Não foi possível carregar os relatórios.");
     } finally {
-      setLoading(false);
+      if (requestId === sequence.current) setLoading(false);
     }
   }, [request]);
 
-  useEffect(() => { void load(range); }, [load, range]);
+  useEffect(() => {
+    void load(range);
+    const controller = new AbortController();
+    setPreviousSales(undefined);
+    const previous = previousEquivalentRange(range);
+    if (previous) {
+      const params = new URLSearchParams(previous);
+      request<SalesReport>(`/billing/me/sales-report?${params}`, { cache: "no-store", signal: controller.signal })
+        .then((report) => { if (!controller.signal.aborted) setPreviousSales({ report, range: previous }); })
+        .catch(() => undefined);
+    }
+    return () => {
+      controller.abort();
+      sequence.current += 1;
+    };
+  }, [load, range, request]);
   useEffect(() => {
     const focus = () => void load(range);
     window.addEventListener("focus", focus);
@@ -132,6 +162,7 @@ export default function Page() {
     if (!next.start || !next.end) return setPeriodError("Informe a data inicial e a data final.");
     if (next.start > next.end) return setPeriodError("A data inicial não pode ser maior que a data final.");
     setPeriodError("");
+    if (next.start !== range.start || next.end !== range.end) setSalesReport(undefined);
     setDraftRange(next);
     setRange(next);
   }
@@ -150,7 +181,11 @@ export default function Page() {
 
   function printReport() {
     document.body.classList.add("print-sales-report");
-    const cleanup = () => document.body.classList.remove("print-sales-report");
+    flushSync(() => setPrinting(true));
+    const cleanup = () => {
+      setPrinting(false);
+      document.body.classList.remove("print-sales-report");
+    };
     window.addEventListener("afterprint", cleanup, { once: true });
     window.print();
     window.setTimeout(cleanup, 1500);
@@ -161,9 +196,7 @@ export default function Page() {
     setError("");
     try {
       const params = new URLSearchParams({ start: range.start, end: range.end });
-      const response = await fetch(apiUrl(`/billing/me/sales-report/pdf?${params.toString()}`), { headers: { Authorization: `Bearer ${getSession()?.accessToken}` }, cache: "no-store" });
-      if (!response.ok) throw new Error("Não foi possível gerar o PDF.");
-      downloadBlob(await response.blob(), `relatorio-${range.start}-a-${range.end}.pdf`);
+      await downloadFinancePdf(`/billing/me/sales-report/pdf?${params}`, `relatorio-${range.start}-a-${range.end}.pdf`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível gerar o PDF.");
     } finally { setPdfLoading(false); }
@@ -191,84 +224,206 @@ export default function Page() {
     );
     rows.push(["GARÇONS", "Mesas", "Pedidos", "Vendas", "Taxa de serviço"], ...salesReport.details.waiters.map((item) => [item.waiterName, String(item.tables), String(item.orders), cents(item.salesCents), cents(item.serviceFeeCents)]));
     const csv = rows.map((row) => row.map(csvCell).join(";")).join("\r\n");
-    downloadBlob(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), `relatorio-${range.start}-a-${range.end}.csv`);
+    saveFinanceFile(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), `relatorio-${range.start}-a-${range.end}.csv`);
   }
 
+  const previousValue = previousSales?.report.salesMetrics.grossRevenueCents;
+  const salesDelta = previousValue !== undefined && previousValue > 0 && sales
+    ? new Intl.NumberFormat('pt-BR', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 1 }).format((sales.grossRevenueCents - previousValue) / previousValue)
+    : undefined;
+
   return (
-    <section className="sales-page mx-auto max-w-7xl space-y-5">
+    <section className="sales-page mx-auto max-w-7xl space-y-6">
       <style jsx global>{`
         @media print {
           body.print-sales-report aside, body.print-sales-report header.sticky, body.print-sales-report .report-no-print { display:none!important; }
           body.print-sales-report main { padding:0!important; }
           body.print-sales-report .sales-page > * { display:none!important; }
-          body.print-sales-report .sales-page > .report-print-area { display:block!important; padding:12mm!important; }
-          body.print-sales-report .report-print-area * { box-shadow:none!important; }
+          body.print-sales-report .sales-page > .report-print-area { display:block!important; padding:7mm!important; color:#0f141a!important; background:white!important; }
+          body.print-sales-report .report-print-area * { box-shadow:none!important; color:#0f141a!important; background:white!important; }
+          body.print-sales-report .report-print-area section { break-inside:avoid; }
         }
       `}</style>
 
-      <header className="overflow-hidden rounded-[28px] bg-gradient-to-r from-ink via-[#741f24] to-[#92282d] p-5 text-white shadow-xl sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div><p className="text-[10px] font-black uppercase tracking-[.24em] text-lime">Gestão financeira</p><h1 className="mt-1 text-2xl font-black sm:text-3xl">Faturamento e relatórios</h1><p className="mt-2 max-w-2xl text-sm text-white/75">Vendas, produtos, pagamentos, taxa de serviço dos garçons, caixa e auditoria em um único lugar.</p></div>
-          <div className="report-no-print flex flex-wrap gap-2"><button type="button" onClick={printReport} className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-black">🖨️ Imprimir</button><button type="button" disabled={pdfLoading} onClick={() => void downloadPdf()} className="rounded-xl bg-white px-4 py-2 text-sm font-black text-ink disabled:opacity-50">{pdfLoading ? "Gerando…" : "📄 PDF"}</button><button type="button" onClick={exportCsv} className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-black">📊 CSV</button></div>
+      <PageHeader
+        title="Faturamento e relatórios"
+        description="Analise vendas, pagamentos, produtos, atendimento e caixa no período selecionado."
+        actions={<div className="report-no-print flex flex-wrap gap-2">
+          <button type="button" className="mf-button" disabled={!salesReport} onClick={printReport}><Printer size={16} aria-hidden="true" /> Imprimir</button>
+          <button type="button" className="mf-button" disabled={pdfLoading || !salesReport} onClick={() => void downloadPdf()}><ArrowDownToLine size={16} aria-hidden="true" /> {pdfLoading ? 'Gerando…' : 'PDF'}</button>
+          <button type="button" className="mf-button" disabled={!salesReport} onClick={exportCsv}><ArrowDownToLine size={16} aria-hidden="true" /> CSV</button>
+        </div>}
+      />
+      <FinanceNavigation scope="merchant" current="/empresa/faturamento" />
+
+      <Panel title="Período de análise" className="report-no-print">
+        <div className="flex flex-wrap gap-2">
+          {[['TODAY', 'Hoje'], ['YESTERDAY', 'Ontem'], ['WEEK', 'Esta semana'], ['MONTH', 'Este mês'], ['TUE_MON', 'Terça a segunda']].map(([key, label]) => (
+            <button type="button" className="mf-button" key={key} onClick={() => useQuickRange(key as Parameters<typeof useQuickRange>[0])}>{label}</button>
+          ))}
         </div>
-        {sales && <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><HeroMetric icon="💰" label="Total vendido" value={money(sales.grossRevenueCents)} /><HeroMetric icon="🧾" label="Vendas finalizadas" value={number(sales.completedOrders)} /><HeroMetric icon="📈" label="Ticket médio" value={money(sales.averageTicketCents)} /><HeroMetric icon="🤵" label="Taxa de serviço" value={money(sales.serviceFeeTotalCents)} /></div>}
-      </header>
+        <form className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); applyPeriod(); }}>
+          <label className="text-sm font-semibold">Data inicial<input type="date" className="field" required value={draftRange.start} onChange={(event) => setDraftRange({ ...draftRange, start: event.target.value })} /></label>
+          <label className="text-sm font-semibold">Data final<input type="date" className="field" required value={draftRange.end} onChange={(event) => setDraftRange({ ...draftRange, end: event.target.value })} /></label>
+          <button type="submit" className="mf-button mf-button--primary">Atualizar relatório</button>
+        </form>
+        {periodError && <p role="alert" className="mt-2 text-sm text-danger">{periodError}</p>}
+      </Panel>
 
-      <div className="report-no-print rounded-2xl border bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap gap-2"><QuickButton onClick={() => useQuickRange("TODAY")}>Hoje</QuickButton><QuickButton onClick={() => useQuickRange("YESTERDAY")}>Ontem</QuickButton><QuickButton onClick={() => useQuickRange("WEEK")}>Esta semana</QuickButton><QuickButton onClick={() => useQuickRange("MONTH")}>Este mês</QuickButton><QuickButton onClick={() => useQuickRange("TUE_MON")}>Terça a segunda</QuickButton></div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><label className="text-sm font-bold">Data inicial<input type="date" className="field !mt-2" value={draftRange.start} onChange={(event) => setDraftRange({ ...draftRange, start: event.target.value })} /></label><label className="text-sm font-bold">Data final<input type="date" className="field !mt-2" value={draftRange.end} onChange={(event) => setDraftRange({ ...draftRange, end: event.target.value })} /></label><button type="button" onClick={() => applyPeriod()} className="rounded-xl bg-ink px-5 py-3 font-black text-white">Atualizar relatório</button></div>
-        {periodError && <p className="mt-2 text-sm font-bold text-danger">{periodError}</p>}
-      </div>
+      {error && <p role="alert" className="rounded-xl border border-danger/30 px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
+      {loading && !salesReport && <LoadingState label="Atualizando relatórios" />}
 
-      {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-800">{error}</div>}
-      {loading && <div className="rounded-2xl border bg-white p-8 text-center font-bold text-stone-500">Atualizando relatórios…</div>}
+      {salesReport && details && sales && <PrintingReport.Provider value={printing}><div className="report-print-area min-w-0 space-y-5">
+        <div className="hidden print:block">
+          <h1 className="text-xl font-bold">Menu Flow · Relatório de faturamento</h1>
+          <p>{salesReport.restaurantSnapshot?.tradeName || salesReport.restaurantSnapshot?.name}</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard label="Total vendido" value={money(sales.grossRevenueCents)} icon={<ChartNoAxesCombined size={19} />} detail={salesDelta ? `${salesDelta} ante o período anterior` : undefined} />
+          <MetricCard label="Vendas finalizadas" value={number(sales.completedOrders)} icon={<ShoppingBag size={19} />} />
+          <MetricCard label="Ticket médio" value={money(sales.averageTicketCents)} icon={<Receipt size={19} />} />
+          <MetricCard label="Taxa de desenvolvimento" value={money(sales.developmentFeeTotalCents ?? 0)} icon={<BadgePercent size={19} />} detail="Registrada nos pedidos concluídos" />
+        </div>
 
-      {salesReport && details && sales && <div className="report-print-area">
-        <div className="report-no-print mb-4 flex gap-2 overflow-x-auto pb-1"><TabButton active={tab === "OVERVIEW"} onClick={() => setTab("OVERVIEW")} icon="📊">Visão geral</TabButton><TabButton active={tab === "PRODUCTS"} onClick={() => setTab("PRODUCTS")} icon="🍽️">Produtos</TabButton><TabButton active={tab === "PAYMENTS"} onClick={() => setTab("PAYMENTS")} icon="💳">Pagamentos</TabButton><TabButton active={tab === "WAITERS"} onClick={() => setTab("WAITERS")} icon="🤵">Garçons</TabButton><TabButton active={tab === "CASH"} onClick={() => setTab("CASH")} icon="💵">Caixa</TabButton><TabButton active={tab === "CANCELLATIONS"} onClick={() => setTab("CANCELLATIONS")} icon="🚫">Cancelamentos</TabButton></div>
+        <nav aria-label="Seções do relatório" className="report-no-print flex flex-wrap gap-2 border-b border-border pb-3">
+          {reportTabs.map(({ key, label, Icon }) => (
+            <button type="button" key={key} aria-pressed={tab === key} className={`mf-button ${tab === key ? 'mf-button--primary' : ''}`} onClick={() => setTab(key)}>
+              <Icon size={16} aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </nav>
+        <p className="text-sm text-text-secondary">{dateInput(range.start)} a {dateInput(range.end)} · Valores das mesas incluem serviço e descontos aplicados.</p>
 
-        <div className="mb-4 rounded-2xl border bg-white px-4 py-3 text-sm text-stone-600"><b className="text-ink">Período:</b> {dateInput(range.start)} a {dateInput(range.end)} <span className="mx-2">•</span> Os valores de mesa incluem a taxa de serviço do estabelecimento e descontos aplicados.</div>
-
-        {(tab === "OVERVIEW" || !isScreen()) && <section className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><MetricCard icon="💰" label="Total vendido" value={money(sales.grossRevenueCents)} /><MetricCard icon="🧾" label="Pedidos internos" value={number(sales.orderTickets)} /><MetricCard icon="🪑" label="Mesas fechadas" value={number(sales.tableSessions)} /><MetricCard icon="🚚" label="Taxas de entrega" value={money(details.deliveryFeesCents)} /><MetricCard icon="🏷️" label="Descontos" value={money(details.discountsCents)} /><MetricCard icon="🤵" label="Taxa de serviço" value={money(details.serviceFeeTotalCents)} /><MetricCard icon="❌" label="Cancelamentos" value={number(sales.cancelledOrders)} /><MetricCard icon="📈" label="Ticket médio" value={money(sales.averageTicketCents)} /></div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <MetricCard icon="R$" label="Taxa de desenvolvimento" value={money(sales.developmentFeeTotalCents ?? 0)} note="Taxa dos pedidos concluídos no período" />
-            <MetricCard icon="💳" label="Total com taxas" value={money(sales.totalReceivedCents ?? sales.grossOrderVolumeCents)} note="Total dos pedidos concluídos e das mesas fechadas" />
+        <section className={reportSection(tab === 'OVERVIEW')}>
+          <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]">
+            <ChartCard variant="line" title="Faturamento por dia" description="Vendas concluídas no período." format={money} data={details.daily.map((item) => ({ label: dateInput(item.date).slice(0, 5), value: item.salesCents }))} />
+            <Panel title="Comparação de vendas" description={previousSales ? dateInput(previousSales.range.start) + ' a ' + dateInput(previousSales.range.end) : 'Período anterior equivalente'}>
+              <dl className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3"><dt className="text-sm text-text-secondary">Período atual</dt><dd className="font-bold tabular-nums">{money(sales.grossRevenueCents)}</dd></div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><dt className="text-sm text-text-secondary">Período anterior</dt><dd className="font-bold tabular-nums">{previousValue === undefined ? 'Indisponível' : money(previousValue)}</dd></div>
+              </dl>
+            </Panel>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2"><ReportTable title="Canais de venda" headers={["Canal", "Vendas", "Valor"]} rows={details.fulfillments.map((item) => [fulfillmentLabel(item.fulfillment), number(item.orders), money(item.salesCents)])} /><ReportTable title="Categorias" headers={["Categoria", "Itens", "Valor"]} rows={details.categories.map((item) => [item.categoryName, number(item.quantity), money(item.salesCents)])} /></div>
-          <div className="grid gap-4 lg:grid-cols-2"><ReportTable title="Vendas por dia" headers={["Data", "Vendas", "Valor"]} rows={details.daily.map((item) => [dateInput(item.date), number(item.orders), money(item.salesCents)])} /><ReportTable title="Vendas por horário" headers={["Horário", "Vendas", "Valor"]} rows={details.hourly.map((item) => [`${String(item.hour).padStart(2, "0")}:00`, number(item.orders), money(item.salesCents)])} /></div>
-        </section>}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard label="Total com taxas" value={money(sales.totalReceivedCents ?? sales.grossOrderVolumeCents)} icon={<CreditCard size={18} />} />
+            <MetricCard label="Pedidos internos" value={number(sales.orderTickets)} icon={<Receipt size={18} />} />
+            <MetricCard label="Mesas fechadas" value={number(sales.tableSessions)} icon={<Table2 size={18} />} />
+            <MetricCard label="Taxas de entrega" value={money(details.deliveryFeesCents)} icon={<Truck size={18} />} />
+            <MetricCard label="Descontos" value={money(details.discountsCents)} icon={<BadgePercent size={18} />} />
+            <MetricCard label="Taxa de serviço" value={money(details.serviceFeeTotalCents)} icon={<Users size={18} />} />
+            <MetricCard label="Cancelamentos" value={number(sales.cancelledOrders)} icon={<XCircle size={18} />} />
+            <MetricCard label="Subtotal de produtos" value={money(details.subtotalCents)} icon={<Package size={18} />} />
+          </div>
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            <ReportTable title="Canais de venda" headers={["Canal", "Vendas", "Valor"]} rows={details.fulfillments.map((item) => [fulfillmentLabel(item.fulfillment), number(item.orders), money(item.salesCents)])} />
+            <ReportTable title="Categorias" headers={["Categoria", "Itens", "Valor"]} rows={details.categories.map((item) => [item.categoryName, number(item.quantity), money(item.salesCents)])} />
+            <ReportTable title="Vendas por dia" headers={["Data", "Vendas", "Valor"]} rows={details.daily.map((item) => [dateInput(item.date), number(item.orders), money(item.salesCents)])} />
+            <ReportTable title="Vendas por horário" headers={["Horário", "Vendas", "Valor"]} rows={details.hourly.map((item) => [`${String(item.hour).padStart(2, "0")}:00`, number(item.orders), money(item.salesCents)])} />
+          </div>
+        </section>
 
-        {tab === "PRODUCTS" && <section className="space-y-4"><SectionTitle icon="🍽️" title="Produtos vendidos" subtitle="Quantidade e faturamento gerado por produto no período." /><ReportTable title="Produtos" headers={["Produto", "Quantidade", "Valor"]} rows={details.products.map((item) => [item.productName, number(item.quantity), money(item.productRevenueCents)])} /><ReportTable title="Categorias" headers={["Categoria", "Itens", "Valor"]} rows={details.categories.map((item) => [item.categoryName, number(item.quantity), money(item.salesCents)])} /></section>}
+        <section className={reportSection(tab === 'PRODUCTS')}>
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            <ChartCard title="Produtos mais vendidos" description="Os dez primeiros por quantidade." data={details.products.slice(0, 10).map((item) => ({ label: item.productName, value: item.quantity }))} />
+            <ChartCard title="Faturamento por categoria" description="As dez primeiras categorias por vendas." format={money} data={details.categories.slice(0, 10).map((item) => ({ label: item.categoryName, value: item.salesCents }))} />
+            <ReportTable title="Produtos" headers={["Produto", "Quantidade", "Valor"]} rows={details.products.map((item) => [item.productName, number(item.quantity), money(item.productRevenueCents)])} />
+            <ReportTable title="Categorias" headers={["Categoria", "Itens", "Valor"]} rows={details.categories.map((item) => [item.categoryName, number(item.quantity), money(item.salesCents)])} />
+          </div>
+        </section>
 
-        {tab === "PAYMENTS" && <section className="space-y-4">
-          <SectionTitle icon="💳" title="Formas de pagamento" subtitle="Pagamentos mistos de mesas são separados corretamente por forma." />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{details.paymentMethods.map((item) => <MetricCard key={item.method} icon={paymentIcon(item.method)} label={paymentMethodLabel(item.method)} value={money(item.salesCents)} note={`${number(item.transactions)} transação(ões)`} />)}</div>
-          <ReportTable
-            title="Detalhamento"
-            headers={["Forma", "Transações", "Vendas", "Taxa de desenvolvimento", "Total com taxas"]}
-            rows={details.paymentMethods.map((item) => [paymentMethodLabel(item.method), number(item.transactions), money(item.salesCents), money(item.developmentFeeCents ?? 0), money(item.totalReceivedCents ?? item.salesCents)])}
-          />
-        </section>}
+        <section className={reportSection(tab === 'PAYMENTS')}>
+          <ChartCard title="Vendas por forma de pagamento" description="Pagamentos mistos de mesas são separados por forma." data={details.paymentMethods.map((item) => ({ label: paymentMethodLabel(item.method), value: item.salesCents }))} format={money} />
+          <ReportTable title="Detalhamento dos pagamentos" headers={["Forma", "Transações", "Vendas", "Taxa de desenvolvimento", "Total com taxas"]} rows={details.paymentMethods.map((item) => [paymentMethodLabel(item.method), number(item.transactions), money(item.salesCents), money(item.developmentFeeCents ?? 0), money(item.totalReceivedCents ?? item.salesCents)])} />
+        </section>
 
-        {tab === "WAITERS" && <section className="space-y-4"><div className="flex flex-wrap items-end justify-between gap-3"><SectionTitle icon="🤵" title="Garçons e taxa de serviço" subtitle="Veja o geral ou filtre um garçom individualmente." /><label className="report-no-print text-sm font-bold">Garçom<select className="field !mt-1 min-w-56" value={waiterFilter} onChange={(event) => setWaiterFilter(event.target.value)}><option value="ALL">Todos os garçons</option>{details.waiters.map((item) => <option key={item.waiterId} value={item.waiterId}>{item.waiterName}</option>)}</select></label></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><MetricCard icon="🤵" label="Taxa de serviço" value={money(selectedWaiters.reduce((sum, item) => sum + item.serviceFeeCents, 0))} /><MetricCard icon="🪑" label="Mesas atendidas" value={number(selectedWaiters.reduce((sum, item) => sum + item.tables, 0))} /><MetricCard icon="🧾" label="Pedidos lançados" value={number(selectedWaiters.reduce((sum, item) => sum + item.orders, 0))} /><MetricCard icon="💰" label="Vendas das mesas" value={money(selectedWaiters.reduce((sum, item) => sum + item.salesCents, 0))} /></div><ReportTable title="Relatório por garçom" headers={["Garçom", "Mesas", "Pedidos", "Vendas", "Taxa de serviço", "Descontos"]} rows={selectedWaiters.map((item) => [item.waiterName, number(item.tables), number(item.orders), money(item.salesCents), money(item.serviceFeeCents), money(item.discountCents)])} /></section>}
+        <section className={reportSection(tab === 'WAITERS')}>
+          <Panel title="Garçons e taxa de serviço" actions={<label className="report-no-print text-sm font-semibold">Garçom<select className="field !mt-1" value={waiterFilter} onChange={(event) => setWaiterFilter(event.target.value)}><option value="ALL">Todos os garçons</option>{details.waiters.map((item) => <option key={item.waiterId} value={item.waiterId}>{item.waiterName}</option>)}</select></label>}>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <MetricCard label="Taxa de serviço" value={money(selectedWaiters.reduce((sum, item) => sum + item.serviceFeeCents, 0))} icon={<Users size={18} />} />
+              <MetricCard label="Mesas atendidas" value={number(selectedWaiters.reduce((sum, item) => sum + item.tables, 0))} icon={<Table2 size={18} />} />
+              <MetricCard label="Pedidos lançados" value={number(selectedWaiters.reduce((sum, item) => sum + item.orders, 0))} icon={<Receipt size={18} />} />
+              <MetricCard label="Vendas das mesas" value={money(selectedWaiters.reduce((sum, item) => sum + item.salesCents, 0))} icon={<ShoppingBag size={18} />} />
+            </div>
+          </Panel>
+          <ChartCard title="Vendas por garçom" description="Até dez resultados do filtro selecionado." format={money} data={[...selectedWaiters].sort((a, b) => b.salesCents - a.salesCents).slice(0, 10).map((item) => ({ label: item.waiterName, value: item.salesCents }))} />
+          <ReportTable title="Relatório por garçom" headers={["Garçom", "Mesas", "Pedidos", "Vendas", "Taxa de serviço", "Descontos"]} rows={selectedWaiters.map((item) => [item.waiterName, number(item.tables), number(item.orders), money(item.salesCents), money(item.serviceFeeCents), money(item.discountCents)])} />
+        </section>
 
-        {tab === "CASH" && <section className="space-y-4"><SectionTitle icon="💵" title="Relatório de caixa" subtitle="Vendas, suprimentos, sangrias e conferência dos turnos." /><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><MetricCard icon="💵" label="Vendas em dinheiro" value={money(details.cash.summary.cashSalesCents)} /><MetricCard icon="➕" label="Suprimentos" value={money(details.cash.summary.suppliesCents)} /><MetricCard icon="➖" label="Sangrias" value={money(details.cash.summary.withdrawalsCents)} /><MetricCard icon="⚖️" label="Diferença em fechamentos" value={money(details.cash.summary.differenceCents)} /></div><ReportTable title="Turnos de caixa" headers={["Abertura", "Operador", "Status", "Fundo", "Esperado", "Informado", "Diferença"]} rows={details.cash.shifts.map((item) => [dateTime(item.openedAt), item.openedByName, item.status === "OPEN" ? "Aberto" : "Fechado", money(item.openingAmountCents), money(item.expectedCashCents), money(item.declaredCashCents), money(item.differenceCents)])} /><ReportTable title="Operações do caixa" headers={["Data", "Operação", "Forma", "Operador", "Valor", "Observação"]} rows={details.cash.operations.map((item) => [dateTime(item.recordedAt), cashOperationLabel(item.type), item.method ? paymentMethodLabel(item.method) : "—", item.recordedByName, money(item.amountCents), item.note || "—"])} /></section>}
+        <section className={reportSection(tab === 'CASH')}>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard label="Vendas em dinheiro" value={money(details.cash.summary.cashSalesCents)} icon={<Banknote size={18} />} />
+            <MetricCard label="Suprimentos" value={money(details.cash.summary.suppliesCents)} icon={<ShoppingBag size={18} />} />
+            <MetricCard label="Sangrias" value={money(details.cash.summary.withdrawalsCents)} icon={<Receipt size={18} />} />
+            <MetricCard label="Diferença em fechamentos" value={money(details.cash.summary.differenceCents)} icon={<Clock size={18} />} />
+          </div>
+          <ChartCard title="Vendas registradas no caixa" format={money} data={[
+            { label: "Dinheiro", value: details.cash.summary.cashSalesCents },
+            { label: "PIX", value: details.cash.summary.pixSalesCents },
+            { label: "Crédito", value: details.cash.summary.creditSalesCents },
+            { label: "Débito", value: details.cash.summary.debitSalesCents },
+          ]} />
+          <ReportTable title="Turnos de caixa" headers={["Abertura", "Operador", "Status", "Fundo", "Esperado", "Informado", "Diferença"]} rows={details.cash.shifts.map((item) => [dateTime(item.openedAt), item.openedByName, item.status === "OPEN" ? "Aberto" : "Fechado", money(item.openingAmountCents), money(item.expectedCashCents ?? 0), money(item.declaredCashCents ?? 0), money(item.differenceCents ?? 0)])} />
+          <ReportTable title="Operações do caixa" headers={["Data", "Operação", "Forma", "Operador", "Valor", "Observação"]} rows={details.cash.operations.map((item) => [dateTime(item.recordedAt), cashOperationLabel(item.type), item.method ? paymentMethodLabel(item.method) : "—", item.recordedByName, money(item.amountCents), item.note || "—"])} />
+        </section>
 
-        {tab === "CANCELLATIONS" && <section className="space-y-4"><SectionTitle icon="🚫" title="Cancelamentos e recusas" subtitle="Auditoria dos pedidos cancelados no período." /><ReportTable title="Pedidos cancelados" headers={["Pedido", "Data", "Canal", "Valor", "Motivo"]} rows={details.cancellations.map((item) => [item.orderNumber, dateTime(item.date), fulfillmentLabel(item.fulfillment), money(item.amountCents), item.reason])} /></section>}
-      </div>}
+        <section className={reportSection(tab === 'CANCELLATIONS')}>
+          <ReportTable title="Cancelamentos e recusas" headers={["Pedido", "Data", "Canal", "Valor", "Motivo"]} rows={details.cancellations.map((item) => [item.orderNumber, dateTime(item.date), fulfillmentLabel(item.fulfillment), money(item.amountCents), item.reason])} />
+        </section>
+      </div></PrintingReport.Provider>}
 
-      {reports.some((item) => item.monthlyFeeCents > 0) && <section className="report-no-print rounded-2xl border bg-white p-5 shadow-sm"><h2 className="text-lg font-black">📄 Documentos de cobrança da plataforma</h2><p className="mt-1 text-sm text-stone-500">Histórico de mensalidades emitidas pelo Menu Flow.</p><div className="mt-3 grid gap-3">{reports.filter((item) => item.monthlyFeeCents > 0).slice(0, 6).map((item) => <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background p-3"><div><b>{item.reportNumber}</b><p className="text-xs text-stone-500">{dateInput(item.periodStart.slice(0, 10))} a {dateInput(item.periodEnd.slice(0, 10))}</p></div><div className="text-right"><b>{money(item.monthlyFeeCents)}</b><p className="text-xs text-stone-500">{item.status === "PAID" ? "Pago" : "Emitido"}</p></div></div>)}</div></section>}
+      {reports.some((item) => item.monthlyFeeCents > 0) && <Panel title="Documentos de cobrança da plataforma" description="Histórico de mensalidades emitidas pelo Menu Flow." className="report-no-print">
+        <div className="divide-y divide-border">
+          {reports.filter((item) => item.monthlyFeeCents > 0).slice(0, 6).map((item) => (
+            <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div><b>{item.reportNumber}</b><p className="text-xs text-text-secondary">{dateInput(item.periodStart)} a {dateInput(item.periodEnd)}</p></div>
+              <div className="flex flex-wrap items-center gap-3"><strong className="tabular-nums">{money(item.monthlyFeeCents)}</strong><StatusBadge tone={item.status === "PAID" ? "success" : "neutral"}>{item.status === "PAID" ? "Pago" : "Emitido"}</StatusBadge></div>
+            </div>
+          ))}
+        </div>
+      </Panel>}
     </section>
   );
 }
 
-function HeroMetric({ icon, label, value }: { icon: string; label: string; value: string }) { return <div className="rounded-2xl bg-white/10 p-3 backdrop-blur"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-bold text-white/65">{label}</p><strong className="mt-1 block text-xl">{value}</strong></div><span className="text-xl">{icon}</span></div></div>; }
-function MetricCard({ icon, label, value, note }: { icon: string; label: string; value: string; note?: string }) { return <article className="rounded-2xl border bg-white p-4 shadow-sm"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-bold text-stone-500">{label}</p><strong className="mt-2 block text-xl text-ink">{value}</strong>{note && <p className="mt-1 text-xs text-stone-400">{note}</p>}</div><span className="text-xl">{icon}</span></div></article>; }
-function QuickButton({ children, onClick }: { children: ReactNode; onClick: () => void }) { return <button type="button" onClick={onClick} className="rounded-full border bg-white px-3 py-2 text-xs font-black text-stone-700 hover:bg-stone-50">{children}</button>; }
-function TabButton({ active, icon, children, onClick }: { active: boolean; icon: string; children: ReactNode; onClick: () => void }) { return <button type="button" onClick={onClick} className={`shrink-0 rounded-2xl px-4 py-2.5 text-sm font-black ${active ? "bg-ink text-white shadow" : "border bg-white text-stone-600"}`}><span className="mr-2">{icon}</span>{children}</button>; }
-function SectionTitle({ icon, title, subtitle }: { icon: string; title: string; subtitle: string }) { return <div><h2 className="text-xl font-black"><span className="mr-2">{icon}</span>{title}</h2><p className="mt-1 text-sm text-stone-500">{subtitle}</p></div>; }
-function ReportTable({ title, headers, rows }: { title: string; headers: string[]; rows: string[][] }) { return <div className="overflow-x-auto rounded-2xl border bg-white shadow-sm"><div className="border-b px-4 py-3"><h3 className="font-black">{title}</h3></div><table className="w-full min-w-[600px] text-left text-sm"><thead className="bg-background"><tr>{headers.map((item, index) => <th key={`${item}-${index}`} className="p-3 font-black">{item}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr className="border-t" key={`${row[0]}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex} className={`p-3 ${cellIndex === 0 ? "font-bold" : ""}`}>{cell}</td>)}</tr>)}{!rows.length && <tr><td colSpan={headers.length} className="p-6 text-center text-stone-500">Sem dados no período.</td></tr>}</tbody></table></div>; }
-function paymentIcon(method: string) { return method === "PIX" ? "📱" : method === "CASH" ? "💵" : method === "CREDIT_CARD" ? "💳" : method === "DEBIT_CARD" ? "💳" : "💰"; }
+function reportSection(active: boolean) {
+  return `min-w-0 space-y-4 ${active ? '' : 'hidden print:block'}`;
+}
+
+function ReportTable({ title, headers, rows }: { title: string; headers: string[]; rows: string[][] }) {
+  const pageSize = 15;
+  const [page, setPage] = useState(1);
+  const printing = useContext(PrintingReport);
+  const pages = Math.ceil(rows.length / pageSize);
+  const current = Math.min(page, Math.max(1, pages));
+  const visible = printing ? rows : rows.slice((current - 1) * pageSize, current * pageSize);
+  return (
+    <Panel title={title}>
+      {rows.length ? <>
+        <DataTable caption={title}>
+          <thead className="bg-background text-text-secondary"><tr>{headers.map((header) => <th key={header} scope="col">{header}</th>)}</tr></thead>
+          <tbody>{visible.map((row, index) => (
+            <tr key={index}>
+              {row.map((cell, position) => <td key={position} className={position === 0 ? "font-semibold" : undefined}>{cell}</td>)}
+            </tr>
+          ))}</tbody>
+        </DataTable>
+        {pages > 1 && <div className="report-no-print mt-3"><Pagination page={current} pages={pages} onPageChange={setPage} label={`Páginas de ${title.toLocaleLowerCase('pt-BR')}`} /></div>}
+      </> : <EmptyState title="Sem dados no período" />}
+    </Panel>
+  );
+}
+
+function previousEquivalentRange(range: DateRange): DateRange | undefined {
+  const end = range.end < iso(new Date()) ? range.end : iso(new Date());
+  if (range.start > end) return;
+  const day = 86400000;
+  const startMs = Date.parse(range.start + 'T00:00:00Z');
+  const endMs = Date.parse(end + 'T00:00:00Z');
+  const previousEnd = startMs - day;
+  const previousStart = previousEnd - (endMs - startMs);
+  return { start: new Date(previousStart).toISOString().slice(0, 10), end: new Date(previousEnd).toISOString().slice(0, 10) };
+}
+
 function fulfillmentLabel(value: string) { return value === "DELIVERY" ? "Entrega" : value === "TABLE" ? "Mesa / salão" : value === "PICKUP" ? "Retirada" : value; }
 function cashOperationLabel(value: string) { return value === "OPENING" ? "Abertura" : value === "SUPPLY" ? "Suprimento" : value === "WITHDRAWAL" ? "Sangria" : value === "SALE" ? "Venda" : value; }
 function dateInput(value: string) { const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value); return match ? `${match[3]}/${match[2]}/${match[1]}` : value; }
@@ -276,5 +431,3 @@ function dateTime(value?: string) { if (!value) return "—"; return new Date(va
 function iso(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function cents(value: number) { return (value / 100).toFixed(2).replace(".", ","); }
 function csvCell(value: string) { const escaped = String(value).replace(/"/g, '""'); return /[;"\n]/.test(escaped) ? `"${escaped}"` : escaped; }
-function downloadBlob(blob: Blob, filename: string) { const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url); }
-function isScreen() { return typeof window !== "undefined" && window.matchMedia("screen").matches; }

@@ -1,156 +1,286 @@
 'use client';
 
+import { ArrowUpRight, BarChart3, CircleAlert, Clock3, ReceiptText, ShoppingBag, Store, Wallet } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useEmpresa } from '../../components/empresa/EmpresaContext';
+import { ChartCard } from '../../components/ui/charts';
+import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../components/ui/dashboard';
+import type { DateRange } from '../../lib/date-range';
+import { count, dateAtShop, dateLabel, merchantPeriods, money, numberOfDays, precedingRange, presetRange, salesTrend, timeAtShop, type MerchantPeriod, type MerchantSales } from '../../lib/merchant-insights';
 import { useOrderSocket } from '../../lib/order-socket';
-import type { Employee, Product } from '../../components/empresa/types';
+import { paymentMethodLabel } from '../../lib/payment-methods';
 
-type Order = { _id: string; orderNumber?: string; customerName: string; status: string; createdAt: string; total?: number; totalCents?: number; fulfillment: string };
-type Metrics = { pendingOrders: number; preparingOrders: number; readyOrders: number; completedOrders: number; grossRevenueCents: number };
-const money = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+type Bucket<T = string> = { _id: T; count: number };
+type RecentOrder = { _id: string; orderNumber?: string; customerName: string; status: string; createdAt: string; total?: number; totalCents?: number; fulfillment: string };
+type Live = { recent: RecentOrder[]; statuses: Bucket[]; tables: { total: number; occupied: number }; availableProducts: number; employeeCount: number };
+type Activity = { statuses: Bucket[]; fulfillment: Bucket[]; hourly: Bucket<number>[]; weekdays: Bucket<number>[]; customers: { total: number; recurring: number } };
+type Breakdown = 'payments' | 'categories' | 'hourly' | 'weekdays' | 'waiters';
+const orderLabels: Record<string, string> = {
+  PENDING: 'Para aceitar', ACCEPTED: 'Aceito', PREPARING: 'Em preparo', READY: 'Pronto',
+  DELIVERED_TO_TABLE: 'Entregue à mesa', OUT_FOR_DELIVERY: 'Saiu para entrega',
+  COMPLETED: 'Concluído', REJECTED: 'Recusado', CANCELLED: 'Cancelado',
+};
+const fulfillmentLabels: Record<string, string> = { DELIVERY: 'Entrega', PICKUP: 'Retirada', TABLE: 'Mesa' };
+const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const breakdowns: Record<Breakdown, string> = { payments: 'Pagamentos', categories: 'Categorias', hourly: 'Horários', weekdays: 'Dias da semana', waiters: 'Garçons' };
+const lookup = <T,>(buckets: Bucket<T>[], key: T) => buckets.find(item => item._id === key)?.count ?? 0;
+const valueOrDash = (value: number | undefined, format = count) => value === undefined ? '—' : format(value);
 
 export default function EmpresaPage() {
-  const { establishment, loadingCompany, request } = useEmpresa();
-  const [data, setData] = useState<{ orders: Order[]; products: Product[]; employees: Employee[]; metrics: Metrics } | null>(null);
-  const [error, setError] = useState('');
+  const { establishment, developmentSettings, settings, request } = useEmpresa();
+  const timezone = establishment?.timezone ?? 'America/Sao_Paulo';
+  const [today, setToday] = useState(() => dateAtShop(timezone));
+  const [preset, setPreset] = useState<MerchantPeriod>('week');
+  const [customRange, setCustomRange] = useState<DateRange>(() => presetRange('week', today));
+  const [draft, setDraft] = useState(customRange);
+  const [rangeError, setRangeError] = useState('');
+  const [activity, setActivity] = useState<Activity>();
+  const [sales, setSales] = useState<MerchantSales>();
+  const [comparison, setComparison] = useState<MerchantSales>();
+  const [live, setLive] = useState<Live>();
+  const [liveError, setLiveError] = useState(false);
+  const [failed, setFailed] = useState({ activity: false, sales: false });
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [group, setGroup] = useState<'day' | 'week' | 'month'>('day');
+  const [breakdown, setBreakdown] = useState<Breakdown>('payments');
+  const liveRequest = useRef<AbortController | undefined>(undefined);
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const range = preset === 'custom' ? customRange : presetRange(preset, today);
+  const { start, end } = range;
+  const shopId = establishment?._id;
 
-  const load = useCallback(() => {
-    if (!establishment) return Promise.resolve();
-    return Promise.all([
-      request<Order[]>(`/restaurants/${establishment._id}/orders`),
-      request<Product[]>(`/restaurants/${establishment._id}/products`),
-      request<Employee[]>('/restaurants/me/users'),
-      request<Metrics>('/billing/me/dashboard', { cache: 'no-store' }),
-    ]).then(([orders, products, employees, metrics]) => {
-      setData({ orders, products, employees, metrics });
-      setError('');
-    }).catch((e) => setError(e instanceof Error ? e.message : 'Não foi possível carregar o resumo.'));
-  }, [establishment, request]);
+  useEffect(() => {
+    const update = () => setToday(dateAtShop(timezone));
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, [timezone]);
 
-  useEffect(() => { void load(); }, [load]);
-  useOrderSocket(useCallback(() => { void load(); }, [load]));
+  const loadLive = useCallback(async () => {
+    if (!shopId) return;
+    liveRequest.current?.abort();
+    const controller = new AbortController();
+    liveRequest.current = controller;
+    try {
+      const result = await request<Live>('/restaurants/me/overview/live', { signal: controller.signal });
+      if (!controller.signal.aborted) { setLive(result); setLiveError(false); }
+    } catch {
+      if (!controller.signal.aborted) setLiveError(true);
+    }
+  }, [request, shopId]);
 
-  if (loadingCompany) return <Skeleton />;
+  useEffect(() => {
+    void loadLive();
+    return () => {
+      liveRequest.current?.abort();
+      clearTimeout(liveTimer.current);
+    };
+  }, [loadLive, revision]);
 
-  const accepting = Boolean(establishment?.canAcceptOrdersNow);
-  const cards = data ? [
-    { label: 'Aguardando', value: data.metrics.pendingOrders, tone: 'warning' as const },
-    { label: 'Em preparo', value: data.metrics.preparingOrders, tone: 'primary' as const },
-    { label: 'Prontos', value: data.metrics.readyOrders, tone: 'success' as const },
-    { label: 'Concluídos hoje', value: data.metrics.completedOrders, tone: 'neutral' as const },
-    { label: 'Faturamento hoje', value: money(data.metrics.grossRevenueCents), tone: 'gold' as const },
-  ] : [];
+  useOrderSocket(useCallback(() => {
+    clearTimeout(liveTimer.current);
+    liveTimer.current = setTimeout(() => void loadLive(), 450);
+  }, [loadLive]));
 
-  return <section>
-    <div className="relative overflow-hidden rounded-[32px] border border-primary/15 bg-[linear-gradient(135deg,#6d292b_0%,#823438_55%,#a05442_100%)] px-6 py-7 text-white shadow-[0_24px_70px_rgba(120,47,49,.20)] sm:px-8 sm:py-9 xl:px-10">
-      <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
-      <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div className="max-w-2xl">
-          <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] font-black uppercase tracking-[.18em] backdrop-blur ${accepting ? 'border-emerald-200/20 bg-emerald-300/10 text-emerald-100' : 'border-orange-200/20 bg-orange-200/10 text-orange-100'}`}>
-            <span className={`h-2 w-2 rounded-full ${accepting ? 'bg-emerald-300' : 'bg-orange-300'}`} />
-            {accepting ? 'Recebendo pedidos' : 'Pedidos pausados ou fora do horário'}
-          </span>
-          <h2 className="mt-4 text-3xl font-black tracking-tight sm:text-4xl">Olá! Acompanhe {establishment?.tradeName || establishment?.name}.</h2>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-white/75 sm:text-base">Pedidos, operação e desempenho da sua loja com uma visão rápida do que precisa de atenção.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/empresa/pedidos" className="inline-flex min-h-11 items-center rounded-[16px] bg-white px-4 text-sm font-black text-primary shadow-sm hover:bg-orange-50">Ver pedidos</Link>
-          <Link href="/empresa/cardapio" className="inline-flex min-h-11 items-center rounded-[16px] border border-white/20 bg-white/10 px-4 text-sm font-black text-white backdrop-blur hover:bg-white/15">Editar cardápio</Link>
-        </div>
+  useEffect(() => {
+    if (!shopId) return;
+    const controller = new AbortController();
+    const previous = precedingRange({ start, end });
+    const query = (period: DateRange) => new URLSearchParams(period).toString();
+    const init = { signal: controller.signal };
+    setActivity(undefined);
+    setSales(undefined);
+    setComparison(undefined);
+    setFailed({ activity: false, sales: false });
+    setLoading(true);
+
+    void Promise.allSettled([
+      request<Activity>(`/restaurants/me/overview?${query({ start, end })}`, init),
+      request<MerchantSales>(`/billing/me/sales-report?${query({ start, end })}`, init),
+      request<MerchantSales>(`/billing/me/sales-report?${query(previous)}`, init),
+    ]).then(([period, currentSales, previousSales]) => {
+      if (controller.signal.aborted) return;
+      if (period.status === 'fulfilled') setActivity(period.value);
+      if (currentSales.status === 'fulfilled') setSales(currentSales.value);
+      if (previousSales.status === 'fulfilled') setComparison(previousSales.value);
+      setFailed({ activity: period.status === 'rejected', sales: currentSales.status === 'rejected' });
+      setLoading(false);
+    });
+    return () => controller.abort();
+  }, [end, request, revision, shopId, start]);
+
+  function applyRange(event: FormEvent) {
+    event.preventDefault();
+    const days = numberOfDays(draft);
+    if (!Number.isInteger(days) || days < 1 || days > 31 || draft.end > today) {
+      setRangeError('Escolha datas até hoje, com um intervalo de 1 a 31 dias.');
+      return;
+    }
+    setRangeError('');
+    setCustomRange(draft);
+  }
+
+  const salesMetrics = sales?.salesMetrics;
+  const periodStatuses = activity?.statuses ?? [];
+  const liveStatuses = live?.statuses ?? [];
+  const pending = lookup(liveStatuses, 'PENDING');
+  const progressing = ['ACCEPTED', 'PREPARING', 'READY', 'DELIVERED_TO_TABLE', 'OUT_FOR_DELIVERY'].reduce((sum, status) => sum + lookup(liveStatuses, status), 0);
+  const completed = lookup(periodStatuses, 'COMPLETED');
+  const canceled = lookup(periodStatuses, 'REJECTED') + lookup(periodStatuses, 'CANCELLED');
+  const salesChange = salesMetrics && comparison ? variation(salesMetrics.grossSalesCents, comparison.salesMetrics.grossSalesCents) : undefined;
+  const available = establishment?.canAcceptOrdersNow;
+  const productCount = sales?.details.products.reduce((sum, product) => sum + product.quantity, 0);
+  const trend = sales ? salesTrend(sales.details.daily, range, group) : [];
+  const distribution = activity?.fulfillment.map(item => ({ label: fulfillmentLabels[item._id] ?? item._id, value: item.count })) ?? [];
+  const detail = chartBreakdown(breakdown, sales, activity);
+
+  return <section className="space-y-5 pb-8">
+    <PageHeader
+      title="Visão geral"
+      description={`Acompanhe as vendas e a operação de ${establishment?.tradeName || establishment?.name || 'sua loja'}.`}
+      actions={<Link href="/empresa/pedidos" className="mf-button mf-button--primary">Ver pedidos <ArrowUpRight size={16} /></Link>}
+    />
+
+    <div className="mf-card flex flex-wrap items-end justify-between gap-4 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          Período
+          <select className="field !mt-0 !w-auto" value={preset} onChange={event => { setRangeError(''); setPreset(event.target.value as MerchantPeriod); }}>
+            {Object.entries(merchantPeriods).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+          </select>
+        </label>
+        <span className="text-sm text-stone-500">{dateLabel(start)} a {dateLabel(end)}{preset === 'week' || preset === 'lastWeek' ? ' · Terça a segunda' : ''}</span>
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm font-semibold">Faturamento por
+          <select className="field !mt-0 !w-auto" value={group} onChange={event => setGroup(event.target.value as typeof group)}>
+            <option value="day">Dia</option><option value="week">Semana</option><option value="month">Mês</option>
+          </select>
+        </label>
+        <button className="mf-button" type="button" onClick={() => setRevision(value => value + 1)}>Atualizar dados</button>
+      </div>
+      {preset === 'custom' && <form onSubmit={applyRange} className="flex w-full flex-wrap items-end gap-3 border-t border-border pt-3">
+        <label className="text-sm font-semibold">Início<input type="date" className="field" required max={today} value={draft.start} onChange={event => setDraft({ ...draft, start: event.target.value })} /></label>
+        <label className="text-sm font-semibold">Fim<input type="date" className="field" required max={today} value={draft.end} onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>
+        <button type="submit" className="mf-button">Aplicar período</button>
+        {rangeError && <p role="alert" className="w-full text-sm text-danger">{rangeError}</p>}
+      </form>}
     </div>
 
-    {error && <Notice text={error} />}
+    {(failed.activity || failed.sales || liveError) && <p role="alert" className="flex gap-2 rounded-xl border border-danger/25 bg-danger/10 p-3 text-sm text-danger"><CircleAlert size={18} className="shrink-0" /> Alguns indicadores ficaram indisponíveis. Use Atualizar dados para tentar novamente.</p>}
 
-    <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      {cards.map((card) => <StoreMetricCard key={card.label} {...card} />)}
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <MetricCard label="Faturamento" value={valueOrDash(salesMetrics?.grossSalesCents, money)} icon={<BarChart3 size={19} />} detail={salesChange ?? 'Vendas da loja no período'} />
+      <MetricCard label="Total de pedidos" value={valueOrDash(activity && periodStatuses.reduce((sum, item) => sum + item.count, 0))} icon={<ShoppingBag size={19} />} detail="Pedidos criados no período" />
+      <MetricCard label="Ticket médio" value={valueOrDash(salesMetrics?.averageTicketCents, money)} icon={<Wallet size={19} />} detail="Por venda finalizada" />
+      <MetricCard label="Pedidos finalizados" value={valueOrDash(activity && completed)} icon={<ReceiptText size={19} />} detail="Pedidos do período marcados como concluídos" />
     </div>
 
-    <div className="mt-6 grid gap-6 xl:grid-cols-[1.3fr_.7fr]">
-      <article className="overflow-hidden rounded-[28px] border border-border/90 bg-white shadow-[0_14px_40px_rgba(41,37,36,.06)]">
-        <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-5 sm:px-6">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[.18em] text-accent">Tempo real</p>
-            <h2 className="mt-1 text-xl font-black tracking-tight">Pedidos recentes</h2>
-          </div>
-          <Link href="/empresa/pedidos" className="text-sm font-black text-primary hover:underline">Ver todos →</Link>
-        </div>
-
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {loading ? <Panel title="Faturamento no período"><LoadingState label="Carregando faturamento" /></Panel>
+        : <ChartCard title="Faturamento no período" description="Vendas concluídas e mesas fechadas, descontadas as taxas da plataforma." data={trend} format={money} />}
+      <Panel title="Fila de pedidos" description="A operação em tempo real">
         <div className="divide-y divide-border">
-          {data?.orders.slice(0, 6).map((order) => <Link key={order._id} href="/empresa/pedidos" className="group flex flex-col gap-3 px-5 py-4 transition hover:bg-background/60 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-primary/10 text-xs font-black text-primary">#{(order.orderNumber || order._id.slice(-4)).toString().slice(-4)}</span>
-              <div className="min-w-0">
-                <b className="block truncate text-sm text-stone-900">{order.customerName}</b>
-                <span className="mt-1 block text-xs font-medium text-stone-500">{order.fulfillment === 'DELIVERY' ? 'Entrega' : order.fulfillment === 'TABLE' ? 'Mesa / salão' : 'Retirada'} · {new Date(order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-3 sm:justify-end">
-              <StatusBadge status={order.status} />
-              <b className="whitespace-nowrap text-sm text-stone-800">{money(order.totalCents ?? Math.round((order.total ?? 0) * 100))}</b>
-              <span className="text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-primary">→</span>
-            </div>
-          </Link>)}
-          {data && !data.orders.length && <div className="px-6 py-10 text-center"><p className="font-bold text-stone-700">Nenhum pedido recebido.</p><p className="mt-1 text-sm text-stone-500">Os novos pedidos aparecerão aqui automaticamente.</p></div>}
+          <LiveRow label="Para aceitar" value={valueOrDash(live && pending)} />
+          <LiveRow label="Em andamento" value={valueOrDash(live && progressing)} />
+          <LiveRow label="Em preparo" value={valueOrDash(live && lookup(liveStatuses, 'PREPARING'))} />
+          <LiveRow label="Prontos" value={valueOrDash(live && lookup(liveStatuses, 'READY'))} />
+          <LiveRow label="Saiu para entrega" value={valueOrDash(live && lookup(liveStatuses, 'OUT_FOR_DELIVERY'))} />
+          <LiveRow label="Cancelados no período" value={valueOrDash(activity && canceled)} />
         </div>
-      </article>
+        <Link href="/empresa/pedidos?status=pending" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">Abrir fila <ArrowUpRight size={15} /></Link>
+      </Panel>
+    </div>
 
-      <div className="space-y-6">
-        <article className="rounded-[28px] border border-border/90 bg-white p-5 shadow-[0_14px_40px_rgba(41,37,36,.06)] sm:p-6">
-          <p className="text-[10px] font-black uppercase tracking-[.18em] text-accent">Sua operação</p>
-          <h2 className="mt-1 text-xl font-black tracking-tight">Resumo da loja</h2>
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <MiniStat label="Produtos" value={data?.products.length ?? '—'} />
-            <MiniStat label="Equipe" value={data?.employees.length ?? '—'} />
-          </div>
-          <div className="mt-4 rounded-[20px] border border-border bg-background/55 p-4">
-            <div className="flex items-center justify-between gap-3"><span className="text-sm font-bold text-stone-600">Status da loja</span><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${accepting ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'}`}>{accepting ? 'Online' : 'Pausada'}</span></div>
-            <p className="mt-2 text-xs leading-5 text-stone-500">{accepting ? 'Sua loja está disponível para receber novos pedidos.' : 'Verifique horários e configurações de recebimento.'}</p>
-          </div>
-        </article>
+    <Panel title="Pedidos recentes" description="Últimos pedidos desta loja" actions={<Link href="/empresa/pedidos" className="text-sm font-semibold text-primary hover:underline">Ver todos</Link>}>
+      {!live ? <p role="status" className="py-6 text-sm text-stone-500">{liveError ? 'Não foi possível carregar os pedidos.' : 'Carregando pedidos…'}</p>
+        : live.recent.length === 0 ? <EmptyState title="Nenhum pedido recebido" description="Os novos pedidos aparecerão aqui automaticamente." />
+          : <div className="divide-y divide-border">{live.recent.map(order => <RecentRow key={order._id} order={order} timezone={timezone} />)}</div>}
+    </Panel>
 
-        <article className="rounded-[28px] border border-border/90 bg-white p-5 shadow-[0_14px_40px_rgba(41,37,36,.06)] sm:p-6">
-          <p className="text-[10px] font-black uppercase tracking-[.18em] text-accent">Atalhos</p>
-          <h2 className="mt-1 text-xl font-black tracking-tight">Ações rápidas</h2>
-          <div className="mt-5 space-y-3">
-            <QuickAction href="/empresa/cardapio" title="Novo produto" description="Adicione itens e organize categorias." />
-            <QuickAction href="/empresa/dados" title="Dados da loja" description="Logo, banners, contato e endereço." />
-            <QuickAction href="/empresa/horarios" title="Horários" description="Controle quando sua loja recebe pedidos." />
-          </div>
-        </article>
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Panel title="Análise de vendas" description="Explore os dados do período selecionado.">
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {Object.entries(breakdowns).map(([key, label]) => <button key={key} type="button" onClick={() => setBreakdown(key as Breakdown)} aria-pressed={breakdown === key} className={`rounded-lg px-3 py-2 text-xs font-bold ${breakdown === key ? 'bg-lime text-[#0F141A]' : 'border border-border hover:bg-background'}`}>{label}</button>)}
+        </div>
+        <ChartCard title={detail.title} data={detail.data} format={detail.format} />
+      </Panel>
+      <div className="min-w-0 space-y-5">
+        <ChartCard title="Pedidos por modalidade" description="Entrega, retirada e mesa registradas no pedido." data={distribution} format={count} />
+        {salesMetrics && comparison && <ChartCard title="Comparação de faturamento" description="Períodos com a mesma quantidade de dias." data={[
+          { label: 'Período anterior', value: comparison.salesMetrics.grossSalesCents },
+          { label: 'Período selecionado', value: salesMetrics.grossSalesCents },
+        ]} format={money} />}
+        <Panel title="Distribuição por status" description="Estado atual dos pedidos criados no período.">
+          <div className="grid grid-cols-2 gap-2">{Object.entries(orderLabels).map(([status, label]) => <div key={status} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm"><span>{label}</span><strong>{valueOrDash(activity && lookup(periodStatuses, status))}</strong></div>)}</div>
+        </Panel>
       </div>
     </div>
+
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Panel title="Produtos mais vendidos" description="Quantidade registrada nas vendas concluídas" actions={<Link href="/empresa/cardapio?tab=performance" className="text-sm font-semibold text-primary hover:underline">Ver cardápio</Link>}>
+        {sales?.details.products.length ? <ol className="space-y-1">{sales.details.products.slice(0, 6).map((item, index) => <li key={`${item.productName}-${index}`} className="flex items-center justify-between gap-3 border-b border-border py-2.5 last:border-0"><div className="min-w-0 text-sm"><strong className="mr-2 text-stone-500">{index + 1}.</strong>{item.productName}</div><strong className="shrink-0 text-sm">{count(item.quantity)} un.</strong></li>)}</ol>
+          : <p className="py-3 text-sm text-stone-500">{loading ? 'Carregando produtos…' : sales ? 'Nenhuma venda de produto no período.' : 'Dados indisponíveis.'}</p>}
+      </Panel>
+      <Panel title="Relacionamento e operação" description="Clientes identificados em pedidos digitais concluídos dentro do período.">
+        <div className="divide-y divide-border">
+          <LiveRow label="Clientes atendidos" value={valueOrDash(activity?.customers.total)} />
+          <LiveRow label="Clientes com 2 ou mais pedidos" value={valueOrDash(activity?.customers.recurring)} />
+          <LiveRow label="Produtos vendidos" value={valueOrDash(productCount)} />
+          {developmentSettings?.developmentFeeEnabled && <LiveRow label="Taxas de desenvolvimento dos pedidos" value={valueOrDash(salesMetrics?.developmentFeeTotalCents, money)} />}
+          {settings?.tableServiceEnabled && <LiveRow label="Mesas atualmente ocupadas" value={live ? `${live.tables.occupied} de ${live.tables.total}` : '—'} />}
+        </div>
+      </Panel>
+    </div>
+
+    <Panel title="Sua loja" actions={<StatusBadge tone={available ? 'success' : 'warning'}>{available ? 'Recebendo pedidos' : 'Pedidos pausados ou fora do horário'}</StatusBadge>}>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Shortcut href="/empresa/cardapio" label="Editar cardápio" detail={live ? `${count(live.availableProducts)} produtos disponíveis` : 'Gerenciar produtos'} icon={<ShoppingBag size={19} />} />
+        <Shortcut href="/empresa/dados" label="Dados da loja" detail={live ? `${count(live.employeeCount)} pessoas na equipe` : 'Identidade e contato'} icon={<Store size={19} />} />
+        <Shortcut href="/empresa/horarios" label="Horários" detail="Consultar ou editar expediente" icon={<Clock3 size={19} />} />
+      </div>
+    </Panel>
   </section>;
 }
 
-function StoreMetricCard({ label, value, tone }: { label: string; value: number | string; tone: 'warning' | 'primary' | 'success' | 'neutral' | 'gold' }) {
-  const toneClass = tone === 'warning' ? 'bg-warning/10 text-warning' : tone === 'success' ? 'bg-success/10 text-success' : tone === 'gold' ? 'bg-gold/15 text-amber-700' : tone === 'primary' ? 'bg-primary/10 text-primary' : 'bg-stone-100 text-stone-600';
-  return <article className="rounded-[24px] border border-border/90 bg-white p-5 shadow-[0_12px_32px_rgba(41,37,36,.05)]">
-    <div className="flex items-start justify-between gap-3"><p className="text-sm font-bold leading-5 text-stone-500">{label}</p><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${toneClass.split(' ')[0]}`} /></div>
-    <strong className="mt-3 block break-words text-[28px] font-black tracking-tight text-stone-900">{value}</strong>
-  </article>;
+function variation(current: number, previous: number) {
+  if (previous === 0) return current === 0 ? 'Sem vendas em ambos os períodos' : 'Período anterior sem vendas';
+  const change = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' }).format((current - previous) / previous);
+  return `${change} vs. mesmo número de dias anteriores`;
 }
 
-function MiniStat({ label, value }: { label: string; value: number | string }) {
-  return <div className="rounded-[20px] border border-border bg-background/55 p-4"><span className="text-xs font-bold text-stone-500">{label}</span><b className="mt-2 block text-2xl font-black text-stone-900">{value}</b></div>;
+function chartBreakdown(view: Breakdown, sales?: MerchantSales, activity?: Activity) {
+  const best = <T,>(items: T[] | undefined) => items?.slice(0, 8) ?? [];
+  switch (view) {
+    case 'payments': return { title: 'Vendas por pagamento', format: money, data: best(sales?.details.paymentMethods).map(item => ({ label: paymentMethodLabel(item.method), value: item.salesCents })) };
+    case 'categories': return { title: 'Vendas por categoria', format: money, data: best(sales?.details.categories).map(item => ({ label: item.categoryName, value: item.salesCents })) };
+    case 'waiters': return { title: 'Vendas por garçom', format: money, data: best(sales?.details.waiters).map(item => ({ label: item.waiterName, value: item.salesCents })) };
+    case 'hourly': return { title: 'Pedidos por hora de entrada', format: count, data: activity?.hourly.length ? Array.from({ length: 24 }, (_, hour) => ({ label: `${hour}h`, value: lookup(activity.hourly, hour) })) : [] };
+    case 'weekdays': return { title: 'Pedidos por dia da semana', format: count, data: activity?.weekdays.length ? weekdays.map((label, index) => ({ label, value: lookup(activity.weekdays, index + 1) })) : [] };
+  }
 }
 
-function QuickAction({ href, title, description }: { href: string; title: string; description: string }) {
-  return <Link href={href} className="group flex items-center justify-between gap-4 rounded-[20px] border border-border bg-background/45 p-4 transition hover:border-primary/20 hover:bg-primary/[.045]">
-    <span><b className="block text-sm text-stone-800">{title}</b><small className="mt-1 block leading-5 text-stone-500">{description}</small></span><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-primary shadow-sm transition group-hover:translate-x-0.5">→</span>
+function LiveRow({ label, value }: { label: string; value: string }) {
+  return <div className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="text-stone-600">{label}</span><strong className="text-ink">{value}</strong></div>;
+}
+
+function RecentRow({ order, timezone }: { order: RecentOrder; timezone: string }) {
+  const tone = ['REJECTED', 'CANCELLED'].includes(order.status) ? 'danger'
+    : ['COMPLETED', 'READY'].includes(order.status) ? 'success'
+    : order.status === 'PENDING' ? 'warning' : 'info';
+  return <Link href="/empresa/pedidos" className="grid min-w-0 gap-2 rounded-lg px-2 py-3 text-sm hover:bg-background sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem] sm:items-center">
+    <span className="min-w-0"><strong>#{order.orderNumber || order._id.slice(-6)}</strong><span className="ml-2 break-words text-stone-600">{order.customerName || 'Cliente'}</span></span>
+    <span className="text-text-secondary">{fulfillmentLabels[order.fulfillment] ?? order.fulfillment} · {timeAtShop(order.createdAt, timezone)}</span>
+    <strong>{money(order.totalCents ?? Math.round((order.total ?? 0) * 100))}</strong>
+    <span><StatusBadge tone={tone}>{orderLabels[order.status] ?? order.status}</StatusBadge></span>
   </Link>;
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const normalized = status.toUpperCase();
-  const info = normalized.includes('PENDING') || normalized.includes('WAIT') ? ['Aguardando', 'bg-warning/10 text-warning'] : normalized.includes('PREPAR') ? ['Preparando', 'bg-primary/10 text-primary'] : normalized.includes('READY') ? ['Pronto', 'bg-success/10 text-success'] : normalized.includes('CANCEL') ? ['Cancelado', 'bg-danger/10 text-danger'] : normalized.includes('COMPLET') || normalized.includes('FINISH') ? ['Concluído', 'bg-stone-100 text-stone-600'] : [status, 'bg-stone-100 text-stone-600'];
-  return <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${info[1]}`}>{info[0]}</span>;
-}
-
-function Skeleton() {
-  return <div className="space-y-5"><div className="h-48 animate-pulse rounded-[32px] bg-stone-200"/><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-28 animate-pulse rounded-[24px] bg-stone-200" />)}</div></div>;
-}
-function Notice({ text }: { text: string }) {
-  return <p role="alert" className="mt-5 rounded-[18px] border border-danger/20 bg-danger/10 p-4 font-semibold text-danger">{text}</p>;
+function Shortcut({ href, label, detail, icon }: { href: string; label: string; detail: string; icon: React.ReactNode }) {
+  return <Link href={href} className="flex items-center gap-3 rounded-xl border border-border p-3 hover:bg-background">
+    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden>{icon}</span>
+    <span className="min-w-0"><strong className="block text-sm">{label}</strong><small className="block text-stone-600">{detail}</small></span>
+  </Link>;
 }

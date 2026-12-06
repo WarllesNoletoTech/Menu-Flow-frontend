@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowDown, ArrowUp, ArrowUpRight, BarChart3, Coffee, CupSoda, FileDown, Fish, Grid2X2, ImageIcon, Layers3, Pizza, Plus, Sandwich, Soup, Sparkles, Utensils, Wine } from 'lucide-react';
 import Link from 'next/link';
 import {
   createContext,
@@ -9,6 +10,7 @@ import {
   SetStateAction,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -16,6 +18,9 @@ import {
 } from 'react';
 import { useEmpresa } from './EmpresaContext';
 import type { Category, Product } from './types';
+import { ChartCard } from '../ui/charts';
+import { DataTable, Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Pagination, Panel, StatusBadge } from '../ui/dashboard';
+import { count, dateAtShop, dateLabel, money as cents, presetRange, type MerchantSales } from '../../lib/merchant-insights';
 import { RequestSequencer } from '../../lib/request-sequencer';
 import { CATALOG_TEMPLATES, PRODUCT_OPTION_PRESETS, catalogImportExample, catalogImportFileName, findProductPreset, parseCatalogImport, type CatalogImportRow, type CatalogTemplateId } from '../../lib/catalog-presets';
 
@@ -63,6 +68,9 @@ const blankProduct: ProductForm = {
 };
 
 const CatalogContext = createContext<CatalogContextValue | null>(null);
+export type CatalogTab = 'builder' | 'products' | 'categories' | 'preview' | 'performance';
+const templateIcons: Record<CatalogTemplateId, typeof Pizza> = { pizzaria: Pizza, restaurante: Utensils, marmitaria: Soup, hamburgueria: Sandwich, acai: CupSoda, sushi: Fish, cafeteria: Coffee, bar: Wine };
+const optionIcons: Record<string, typeof Pizza> = { pizza: Pizza, almoco: Utensils, marmita: Soup, hamburguer: Sandwich, acai: CupSoda, sushi: Fish, bebida: CupSoda };
 
 function useCatalog() {
   const value = useContext(CatalogContext);
@@ -74,12 +82,16 @@ export function CatalogManager({
   request,
   base,
   establishment,
+  initialTab = 'products',
+  showPerformance = false,
 }: {
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   base: string;
   establishment?: { slug?: string };
+  initialTab?: CatalogTab;
+  showPerformance?: boolean;
 }) {
-  const [tab, setTab] = useState<'builder' | 'products' | 'categories' | 'preview'>('products');
+  const [tab, setTab] = useState<CatalogTab>(initialTab);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,27 +128,25 @@ export function CatalogManager({
 
   return (
     <CatalogContext.Provider value={{ request, base, establishment, categories, products, loading, loadError, refresh, invalidateLoads, setCategories, setProducts }}>
-      <section className="mx-auto max-w-7xl">
-        <div>
-          <h2 className="text-3xl font-black">Cardápio</h2>
-          <p className="text-stone-500">Gerencie categorias, produtos, preços, disponibilidade e adicionais.</p>
-        </div>
+      <section className="space-y-5">
+        <PageHeader title="Cardápio" description="Gerencie produtos, categorias e opções que aparecem na sua loja." actions={establishment?.slug ? <Link className="mf-button" href={`/${establishment.slug}`} target="_blank" rel="noopener noreferrer">Abrir cardápio <ArrowUpRight size={16} /></Link> : undefined} />
 
-        <nav className="mt-5 flex flex-wrap gap-2" aria-label="Seções do cardápio">
+        <nav className="mf-card flex flex-wrap gap-1.5 p-2" aria-label="Seções do cardápio">
           {([
-            ['builder', 'Montagem rápida'],
-            ['products', 'Produtos'],
-            ['categories', 'Categorias'],
-            ['preview', 'Prévia'],
-          ] as const).map(([id, label]) => (
+            ['products', 'Produtos', Grid2X2],
+            ['categories', 'Categorias', Layers3],
+            ['builder', 'Montagem rápida', Sparkles],
+            ['preview', 'Prévia', ImageIcon],
+            ['performance', 'Desempenho', BarChart3],
+          ] as const).filter(([id]) => id !== 'performance' || showPerformance).map(([id, label, Icon]) => (
             <button
               type="button"
-              aria-current={tab === id ? 'page' : undefined}
+              aria-pressed={tab === id}
               onClick={() => setTab(id)}
               key={id}
-              className={`rounded-xl px-5 py-3 font-bold ${tab === id ? 'bg-ink text-white' : 'border bg-surface hover:bg-background'}`}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold ${tab === id ? 'bg-lime text-[#0F141A]' : 'text-text-secondary hover:bg-background'}`}
             >
-              {label}
+              <Icon size={17} aria-hidden />{label}
             </button>
           ))}
         </nav>
@@ -147,6 +157,8 @@ export function CatalogManager({
           <ProductsManager onCreateCategory={() => setTab('categories')} />
         ) : tab === 'categories' ? (
           <CategoriesManager />
+        ) : tab === 'performance' && showPerformance ? (
+          <CatalogPerformance />
         ) : (
           <Preview />
         )}
@@ -155,9 +167,48 @@ export function CatalogManager({
   );
 }
 
-export function MerchantCatalogManager() {
+export function MerchantCatalogManager({ initialTab }: { initialTab?: CatalogTab }) {
   const { request, establishment } = useEmpresa();
-  return <CatalogManager request={request} base="/restaurants/me/catalog" establishment={establishment ?? undefined} />;
+  return <CatalogManager request={request} base="/restaurants/me/catalog" establishment={establishment ?? undefined} initialTab={initialTab} showPerformance />;
+}
+
+function CatalogPerformance() {
+  const { request, establishment } = useEmpresa();
+  const [period, setPeriod] = useState<'week' | 'lastWeek' | 'month'>('week');
+  const [report, setReport] = useState<MerchantSales>();
+  const [failed, setFailed] = useState(false);
+  const [version, setVersion] = useState(0);
+  const { start, end } = presetRange(period, dateAtShop(establishment?.timezone ?? 'America/Sao_Paulo'));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReport(undefined);
+    setFailed(false);
+    const search = new URLSearchParams({ start, end });
+    void request<MerchantSales>(`/billing/me/sales-report?${search}`, { signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setReport(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [end, request, start, version]);
+
+  return <section className="space-y-5">
+    <Panel title="Desempenho do cardápio" description={`Vendas concluídas de ${dateLabel(start)} a ${dateLabel(end)}.`} actions={<select aria-label="Período das vendas" className="field !mt-0 !w-auto" value={period} onChange={event => setPeriod(event.target.value as typeof period)}>
+      <option value="week">Esta semana</option><option value="lastWeek">Semana anterior</option><option value="month">Este mês</option>
+    </select>}><p className="text-sm text-text-secondary">O ranking usa a quantidade vendida. A distribuição por categoria segue o relatório de faturamento.</p></Panel>
+    {failed ? <ErrorState description="Não foi possível consultar o desempenho do cardápio." retry={() => setVersion(value => value + 1)} /> : !report ? <LoadingState label="Carregando vendas" blocks={2} /> : (
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ChartCard title="Vendas por categoria" data={report.details.categories.slice(0, 8).map(item => ({ label: item.categoryName, value: item.salesCents }))} format={cents} />
+        <Panel title="Produtos mais vendidos">
+          {report.details.products.length === 0 ? <EmptyState title="Nenhuma venda no período" /> : <DataTable caption="Ranking de produtos">
+            <thead className="bg-background"><tr><th>Produto</th><th>Unidades</th><th>Valor</th></tr></thead>
+            <tbody>{report.details.products.slice(0, 10).map((item, index) => <tr key={`${item.productName}-${index}`}><td className="font-semibold">{item.productName}</td><td>{count(item.quantity)}</td><td className="whitespace-nowrap">{cents(item.productRevenueCents)}</td></tr>)}</tbody>
+          </DataTable>}
+        </Panel>
+      </div>
+    )}
+  </section>;
 }
 
 
@@ -346,20 +397,20 @@ function SmartCatalogBuilder({ onGoProducts }: { onGoProducts: () => void }) {
 
   return (
     <div className="mt-6 space-y-6">
-      <section className="overflow-hidden rounded-3xl border bg-surface shadow-sm">
-        <div className="border-b bg-gradient-to-r from-background to-surface p-5 sm:p-7">
-          <span className="inline-flex rounded-full border bg-surface px-3 py-1 text-xs font-black uppercase tracking-wide text-stone-500">Construtor inteligente</span>
-          <h3 className="mt-3 text-2xl font-black">Comece com a estrutura certa para o seu negócio</h3>
-          <p className="mt-1 max-w-3xl text-sm text-stone-500">O modelo cria somente categorias que ainda não existem. Seu cardápio atual, preços e produtos não são apagados.</p>
+      <section className="mf-panel overflow-hidden">
+        <div className="border-b border-border p-5 sm:p-6">
+          <h3 className="text-xl font-extrabold">Modelos de cardápio</h3>
+          <p className="mt-1 max-w-3xl text-sm text-text-secondary">Escolha um modelo para adicionar as categorias que faltam no seu cardápio.</p>
         </div>
         <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-4">
-          {CATALOG_TEMPLATES.map((template) => (
-            <button key={template.id} type="button" onClick={() => setTemplateId(template.id)} className={`rounded-2xl border p-4 text-left transition ${template.id === templateId ? 'border-ink bg-ink text-white shadow-md' : 'bg-surface hover:border-ink/30 hover:bg-background'}`}>
-              <span className="text-3xl" aria-hidden="true">{template.icon}</span>
-              <strong className="mt-3 block text-base">{template.label}</strong>
-              <span className={`mt-1 block text-xs leading-5 ${template.id === templateId ? 'text-white/70' : 'text-stone-500'}`}>{template.description}</span>
+          {CATALOG_TEMPLATES.map((template) => {
+            const Icon = templateIcons[template.id];
+            return <button key={template.id} type="button" aria-pressed={template.id === templateId} onClick={() => setTemplateId(template.id)} className={`rounded-xl border p-4 text-left transition ${template.id === templateId ? 'border-primary bg-primary/10' : 'border-border hover:bg-background'}`}>
+              <span className="mf-icon-box" aria-hidden><Icon size={19} /></span>
+              <strong className="mt-3 block text-sm">{template.label}</strong>
+              <span className="mt-1 block text-xs leading-5 text-text-secondary">{template.description}</span>
             </button>
-          ))}
+          })}
         </div>
         <div className="border-t p-5 sm:p-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -373,11 +424,10 @@ function SmartCatalogBuilder({ onGoProducts }: { onGoProducts: () => void }) {
         </div>
       </section>
 
-      <section className="rounded-3xl border bg-surface p-5 shadow-sm sm:p-7">
+      <section className="mf-panel p-5 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <span className="inline-flex rounded-full bg-accent/10 px-3 py-1 text-xs font-black uppercase tracking-wide text-accent">Importação em massa</span>
-            <h3 className="mt-3 text-2xl font-black">Importe um cardápio completo</h3>
+            <h3 className="text-xl font-extrabold">Importar cardápio</h3>
             <p className="mt-1 max-w-3xl text-sm text-stone-500">Importe CSV/TXT ou cole o cardápio. O Menu Flow cria categorias automaticamente, ignora duplicados e pode aplicar modelos de opções em cada produto.</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -394,7 +444,7 @@ function SmartCatalogBuilder({ onGoProducts }: { onGoProducts: () => void }) {
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {CATALOG_TEMPLATES.map((template) => (
               <button key={`sheet-${template.id}`} type="button" onClick={() => downloadExample(template.id)} className="flex min-h-12 items-center gap-3 rounded-xl border bg-surface px-3 py-2 text-left transition hover:border-ink/30 hover:bg-white">
-                <span className="text-xl" aria-hidden="true">{template.icon}</span>
+                <FileDown size={19} className="shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0"><b className="block truncate text-sm">{template.label}</b><span className="block text-[11px] text-stone-500">Baixar CSV modelo</span></span>
               </button>
             ))}
@@ -417,9 +467,12 @@ function SmartCatalogBuilder({ onGoProducts }: { onGoProducts: () => void }) {
         </div>
       </section>
 
-      <section className="rounded-3xl border bg-surface p-5 shadow-sm sm:p-7">
+      <section className="mf-panel p-5 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h3 className="text-xl font-black">Modelos de opções prontos</h3><p className="mt-1 text-sm text-stone-500">Ao criar ou editar um produto, você pode aplicar um destes modelos e depois personalizar cada opção e preço.</p></div><button type="button" onClick={onGoProducts} className="rounded-xl border px-5 py-3 font-bold">Ir para produtos →</button></div>
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PRODUCT_OPTION_PRESETS.map((preset) => <div key={preset.id} className="rounded-2xl border bg-background/40 p-4"><span className="text-2xl">{preset.icon}</span><p className="mt-2 font-black">{preset.label}</p><p className="mt-1 text-xs leading-5 text-stone-500">{preset.description}</p><p className="mt-3 text-[11px] font-bold text-stone-500">{preset.groups.length} grupo(s) de opções</p></div>)}</div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PRODUCT_OPTION_PRESETS.map((preset) => {
+          const Icon = optionIcons[preset.id] ?? Layers3;
+          return <div key={preset.id} className="rounded-xl border border-border bg-background/40 p-4"><span className="mf-icon-box" aria-hidden><Icon size={18} /></span><p className="mt-2 font-bold">{preset.label}</p><p className="mt-1 text-xs leading-5 text-text-secondary">{preset.description}</p><p className="mt-3 text-xs text-text-secondary">{preset.groups.length} grupo(s) de opções</p></div>;
+        })}</div>
       </section>
 
       {notice && <Notice state={notice} />}
@@ -531,7 +584,13 @@ export function CategoriesManager() {
 
   return (
     <div className="mt-6">
-      <form onSubmit={add} className="flex flex-col gap-3 rounded-2xl border bg-surface p-4 shadow-sm sm:flex-row">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+        <MetricCard label="Categorias" value={loading ? '—' : count(items.length)} icon={<Layers3 size={18} />} />
+        <MetricCard label="Ativas" value={loading ? '—' : count(items.filter(item => item.active).length)} icon={<Grid2X2 size={18} />} />
+        <MetricCard label="Inativas" value={loading ? '—' : count(items.filter(item => !item.active).length)} icon={<Layers3 size={18} />} />
+      </div>
+      <form onSubmit={add} className="mf-panel grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-end">
+        <label className="text-sm font-semibold">Nova categoria
         <input
           required
           maxLength={80}
@@ -540,11 +599,13 @@ export function CategoriesManager() {
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
+        </label>
         <button
           type="submit"
           disabled={busyId !== null || !name.trim()}
-          className="rounded-xl bg-ink px-6 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          className="mf-button"
         >
+          <Plus size={17} aria-hidden />
           {busyId === 'create' ? 'Criando…' : 'Criar categoria'}
         </button>
       </form>
@@ -601,7 +662,7 @@ function CategoryRow({
   const changed = Boolean(cleanName) && cleanName !== item.name;
 
   return (
-    <article className="flex flex-col gap-3 rounded-2xl border bg-surface p-4 sm:flex-row sm:items-end">
+    <article className="mf-card flex flex-col gap-3 p-4 xl:flex-row xl:items-end">
       <div className="min-w-0 flex-1">
         <label className="text-xs font-bold uppercase tracking-wide text-stone-500">Nome</label>
         <input
@@ -617,7 +678,7 @@ function CategoryRow({
         <label className="text-xs font-bold text-stone-500">Destino da impressão
           <select
             aria-label={`Destino da impressão de ${item.name}`}
-            className="mt-1 block rounded-xl border bg-white px-3 py-2 text-sm font-bold text-ink"
+            className="field !mt-1 !w-auto"
             value={item.productionSector ?? 'KITCHEN'}
             disabled={busy}
             onChange={(event)=>void onUpdate(item,{productionSector:event.target.value as Category['productionSector']})}
@@ -651,7 +712,7 @@ function CategoryRow({
           onClick={() => void onMove(index, -1)}
           className="rounded-xl border bg-surface px-3 py-2 font-bold disabled:opacity-30"
         >
-          ↑
+          <ArrowUp size={17} aria-hidden />
         </button>
         <button
           type="button"
@@ -661,7 +722,7 @@ function CategoryRow({
           onClick={() => void onMove(index, 1)}
           className="rounded-xl border bg-surface px-3 py-2 font-bold disabled:opacity-30"
         >
-          ↓
+          <ArrowDown size={17} aria-hidden />
         </button>
         <button type="button" disabled={busy} onClick={() => void onArchive(item)} className="rounded-xl border px-4 py-2 text-sm font-bold text-danger disabled:opacity-40">
           Arquivar
@@ -682,25 +743,19 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState<'all' | 'available' | 'unavailable'>('available');
   const [featured, setFeatured] = useState(false);
-
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && busyId !== 'save') setOpen(false);
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [busyId]);
+  const [page, setPage] = useState(1);
+  const query = useDeferredValue(search);
 
   const shown = useMemo(
     () =>
       products.filter(
         (product) =>
-          (!search || product.name.toLowerCase().includes(search.toLowerCase())) &&
+          (!query || product.name.toLowerCase().includes(query.toLowerCase())) &&
           (!category || categoryId(product) === category) &&
           (status === 'all' || product.available === (status === 'available')) &&
           (!featured || product.featured),
       ),
-    [products, search, category, status, featured],
+    [products, query, category, status, featured],
   );
 
   const productGroups = useMemo(() => sortByOrder(categories).flatMap((categoryItem) => {
@@ -709,6 +764,11 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
       .sort(compareProducts);
     return categoryProducts.length ? [{ category: categoryItem, products: categoryProducts }] : [];
   }), [categories, shown]);
+  const orderedProducts = productGroups.flatMap(item => item.products);
+  const pageSize = 16;
+  const pages = Math.max(1, Math.ceil(orderedProducts.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const visibleIds = new Set(orderedProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(item => item._id));
 
   const catalogStats = useMemo(() => ({
     total: products.length,
@@ -910,33 +970,34 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
 
   return (
     <div className="mt-6">
-      <div className="grid gap-3 rounded-2xl border bg-surface p-4 lg:grid-cols-[minmax(220px,1.3fr)_minmax(190px,1fr)_minmax(170px,.8fr)_auto_auto] lg:items-center">
-        <input className="field !mt-0" placeholder="Buscar produto…" value={search} onChange={(event) => setSearch(event.target.value)} />
-        <select className="field !mt-0" value={category} onChange={(event) => setCategory(event.target.value)}>
+      <div className="mf-panel grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(150px,1.3fr)_minmax(150px,1fr)_minmax(150px,.8fr)_auto_auto] xl:items-center">
+        <input aria-label="Buscar produto" className="field !mt-0" placeholder="Buscar produto…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+        <select aria-label="Filtrar categoria" className="field !mt-0" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}>
           <option value="">Todas as categorias</option>
           {categories.map((item) => (
             <option key={item._id} value={item._id}>{item.name}</option>
           ))}
         </select>
-        <select className="field !mt-0" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+        <select aria-label="Filtrar disponibilidade" className="field !mt-0" value={status} onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }}>
           <option value="available">Ativos no cardápio</option>
           <option value="unavailable">Desativados</option>
           <option value="all">Todos</option>
         </select>
-        <label className="flex min-h-11 items-center gap-2 rounded-xl px-2 font-bold">
-          <input type="checkbox" checked={featured} onChange={(event) => setFeatured(event.target.checked)} /> Destaques
+        <label className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold">
+          <input type="checkbox" checked={featured} onChange={(event) => { setFeatured(event.target.checked); setPage(1); }} /> Destaques
         </label>
-        <button type="button" onClick={startCreate} className="rounded-xl bg-ink px-5 py-3 font-bold text-white">
-          + Novo produto
+        <button type="button" onClick={startCreate} className="mf-button">
+          <Plus size={17} aria-hidden /> Novo produto
         </button>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-5">
-        <CatalogStat label="Produtos" value={catalogStats.total} />
-        <CatalogStat label="Ativos" value={catalogStats.available} />
-        <CatalogStat label="Desativados" value={catalogStats.total - catalogStats.available} />
-        <CatalogStat label="Em destaque" value={catalogStats.featured} accent />
-        <CatalogStat label="Em promoção" value={catalogStats.promotions} danger />
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+        <MetricCard label="Produtos" value={loading ? '—' : count(catalogStats.total)} icon={<Grid2X2 size={17} />} />
+        <MetricCard label="Ativos" value={loading ? '—' : count(catalogStats.available)} />
+        <MetricCard label="Desativados" value={loading ? '—' : count(catalogStats.total - catalogStats.available)} />
+        <MetricCard label="Em destaque" value={loading ? '—' : count(catalogStats.featured)} icon={<Sparkles size={17} />} />
+        <MetricCard label="Em promoção" value={loading ? '—' : count(catalogStats.promotions)} />
+        <MetricCard label="Categorias" value={loading ? '—' : count(categories.length)} icon={<Layers3 size={17} />} />
       </div>
 
       {(notice || loadError) && <Notice state={notice ?? { text: loadError!, kind: 'error' }} />}
@@ -955,27 +1016,27 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
         <Empty text="Nenhum produto corresponde aos filtros atuais." />
       ) : (
         <div className="mt-5 space-y-7">
-          {productGroups.map(({ category: categoryItem, products: categoryProducts }) => (
+          {productGroups.filter(({ products: entries }) => entries.some(product => visibleIds.has(product._id))).map(({ category: categoryItem, products: categoryProducts }) => (
             <section key={categoryItem._id} aria-labelledby={`product-category-${categoryItem._id}`}>
               <header className="mb-3 flex flex-wrap items-end justify-between gap-2 border-b border-accent/20 pb-2">
                 <div><h2 id={`product-category-${categoryItem._id}`} className="text-lg font-black text-ink">{categoryItem.name}</h2><p className="text-xs font-semibold text-stone-500">{categoryProducts.filter((product) => product.available).length} disponíveis · {categoryProducts.filter((product) => product.featured).length} em destaque</p></div>
                 <span className="text-sm font-bold text-stone-500">{categoryProducts.length} {categoryProducts.length === 1 ? 'produto' : 'produtos'}</span>
               </header>
               <div className="grid gap-4 lg:grid-cols-2">
-          {categoryProducts.map((product) => (
-            <article key={product._id} className={`relative flex gap-4 overflow-hidden rounded-2xl border bg-surface p-4 shadow-sm transition hover:shadow-soft ${product.featured ? 'border-accent/50 ring-1 ring-accent/20' : 'border-border'}`}>
+          {categoryProducts.filter(product => visibleIds.has(product._id)).map((product) => (
+            <article key={product._id} className={`mf-card flex min-w-0 items-start gap-3 p-4 sm:gap-4 ${product.featured ? 'ring-1 ring-primary/25' : ''}`}>
               {product.imageUrl ? (
-                <img src={product.imageUrl} alt={product.name} className="h-24 w-24 shrink-0 rounded-xl object-cover" />
+                <img src={product.imageUrl} alt={product.name} loading="lazy" className="h-16 w-16 shrink-0 rounded-lg object-cover sm:h-24 sm:w-24" />
               ) : (
-                <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-xl border border-dashed bg-background text-stone-500"><span className="text-2xl" aria-hidden="true">🍽</span><span className="mt-1 text-[10px] font-bold">Sem imagem</span></div>
+                <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background text-text-secondary sm:h-24 sm:w-24"><ImageIcon size={20} aria-hidden /><span className="mt-1 text-[10px]">Sem imagem</span></div>
               )}
               <div className="min-w-0 flex-1">
-                {product.featured && <span className="mb-2 inline-flex rounded-full bg-accent px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white">★ Destaque</span>}
+                {product.featured && <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-lime px-2.5 py-1 text-[10px] font-bold text-[#0F141A]"><Sparkles size={13} aria-hidden /> Destaque</span>}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <strong className="break-words text-lg">{product.name}</strong>
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${product.available ? 'bg-success/15 text-success' : 'bg-stone-200 text-stone-600'}`}>
+                  <StatusBadge tone={product.available ? 'success' : 'neutral'}>
                     {product.available ? 'Disponível' : 'Indisponível'}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <p className="mt-1 text-xs text-stone-500">{categories.find((item) => item._id === categoryId(product))?.name ?? 'Sem categoria'}</p>
                 <p className="mt-2 font-bold">
@@ -1003,8 +1064,8 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
                   <button type="button" disabled={busyId !== null} onClick={() => void removeProduct(product)} className="rounded-lg border px-3 py-2 text-sm font-bold text-danger disabled:opacity-50">
                     Excluir
                   </button>
-                  <button type="button" title="Mover para cima" aria-label={`Mover ${product.name} para cima`} disabled={busyId !== null || !canMoveProduct(product, -1)} onClick={() => void moveProduct(product, -1)} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-30">↑</button>
-                  <button type="button" title="Mover para baixo" aria-label={`Mover ${product.name} para baixo`} disabled={busyId !== null || !canMoveProduct(product, 1)} onClick={() => void moveProduct(product, 1)} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-30">↓</button>
+                  <button type="button" title="Mover para cima" aria-label={`Mover ${product.name} para cima`} disabled={busyId !== null || !canMoveProduct(product, -1)} onClick={() => void moveProduct(product, -1)} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-30"><ArrowUp size={17} aria-hidden /></button>
+                  <button type="button" title="Mover para baixo" aria-label={`Mover ${product.name} para baixo`} disabled={busyId !== null || !canMoveProduct(product, 1)} onClick={() => void moveProduct(product, 1)} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-30"><ArrowDown size={17} aria-hidden /></button>
                 </div>
               </div>
             </article>
@@ -1012,6 +1073,7 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
               </div>
             </section>
           ))}
+          <Pagination page={currentPage} pages={pages} onPageChange={setPage} label="Páginas do cardápio" />
         </div>
       )}
 
@@ -1071,17 +1133,9 @@ function ProductModal({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={editing ? 'Editar produto' : 'Novo produto'} className="fixed inset-0 z-[70] overflow-y-auto bg-black/60 p-3 sm:p-8">
-      <form onSubmit={save} className="mx-auto my-3 max-w-4xl rounded-2xl bg-surface p-5 shadow-2xl sm:my-0 sm:p-7">
-        <header className="flex items-start justify-between gap-4 border-b pb-4">
-          <div>
-            <h3 className="text-2xl font-black">{editing ? 'Editar produto' : 'Novo produto'}</h3>
-            <p className="mt-1 text-sm text-stone-500">Preencha os dados principais e, se quiser, adicione opções ao produto.</p>
-          </div>
-          <button type="button" disabled={busy} aria-label="Fechar" onClick={close} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-50">✕</button>
-        </header>
-
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+    <Dialog title={editing ? 'Editar produto' : 'Novo produto'} description="Configure preço, disponibilidade e opções de compra." onClose={close} wide>
+      <form onSubmit={save}>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nome *"><input required maxLength={120} className="field" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
           <Field label="Categoria *">
             <select required className="field" value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}>
@@ -1102,7 +1156,10 @@ function ProductModal({
         <div className="mt-7 border-t pt-5">
           <div className="rounded-2xl border bg-background/50 p-4">
             <div className="flex flex-col gap-1"><h4 className="font-black">Aplicar modelo de opções</h4><p className="text-sm text-stone-500">Economize tempo usando uma estrutura pronta. Depois você pode alterar nomes, preços, mínimos e máximos normalmente.</p></div>
-            <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{PRODUCT_OPTION_PRESETS.map((preset) => <button key={preset.id} type="button" onClick={() => applyOptionPreset(preset.id)} className="min-w-max rounded-xl border bg-surface px-3 py-2 text-left text-sm font-bold hover:border-ink/30 hover:bg-background"><span className="mr-2">{preset.icon}</span>{preset.label}</button>)}</div>
+            <div className="mt-3 flex flex-wrap gap-2">{PRODUCT_OPTION_PRESETS.map((preset) => {
+              const Icon = optionIcons[preset.id] ?? Layers3;
+              return <button key={preset.id} type="button" onClick={() => applyOptionPreset(preset.id)} className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-left text-sm font-semibold hover:bg-background"><Icon size={16} aria-hidden />{preset.label}</button>;
+            })}</div>
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -1154,7 +1211,7 @@ function ProductModal({
           <button type="submit" disabled={busy} className="rounded-xl bg-ink px-6 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Salvando…' : 'Salvar produto'}</button>
         </footer>
       </form>
-    </div>
+    </Dialog>
   );
 }
 
@@ -1172,24 +1229,17 @@ function Preview() {
 }
 
 function Empty({ text }: { text: string }) {
-  return <div className="mt-5 rounded-2xl border-2 border-dashed bg-surface p-10 text-center font-bold">{text}</div>;
+  return <div className="mf-panel mt-5"><EmptyState title={text} /></div>;
 }
 
 function EmptyAction({ text, action, onClick }: { text: string; action: string; onClick: () => void }) {
   return (
-    <div className="mt-5 rounded-2xl border-2 border-dashed bg-surface p-8 text-center">
-      <p className="font-bold">{text}</p>
-      <button type="button" onClick={onClick} className="mt-4 rounded-xl bg-ink px-5 py-3 font-bold text-white">{action}</button>
-    </div>
+    <div className="mf-panel mt-5"><EmptyState title={text} action={<button type="button" onClick={onClick} className="mf-button">{action}</button>} /></div>
   );
 }
 
 function LoadingCard({ text }: { text: string }) {
-  return <div className="mt-5 animate-pulse rounded-2xl border bg-surface p-10 text-center font-bold text-stone-500">{text}</div>;
-}
-
-function CatalogStat({ label, value, accent = false, danger = false }: { label: string; value: number; accent?: boolean; danger?: boolean }) {
-  return <div className={`rounded-2xl border bg-surface p-4 shadow-sm ${accent ? 'border-accent/30' : danger ? 'border-danger/20' : 'border-border'}`}><p className="text-xs font-bold uppercase tracking-wide text-stone-500">{label}</p><p className={`mt-1 text-2xl font-black ${accent ? 'text-accent' : danger ? 'text-danger' : 'text-ink'}`}>{value}</p></div>;
+  return <div className="mt-5"><LoadingState label={text} /></div>;
 }
 
 function Notice({ state }: { state: Exclude<NoticeState, null> }) {

@@ -1,110 +1,182 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity, ArrowUpRight, BadgeDollarSign, CalendarDays, CircleCheck, CircleMinus, CircleX,
+  CreditCard, ListFilter, MessagesSquare, ReceiptText, ShoppingBag, Sparkles, Store, Users, Wallet,
+} from 'lucide-react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useDashboard } from '../../components/dashboard/DashboardContext';
+import { ChartCard } from '../../components/ui/charts';
+import { EmptyState, MetricCard, PageHeader, Panel, StatusBadge } from '../../components/ui/dashboard';
+import {
+  type AdminAnalytics, type AdminAnalyticsFilter, type AdminDatePreset, adminAnalyticsQuery,
+  adminCount, adminDateOptions, adminDateRange, changeLabel, chartDate, moneyCents, periodLabel,
+} from '../../lib/admin-analytics';
 
-type Data = { total: number; active: number; blocked: number; types: Record<string, number> };
+const orderLabels: Record<string, string> = {
+  PENDING: 'Para aceitar', ACCEPTED: 'Aceitos', PREPARING: 'Em preparo', READY: 'Prontos',
+  DELIVERED_TO_TABLE: 'Entregues na mesa', OUT_FOR_DELIVERY: 'Em entrega',
+  COMPLETED: 'Concluídos', REJECTED: 'Recusados', CANCELLED: 'Cancelados',
+};
+const invoiceLabels: Record<string, string> = {
+  OPEN: 'Pendentes', OVERDUE: 'Vencidas', PAID: 'Pagas', WAIVED: 'Isentas', CANCELLED: 'Canceladas',
+};
 
 export default function AdminPage() {
   const { request } = useDashboard();
-  const [data, setData] = useState<Data | null>(null);
+  const [preset, setPreset] = useState<AdminDatePreset>('THIS_MONTH');
+  const [draft, setDraft] = useState<AdminAnalyticsFilter>(() => adminDateRange('THIS_MONTH'));
+  const [filter, setFilter] = useState(draft);
+  const [data, setData] = useState<AdminAnalytics>();
+  const [choices, setChoices] = useState<AdminAnalytics['filters']>();
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const storesInState = choices?.establishments.filter(store => !draft.state || store.state === draft.state) ?? [];
+  const cities = [...new Set(storesInState.map(store => store.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const storesInCity = storesInState.filter(store => !draft.city || store.city === draft.city);
 
   useEffect(() => {
-    request<Data>('/users/dashboard').then(setData).catch((e) => setError(e.message));
-  }, [request]);
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    request<AdminAnalytics>('/admin/analytics?' + adminAnalyticsQuery(filter), { signal: controller.signal, cache: 'no-store' })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setData(result);
+        setChoices(result.filters);
+      })
+      .catch(reason => {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Não foi possível carregar os indicadores.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [filter, request]);
 
-  const activeRate = useMemo(() => data?.total ? Math.round((data.active / data.total) * 100) : 0, [data]);
-  const typeEntries = data ? Object.entries(data.types ?? {}).sort((a, b) => b[1] - a[1]) : [];
-  const typeLabel = (value: string) => ({ RESTAURANT: 'Restaurante', PHARMACY: 'Farmácia', CLOTHING: 'Vestuário', OTHER: 'Outros' } as Record<string, string>)[value] ?? value;
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFilter({ ...draft });
+    setFiltersExpanded(false);
+  }
 
-  return (
-    <section>
-      <div className="relative overflow-hidden rounded-[32px] border border-primary/15 bg-[linear-gradient(135deg,#6d292b_0%,#843438_55%,#9a4b3d_100%)] px-6 py-7 text-white shadow-[0_24px_70px_rgba(120,47,49,.20)] sm:px-8 sm:py-9 xl:px-10">
-        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-0 right-[20%] h-32 w-32 rounded-full bg-gold/20 blur-3xl" />
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-[.2em] text-orange-100 backdrop-blur">
-              <span className="h-2 w-2 rounded-full bg-emerald-300" /> Central Menu Flow
-            </span>
-            <h2 className="mt-4 text-3xl font-black tracking-tight sm:text-4xl">Visão geral da plataforma</h2>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-white/75 sm:text-base">Acompanhe a saúde da operação, estabelecimentos e acessos administrativos em um só lugar.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/admin/restaurantes" className="inline-flex min-h-11 items-center rounded-[16px] bg-white px-4 text-sm font-black text-primary shadow-sm hover:bg-orange-50">Gerenciar estabelecimentos</Link>
-            <Link href="/admin/pedidos" className="inline-flex min-h-11 items-center rounded-[16px] border border-white/20 bg-white/10 px-4 text-sm font-black text-white backdrop-blur hover:bg-white/15">Ver pedidos</Link>
-          </div>
-        </div>
-      </div>
+  return <section className="space-y-6">
+    <PageHeader
+      title="Visão geral"
+      description="Desempenho dos estabelecimentos, pedidos e receita registrada do Menu Flow."
+      actions={<div className="flex flex-wrap gap-2">
+        <Link href="/admin/restaurantes" className="mf-button"><Store size={17} aria-hidden="true" /> Estabelecimentos</Link>
+        <Link href="/admin/pedidos" className="mf-button"><ShoppingBag size={17} aria-hidden="true" /> Pedidos</Link>
+      </div>}
+    />
 
-      {error && <p role="alert" className="mt-5 rounded-[18px] border border-danger/20 bg-danger/10 p-4 font-semibold text-danger">{error}</p>}
-
-      <div className="mt-6 grid gap-4 md:grid-cols-3">
-        <MetricCard label="Total de estabelecimentos" value={data?.total ?? '—'} icon="store" helper="Cadastrados na plataforma" />
-        <MetricCard label="Estabelecimentos ativos" value={data?.active ?? '—'} icon="active" helper={`${activeRate}% da base ativa`} accent />
-        <MetricCard label="Estabelecimentos bloqueados" value={data?.blocked ?? '—'} icon="blocked" helper="Requerem atenção" danger={Boolean(data?.blocked)} />
-      </div>
-
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.15fr_.85fr]">
-        <article className="rounded-[28px] border border-border/90 bg-white p-5 shadow-[0_14px_40px_rgba(41,37,36,.06)] sm:p-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-[.18em] text-accent">Distribuição</p>
-              <h3 className="mt-1 text-xl font-black tracking-tight">Estabelecimentos por tipo</h3>
-            </div>
-            <Link href="/admin/tipos-estabelecimento" className="text-sm font-black text-primary hover:underline">Gerenciar tipos →</Link>
-          </div>
-
-          <div className="mt-5 space-y-4">
-            {typeEntries.length ? typeEntries.map(([label, value]) => {
-              const width = data?.total ? Math.max(6, Math.round((value / data.total) * 100)) : 0;
-              return <div key={label}>
-                <div className="flex items-center justify-between gap-3 text-sm"><span className="font-bold text-stone-700">{typeLabel(label)}</span><b>{value}</b></div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-background"><div className="h-full rounded-full bg-primary" style={{ width: `${width}%` }} /></div>
-              </div>;
-            }) : <div className="rounded-[22px] bg-background/70 px-5 py-8 text-center text-sm font-semibold text-stone-500">Nenhum tipo com dados disponíveis.</div>}
-          </div>
-        </article>
-
-        <article className="rounded-[28px] border border-border/90 bg-white p-5 shadow-[0_14px_40px_rgba(41,37,36,.06)] sm:p-6">
-          <p className="text-[10px] font-black uppercase tracking-[.18em] text-accent">Acesso rápido</p>
-          <h3 className="mt-1 text-xl font-black tracking-tight">Administração</h3>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <QuickLink href="/admin/restaurantes" title="Estabelecimentos" description="Cadastros, situação e dados das lojas." />
-            <QuickLink href="/admin/usuarios" title="Usuários" description="Contas e permissões da plataforma." />
-            <QuickLink href="/admin/banners" title="Banners da página inicial" description="Campanhas e comunicação visual." />
-            <QuickLink href="/admin/cobrancas" title="Cobranças" description="Mensalidades e acompanhamento financeiro." />
-          </div>
-        </article>
-      </div>
-    </section>
-  );
+    <Panel title="Filtros de análise" description="Horário de Brasília. Semana de terça a segunda." actions={
+      <div className="lg:hidden"><button type="button" className="mf-button" aria-expanded={filtersExpanded} aria-controls="admin-filters" onClick={() => setFiltersExpanded(value => !value)}>
+        <ListFilter size={16} aria-hidden="true" /> {filtersExpanded ? 'Ocultar filtros' : 'Abrir filtros'}
+      </button></div>
+    }>
+      <form id="admin-filters" className={`${filtersExpanded ? 'grid' : 'hidden lg:grid'} items-end gap-3 sm:grid-cols-2 xl:grid-cols-5`} onSubmit={apply}>
+        <label className="text-sm font-semibold">Período<select className="field" value={preset} onChange={event => {
+          const next = event.target.value as AdminDatePreset;
+          setPreset(next);
+          if (next !== 'CUSTOM') setDraft(value => ({ ...value, ...adminDateRange(next) }));
+        }}>{adminDateOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {preset === 'CUSTOM' && <>
+          <label className="text-sm font-semibold">Data inicial<input className="field" type="date" required value={draft.start} max={draft.end} onChange={event => setDraft({ ...draft, start: event.target.value })} /></label>
+          <label className="text-sm font-semibold">Data final<input className="field" type="date" required value={draft.end} min={draft.start} onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>
+        </>}
+        <label className="text-sm font-semibold">Estado<select className="field" value={draft.state ?? ''} onChange={event => setDraft({ ...draft, state: event.target.value, city: '', restaurantId: '' })}>
+          <option value="">Todos os estados</option>{choices?.states.map(state => <option key={state}>{state}</option>)}
+        </select></label>
+        <label className="text-sm font-semibold">Cidade<select className="field" value={draft.city ?? ''} onChange={event => setDraft({ ...draft, city: event.target.value, restaurantId: '' })}>
+          <option value="">Todas as cidades</option>{cities.map(city => <option key={city}>{city}</option>)}
+        </select></label>
+        <label className="text-sm font-semibold">Estabelecimento<select className="field" value={draft.restaurantId ?? ''} onChange={event => setDraft({ ...draft, restaurantId: event.target.value })}>
+          <option value="">Todas as lojas</option>{storesInCity.map(store => <option value={store.id} key={store.id}>{store.name}</option>)}
+        </select></label>
+        <button className="mf-button w-full" type="submit"><CalendarDays size={17} aria-hidden="true" /> Aplicar filtros</button>
+      </form>
+    </Panel>
+    {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm font-semibold text-danger">{error}</p>}
+    {loading && <div role="status" aria-label="Carregando indicadores" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {Array.from({ length: 4 }, (_, index) => <div key={index} className="mf-card h-32 motion-safe:animate-pulse" />)}
+    </div>}
+    {!loading && !error && data && <DashboardResults data={data} linkedUsers={Boolean(filter.restaurantId || filter.state || filter.city)} />}
+  </section>;
 }
 
-function MetricCard({ label, value, icon, helper, accent = false, danger = false }: { label: string; value: number | string; icon: 'store' | 'active' | 'blocked'; helper: string; accent?: boolean; danger?: boolean }) {
-  return <article className={`relative overflow-hidden rounded-[26px] border bg-white p-5 shadow-[0_12px_34px_rgba(41,37,36,.055)] ${accent ? 'border-success/20' : danger ? 'border-danger/20' : 'border-border/90'}`}>
-    <div className="flex items-start justify-between gap-4">
-      <div>
-        <p className="text-sm font-bold text-stone-500">{label}</p>
-        <strong className="mt-3 block text-[34px] font-black tracking-tight text-stone-900">{value}</strong>
-        <p className={`mt-2 text-xs font-semibold ${accent ? 'text-success' : danger ? 'text-danger' : 'text-stone-400'}`}>{helper}</p>
-      </div>
-      <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-[16px] ${accent ? 'bg-success/10 text-success' : danger ? 'bg-danger/10 text-danger' : 'bg-primary/10 text-primary'}`}><MetricIcon type={icon} /></span>
+function DashboardResults({ data, linkedUsers }: { data: AdminAnalytics; linkedUsers: boolean }) {
+  const pending = data.invoiceDueStatuses.find(item => item.status === 'OPEN');
+  const overdue = data.invoiceDueStatuses.find(item => item.status === 'OVERDUE');
+  const series = (key: keyof AdminAnalytics['current']) => data.daily.map(point => ({ label: chartDate(point.date), value: point[key] }));
+  const comparison = (key: keyof AdminAnalytics['current']) => changeLabel(data.current[key], data.previous[key]);
+  const byStatus = data.orderStatuses.map(item => ({ label: orderLabels[item.status] ?? item.status, value: item.count }));
+  const invoiceSeries = data.invoiceDueStatuses.map(item => ({ label: invoiceLabels[item.status] ?? item.status, value: item.count }));
+  const comparedPeriod = periodLabel({ start: data.period.previousStart, end: data.period.previousEnd });
+
+  return <>
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <StatusBadge>{periodLabel(data.period)}</StatusBadge>
+      <span className="text-text-secondary">Comparação com {comparedPeriod}</span>
     </div>
-  </article>;
-}
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <MetricCard label="Faturamento dos estabelecimentos" value={moneyCents(data.current.merchantVolumeCents)} icon={<Activity size={19} />} detail={comparison('merchantVolumeCents')} />
+      <MetricCard label="Receita registrada do Menu Flow" value={moneyCents(data.current.monthlyPaidCents)} icon={<Wallet size={19} />} detail={comparison('monthlyPaidCents')} />
+      <MetricCard label="Taxa de desenvolvimento acumulada" value={moneyCents(data.current.developmentFeeCents)} icon={<BadgeDollarSign size={19} />} detail={adminCount(data.current.developmentFeeOrders) + ' pedidos concluídos com taxa'} />
+      <MetricCard label="Pedidos registrados" value={adminCount(data.current.placedOrders)} icon={<ShoppingBag size={19} />} detail={comparison('placedOrders')} />
+    </div>
 
-function QuickLink({ href, title, description }: { href: string; title: string; description: string }) {
-  return <Link href={href} className="group flex items-center justify-between gap-4 rounded-[20px] border border-border/90 bg-background/45 p-4 transition hover:border-primary/20 hover:bg-primary/[.045]">
-    <span><b className="block text-sm text-stone-800">{title}</b><small className="mt-1 block leading-5 text-stone-500">{description}</small></span>
-    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-primary shadow-sm transition group-hover:translate-x-0.5">→</span>
-  </Link>;
-}
+    <div className="grid gap-4 xl:grid-cols-2">
+      <ChartCard title="Evolução dos pedidos" description="Registros por dia, no período selecionado." data={series('placedOrders')} variant="line" format={adminCount} />
+      <ChartCard title="Faturamento dos estabelecimentos" description="Pedidos concluídos e mesas encerradas. As taxas da plataforma são deduzidas." data={series('merchantVolumeCents')} variant="line" format={moneyCents} />
+      <ChartCard title="Receita registrada do Menu Flow" description="Mensalidades baixadas no período, agrupadas pela data do pagamento." data={series('monthlyPaidCents')} variant="line" format={moneyCents} />
+      <ChartCard title="Taxas de desenvolvimento por dia" description="Valor histórico gravado em pedidos concluídos." data={series('developmentFeeCents')} format={moneyCents} />
+    </div>
 
-function MetricIcon({ type }: { type: 'store' | 'active' | 'blocked' }) {
-  if (type === 'active') return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg>;
-  if (type === 'blocked') return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="m8 8 8 8"/></svg>;
-  return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 9l2-5h14l2 5M5 9v11h14V9M8 20v-6h8v6"/></svg>;
+    <Panel title="Operação" description="Status atual dos pedidos registrados no intervalo." actions={<Link href="/admin/pedidos" className="mf-button">Ver pedidos <ArrowUpRight size={15} /></Link>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <MetricCard label="Pedidos concluídos" value={adminCount(data.current.completedOrders)} icon={<CircleCheck size={19} />} detail={comparison('completedOrders')} />
+        <MetricCard label="Pedidos cancelados" value={adminCount(data.current.cancelledOrders)} icon={<CircleX size={19} />} detail={comparison('cancelledOrders')} />
+      </div>
+      <div className="mt-4 grid gap-3 xl:grid-cols-2">
+        <ChartCard title="Pedidos por status" data={byStatus} format={adminCount} />
+        <ChartCard title="Ranking por volume de pedidos" data={data.orderRanking.map(store => ({ label: store.name, value: store.count }))} format={adminCount} />
+      </div>
+    </Panel>
+
+    <Panel title="Estabelecimentos" description="Situação atual da base e novos cadastros no período." actions={<Link href="/admin/restaurantes" className="mf-button">Gerenciar lojas <ArrowUpRight size={15} /></Link>}>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <MetricCard label="Estabelecimentos" value={adminCount(data.stores.total)} icon={<Store size={18} />} />
+        <MetricCard label="Ativos" value={adminCount(data.stores.active)} icon={<CircleCheck size={18} />} detail="Recebimento de pedidos habilitado" />
+        <MetricCard label="Pausados" value={adminCount(data.stores.paused)} icon={<CircleMinus size={18} />} />
+        <MetricCard label="Bloqueados" value={adminCount(data.stores.blocked)} icon={<CircleX size={18} />} />
+        <MetricCard label="Novos cadastros" value={adminCount(data.current.newStores)} icon={<Store size={18} />} detail={comparison('newStores')} />
+      </div>
+      <div className="mt-4 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        <ChartCard title="Crescimento da base" data={series('newStores')} variant="line" format={adminCount} />
+        <ChartCard title="Lojas por cidade" data={data.stores.byCity.slice(0, 10)} format={adminCount} />
+        <ChartCard title="Distribuição por segmento" data={data.stores.byType.slice(0, 10)} format={adminCount} />
+      </div>
+    </Panel>
+
+    <Panel title="Recebimentos" actions={<Link href="/admin/cobrancas/mensalidades" className="mf-button">Ver mensalidades <ArrowUpRight size={15} /></Link>}>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <MetricCard label="Mensalidades recebidas" value={moneyCents(data.current.monthlyPaidCents)} icon={<CreditCard size={19} />} detail={adminCount(data.current.monthlyPaidCount) + ' pagamentos registrados'} />
+        <MetricCard label="Mensalidades pendentes" value={moneyCents(pending?.amountCents ?? 0)} icon={<ReceiptText size={19} />} detail={adminCount(pending?.count ?? 0) + ' com vencimento no período'} />
+        <MetricCard label="Mensalidades vencidas" value={moneyCents(overdue?.amountCents ?? 0)} icon={<CalendarDays size={19} />} detail={adminCount(overdue?.count ?? 0) + ' com vencimento no período'} />
+      </div>
+      <div className="mt-4 grid gap-3 xl:grid-cols-2">
+        <ChartCard title="Mensalidades por situação" description="Cobranças que vencem no período, por status atual." data={invoiceSeries} format={adminCount} />
+        <EmptyState title="Repasses da taxa de desenvolvimento" description="Os valores recebidos e pendentes de repasse estão indisponíveis. O sistema registra a taxa gravada nos pedidos." action={<Link href="/admin/taxa-de-desenvolvimento" className="mf-button">Consultar taxas <ArrowUpRight size={15} /></Link>} />
+      </div>
+    </Panel>
+
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <MetricCard label={linkedUsers ? 'Usuários vinculados aos estabelecimentos' : 'Usuários cadastrados'} value={adminCount(data.users)} icon={<Users size={19} />} />
+      <MetricCard label="Lojas com WhatsApp conectado" value={adminCount(data.whatsappConnected)} icon={<MessagesSquare size={19} />} />
+      <MetricCard label="Lojas com IA habilitada" value={adminCount(data.aiConfigured)} icon={<Sparkles size={19} />} detail="Configuração por estabelecimento" />
+    </div>
+  </>;
 }

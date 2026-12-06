@@ -1,1 +1,16 @@
-'use client';import { OrdersList } from '../../../components/dashboard/OrdersList';import { useEmpresa } from '../../../components/empresa/EmpresaContext';export default function Page(){const {establishment}=useEmpresa();return <section className="mx-auto max-w-7xl"><h2 className="text-2xl font-black">Pedidos</h2><p className="mt-1 text-stone-500">Painel operacional dos pedidos da sua loja.</p>{establishment&&<OrdersList restaurantId={establishment._id}/>}</section>}
+'use client';
+
+import { OrdersList } from '../../../components/dashboard/OrdersList';
+import { useEmpresa } from '../../../components/empresa/EmpresaContext';
+import { ErrorState, LoadingState, PageHeader } from '../../../components/ui/dashboard';
+
+export default function MerchantOrdersPage() {
+  const { establishment, loadingCompany, companyError, refreshCompany } = useEmpresa();
+  return (
+    <section className="mx-auto max-w-7xl space-y-6">
+      <PageHeader title="Pedidos" description="Controle a aceitação, o preparo e a conclusão dos pedidos da sua loja." />
+      {companyError && <ErrorState description={companyError} retry={() => void refreshCompany().catch(() => undefined)} />}
+      {establishment ? <OrdersList restaurantId={establishment._id} /> : loadingCompany && <LoadingState label="Carregando estabelecimento" />}
+    </section>
+  );
+}

@@ -7,6 +7,9 @@ type RestaurantMetadata = {
   tradeName?: string;
   description?: string;
   logoUrl?: string;
+  bannerUrl?: string;
+  bannerDesktopUrl?: string;
+  bannerMobileUrl?: string;
   city?: string;
   state?: string;
 };
@@ -45,9 +48,12 @@ export async function generateMetadata({
   const description = restaurant.description?.trim()
     || `Confira o cardápio de ${storeName}${location ? ` em ${location}` : ''} e faça seu pedido online.`;
   const logoUrl = restaurant.logoUrl?.trim();
-  const images = logoUrl
-    ? [{ url: logoUrl, alt: `Logo de ${storeName}` }]
-    : undefined;
+  const bannerUrl = restaurant.bannerDesktopUrl?.trim() || restaurant.bannerUrl?.trim() || restaurant.bannerMobileUrl?.trim();
+  const image = bannerUrl
+    ? { url: bannerUrl, alt: `Banner de ${storeName}` }
+    : logoUrl
+      ? { url: logoUrl, alt: `Logo de ${storeName}` }
+      : { url: '/assets/branding/menu-flow-social.png', alt: 'Menu Flow — Seu negócio em movimento' };
 
   return {
     title: storeName,
@@ -58,13 +64,13 @@ export async function generateMetadata({
       title: storeName,
       description,
       siteName: storeName,
-      images,
+      images: [image],
     },
     twitter: {
-      card: logoUrl ? 'summary' : 'summary_large_image',
+      card: logoUrl && !bannerUrl ? 'summary' : 'summary_large_image',
       title: storeName,
       description,
-      images: logoUrl ? [logoUrl] : undefined,
+      images: [image.url],
     },
   };
 }
