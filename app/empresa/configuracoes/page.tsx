@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
+import { developmentFeeModeLabels, formatDevelopmentFee } from '../../../lib/development-fee';
 import { PAYMENT_METHOD_LABELS } from '../../../lib/payment-methods';
 
 type Zone = { _id: string; name: string; coverageType?: 'ALL'|'SPECIFIC'; fee: number; feeCents?: number; active: boolean };
 type Payment = { _id: string; name: string; method: string; active: boolean };
 
 export default function Page() {
-  const { establishment, settings, request, refreshCompany } = useEmpresa();
+  const { establishment, settings, developmentSettings, request, refreshCompany } = useEmpresa();
   const [form, setForm] = useState({ minimumOrder: '', preparationMinutes: '', pickupEnabled: true, deliveryEnabled: false, serviceFeePercent: '10', qrOrderingEnabled: false, qrRequireWaiterApproval: true, open: true });
   const [operations, setOperations] = useState<{ deliveryZones: Zone[]; paymentMethods: Payment[] }>({ deliveryZones: [], paymentMethods: [] });
   const [zone, setZone] = useState<{ id?: string; name: string; fee: string }>({ name: '', fee: '' });
@@ -93,6 +94,30 @@ export default function Page() {
     </form>
     <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm"><h3 className="text-lg font-black">Entrega</h3><p className="text-sm text-stone-500">A cobertura define somente o preço. O bairro real sempre será informado pelo cliente.</p>{form.deliveryEnabled&&!operations.deliveryZones.some(item=>item.active)&&<p role="alert" className="mt-3 rounded-xl bg-gold/15 p-3 font-bold text-ink">Entrega está ativada, mas nenhuma regra de entrega ativa foi cadastrada.</p>}<fieldset className="mt-4"><legend className="font-black">Tipo de cobertura</legend><div className="mt-2 grid gap-3 sm:grid-cols-2"><label className={`rounded-xl border p-4 font-bold ${coverageType==='ALL'?'border-ink bg-lime/20':''}`}><input className="mr-2" type="radio" checked={coverageType==='ALL'} onChange={()=>setCoverageType('ALL')}/>Todos os bairros</label><label className={`rounded-xl border p-4 font-bold ${coverageType==='SPECIFIC'?'border-ink bg-lime/20':''}`}><input className="mr-2" type="radio" checked={coverageType==='SPECIFIC'} onChange={()=>setCoverageType('SPECIFIC')}/>Bairros específicos</label></div></fieldset>{coverageType==='ALL'?<form onSubmit={saveUniversal} className="mt-4 flex flex-wrap items-end gap-3"><label className="font-bold">Taxa única de entrega (R$)<input required min="0" step="0.01" type="number" className="field w-48" value={allFee} onChange={event=>setAllFee(event.target.value)}/></label><button disabled={busy} className="min-h-11 rounded-xl bg-ink px-5 font-bold text-white disabled:opacity-50">Salvar taxa</button></form>:<><form onSubmit={addZone} className="mt-4 grid gap-3 sm:grid-cols-[1fr_160px_auto]"><input required className="field !mt-0" placeholder="Bairro" value={zone.name} onChange={(event) => setZone({ ...zone, name: event.target.value })}/><input required min="0" step="0.01" type="number" className="field !mt-0" placeholder="Taxa (R$)" value={zone.fee} onChange={(event) => setZone({ ...zone, fee: event.target.value })}/><div className="flex gap-2"><button disabled={busy} className="rounded-xl bg-ink px-4 font-bold text-white disabled:opacity-50">{zone.id?'Salvar':'Adicionar'}</button>{zone.id&&<button type="button" onClick={()=>setZone({name:'',fee:''})} className="rounded-xl border px-3 font-bold">Cancelar</button>}</div></form><div className="mt-4 space-y-2">{operations.deliveryZones.filter(item=>item.coverageType!=='ALL').map((item) => <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"><span><b>{item.name}</b> · {(item.feeCents!==undefined?item.feeCents/100:item.fee).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span><span className="flex gap-3"><button disabled={busy} type="button" onClick={()=>setZone({id:item._id,name:item.name,fee:String(item.feeCents!==undefined?item.feeCents/100:item.fee)})} className="font-bold underline">Editar</button><button disabled={busy} type="button" onClick={() => void toggleZone(item)} className="font-bold underline">{item.active ? 'Desativar' : 'Ativar'}</button></span></div>)}</div></>}</section>
     <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm"><h3 className="text-lg font-black">Formas de pagamento</h3><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(PAYMENT_METHOD_LABELS).map(([method, label]) => { const configured = operations.paymentMethods.find((item) => item.method === method); return <label key={method} className="flex items-center justify-between rounded-xl border p-4 font-bold"><span>{label}</span><input type="checkbox" checked={configured?.active ?? false} disabled={busy} onChange={(event) => void togglePayment(method, event.target.checked)}/></label>; })}</div></section>
+    {developmentSettings && (
+      <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm">
+        <h3 className="text-lg font-black">Taxa de desenvolvimento e atendimento com IA</h3>
+        <p className="mt-1 text-sm text-stone-500">Configurações definidas pela administração do Menu Flow.</p>
+        <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <dt className="text-sm text-stone-600">Cobrar taxa de desenvolvimento</dt>
+            <dd className="font-bold">{developmentSettings.developmentFeeEnabled ? 'Sim' : 'Não'}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-stone-600">Aplicar taxa a</dt>
+            <dd className="font-bold">{developmentFeeModeLabels[developmentSettings.developmentFeeMode]}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-stone-600">Valor global por pedido</dt>
+            <dd className="font-bold">{formatDevelopmentFee(developmentSettings.developmentFeeCents)}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-stone-600">Habilitar atendimento com inteligência artificial</dt>
+            <dd className="font-bold">{developmentSettings.aiEnabled ? 'Sim' : 'Não'}</dd>
+          </div>
+        </dl>
+      </section>
+    )}
     {message && <p aria-live="polite" className="mt-5 rounded-xl bg-surface p-3">{message}</p>}
   </section>;
 }

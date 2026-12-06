@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { FormEvent, use, useCallback, useEffect, useState } from 'react';
 import { PAYMENT_METHOD_LABELS, paymentMethodLabel } from '../../../../lib/payment-methods';
+import { developmentFeeModeLabels, formatDevelopmentFee, type DevelopmentSettings, type DevelopmentSettingsForm } from '../../../../lib/development-fee';
 import { BusinessHoursEditor } from '../../../../components/empresa/BusinessHoursEditor';
 import { CatalogManager } from '../../../../components/empresa/CatalogManager';
 import { useDashboard } from '../../../../components/dashboard/DashboardContext';
@@ -13,6 +14,7 @@ type Detail = {
   establishment: { _id: string; name: string; tradeName?: string; slug: string; city?: string; state?: string; address?: string; mapUrl?: string; pickupInstructions?: string; open?: boolean };
   owner?: { name: string; email: string } | null;
   settings?: { minimumOrder?: number; preparationMinutes?: number; pickupEnabled?: boolean; deliveryEnabled?: boolean; tableServiceEnabled?: boolean; waiterAppEnabled?: boolean; serviceFeePercent?: number; qrOrderingEnabled?: boolean; qrRequireWaiterApproval?: boolean };
+  developmentSettings: DevelopmentSettings;
   deliveryZones: Zone[];
   paymentMethods: Payment[];
 };
@@ -54,6 +56,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [config, setConfig] = useState<ConfigForm>(initialConfig);
+  const [developmentDraft, setDevelopmentDraft] = useState<DevelopmentSettingsForm>();
   const [zone, setZone] = useState<{ id?: string; name: string; fee: string }>({ name: '', fee: '' });
   const [coverageType, setCoverageType] = useState<'ALL' | 'SPECIFIC'>('SPECIFIC');
   const [allFee, setAllFee] = useState('');
@@ -119,6 +122,27 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       setMessage('Configurações do estabelecimento salvas com sucesso.');
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : 'Não foi possível salvar as configurações.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDevelopmentSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !developmentDraft) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const { developmentFeeEnabled, developmentFeeMode, aiEnabled } = developmentDraft;
+      const saved = await request<DevelopmentSettings>(`/restaurants/${id}/development-settings`, {
+        method: 'PATCH',
+        body: JSON.stringify({ developmentFeeEnabled, developmentFeeMode, aiEnabled }),
+      });
+      setDetail((current) => current && { ...current, developmentSettings: saved });
+      setDevelopmentDraft(undefined);
+      setMessage('Configurações da taxa de desenvolvimento e do atendimento com IA salvas.');
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Não foi possível salvar as configurações da taxa de desenvolvimento e do atendimento com IA.');
     } finally {
       setBusy(false);
     }
@@ -214,6 +238,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const services = [detail?.settings?.pickupEnabled && 'Retirada', detail?.settings?.deliveryEnabled && 'Entrega'].filter(Boolean).join(' e ') || 'Não configurado';
   const deliveryZones = detail?.deliveryZones ?? [];
   const paymentMethods = detail?.paymentMethods ?? [];
+  const developmentSettings = detail?.developmentSettings;
+  const developmentForm = developmentDraft ?? developmentSettings;
 
   return (
     <section className="mx-auto max-w-7xl space-y-6">
@@ -271,6 +297,42 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
 
             <div className="flex flex-wrap gap-3"><button disabled={busy || (!config.pickupEnabled && !config.deliveryEnabled && !config.tableServiceEnabled)} className="min-h-11 rounded-2xl bg-ink px-6 font-black text-white disabled:opacity-50">{busy ? 'Salvando…' : 'Salvar configurações'}</button><button type="button" onClick={() => setTab('hours')} className="min-h-11 rounded-2xl border border-border bg-white px-5 font-black text-stone-700">Editar horários</button></div>
           </form>
+
+          {developmentSettings && developmentForm && (
+            <form onSubmit={saveDevelopmentSettings} className="space-y-4 rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
+              <div>
+                <h3 className="text-lg font-black text-stone-900">Taxa de desenvolvimento e atendimento com IA</h3>
+                <p className="mt-1 text-sm text-stone-600">
+                  Valor global por pedido <strong className="text-ink">{formatDevelopmentFee(developmentSettings.developmentFeeCents)}</strong>
+                  <Link href="/admin/taxa-de-desenvolvimento" className="ml-3 font-bold text-primary underline">Editar valor global</Link>
+                </p>
+              </div>
+              <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+                <label className="font-bold">
+                  Cobrar taxa de desenvolvimento
+                  <select className="field" value={String(developmentForm.developmentFeeEnabled)} onChange={(event) => setDevelopmentDraft({ ...developmentForm, developmentFeeEnabled: event.target.value === 'true' })}>
+                    <option value="false">Não</option>
+                    <option value="true">Sim</option>
+                  </select>
+                </label>
+                <label className="font-bold">
+                  Aplicar taxa a
+                  <select className="field" value={developmentForm.developmentFeeMode} onChange={(event) => setDevelopmentDraft({ ...developmentForm, developmentFeeMode: event.target.value === 'AI_ONLY' ? 'AI_ONLY' : 'ALL_DIGITAL' })}>
+                    <option value="ALL_DIGITAL">{developmentFeeModeLabels.ALL_DIGITAL}</option>
+                    <option value="AI_ONLY">{developmentFeeModeLabels.AI_ONLY}</option>
+                  </select>
+                </label>
+                <label className="font-bold">
+                  Habilitar atendimento com inteligência artificial
+                  <select className="field" value={String(developmentForm.aiEnabled)} onChange={(event) => setDevelopmentDraft({ ...developmentForm, aiEnabled: event.target.value === 'true' })}>
+                    <option value="false">Não</option>
+                    <option value="true">Sim</option>
+                  </select>
+                </label>
+              </fieldset>
+              <button type="submit" disabled={busy || !developmentDraft} className="min-h-11 rounded-2xl bg-ink px-5 font-black text-white disabled:opacity-50">Salvar taxa e atendimento com IA</button>
+            </form>
+          )}
 
           <section className="rounded-[30px] border border-border/90 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.05)] sm:p-6">
             <h3 className="text-lg font-black text-stone-900">Entrega</h3>
