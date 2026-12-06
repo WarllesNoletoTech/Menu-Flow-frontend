@@ -10,10 +10,9 @@ import { useAuth } from '../../components/AuthProvider';
 import { dashboardForRole, loginDestination, type User, safeReturnTo } from '../../lib/auth';
 import { apiUrl } from '../../lib/api';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
-import { commercialWhatsAppUrl, COMMERCIAL_WHATSAPP_MESSAGE } from '../../lib/whatsapp';
+import { commercialWhatsAppUrl } from '../../lib/whatsapp';
 
 const demoUrl = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP);
-const commercialWhatsapp = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP, COMMERCIAL_WHATSAPP_MESSAGE);
 
 export default function LoginPage() {
   const router = useRouter();
@@ -69,8 +68,8 @@ export default function LoginPage() {
       </form>
       <div className="mt-6 space-y-3 rounded-2xl border border-border p-4">
         <p className="font-bold">Tem um estabelecimento?</p>
-        <p className="text-sm text-text-secondary">Conheça o Menu Flow, solicite uma demonstração ou converse com nossa equipe.</p>
-        {commercialWhatsapp && demoUrl ? <div className="flex flex-wrap gap-2"><a className="mf-button mf-button--primary" href={demoUrl} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={19}/> Solicitar demonstração</a><a className="mf-button" href={commercialWhatsapp} target="_blank" rel="noopener noreferrer">Falar pelo WhatsApp</a></div> : <Link className="mf-button mf-button--primary" href="/#contato">Solicitar demonstração e contato</Link>}
+        <p className="text-sm text-text-secondary">Conheça o Menu Flow e solicite uma demonstração com nossa equipe.</p>
+        {demoUrl ? <a className="mf-button mf-button--primary w-full" href={demoUrl} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={19}/> Solicitar demonstração</a> : <Link className="mf-button mf-button--primary w-full" href="/#contato">Solicitar demonstração</Link>}
       </div>
     </AuthFrame>
   );

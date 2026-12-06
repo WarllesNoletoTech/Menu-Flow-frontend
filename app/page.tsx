@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesColumn, ClipboardList, ExternalLink, Mail, MessagesSquare, ShoppingBag, Truck, UsersRound } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesColumn, ClipboardList, Mail, MessagesSquare, ShoppingBag, Truck, UsersRound } from 'lucide-react';
 import Link from 'next/link';
 import { BrandLogo } from '../components/BrandLogo';
 import { Discovery } from '../components/home/Discovery';
@@ -7,7 +7,7 @@ import { Header } from '../components/home/Header';
 import { PublicPricing } from '../components/home/PublicPricing';
 import { LEGAL_CONTACT_EMAIL } from '../components/legal/LegalPage';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
-import { commercialWhatsAppUrl, COMMERCIAL_WHATSAPP_MESSAGE } from '../lib/whatsapp';
+import { commercialWhatsAppUrl } from '../lib/whatsapp';
 
 export const metadata: Metadata = {
   title: { absolute: 'Menu Flow — Seu negócio em movimento' },
@@ -45,7 +45,6 @@ const questions = [
 export default function HomePage() {
   const contactEmail = `mailto:${LEGAL_CONTACT_EMAIL}?subject=${encodeURIComponent('Demonstração do Menu Flow')}`;
   const demoUrl = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP);
-  const whatsapp = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP, COMMERCIAL_WHATSAPP_MESSAGE);
 
   return (
     <main className="min-h-screen bg-background">
@@ -139,8 +138,7 @@ export default function HomePage() {
             <p className="mt-3 leading-relaxed text-[color:var(--mf-silver)]">Converse com a equipe sobre uma demonstração para o seu estabelecimento.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95"><WhatsAppIcon size={19}/> Falar no WhatsApp <ExternalLink size={15} aria-hidden="true" /></a>}
-            <a href={demoUrl ?? contactEmail} target={demoUrl ? "_blank" : undefined} rel={demoUrl ? "noopener noreferrer" : undefined} className={`inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-sm font-bold ${whatsapp ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-lime text-sidebar hover:brightness-95'}`}>{demoUrl ? <WhatsAppIcon size={19}/> : <Mail size={17} aria-hidden="true" />} Solicitar demonstração</a>
+            <a href={demoUrl ?? contactEmail} target={demoUrl ? "_blank" : undefined} rel={demoUrl ? "noopener noreferrer" : undefined} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95">{demoUrl ? <WhatsAppIcon size={19}/> : <Mail size={17} aria-hidden="true" />} Solicitar demonstração</a>
           </div>
         </div>
       </section>
@@ -155,8 +153,11 @@ export default function HomePage() {
           </nav>
         </div>
       </footer>
-      {demoUrl && <a href={demoUrl} target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração pelo WhatsApp" className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full bg-[#128C7E] px-4 py-3 text-sm font-bold text-white shadow-lg ring-1 ring-white/30 hover:bg-[#075E54] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 sm:bottom-7 sm:right-7"><WhatsAppIcon size={28}/><span>Solicitar demonstração</span></a>}
-      {!demoUrl && <a href="#contato" className="fixed bottom-5 right-4 z-40 rounded-full bg-primary px-4 py-3 text-sm font-bold text-white shadow-lg">Solicitar demonstração</a>}
+      {demoUrl && (
+        <a href={demoUrl} target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração pelo WhatsApp" title="Solicitar demonstração pelo WhatsApp" className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-40 grid size-16 place-items-center rounded-full bg-[#25D366] text-white shadow-[0_6px_24px_rgba(0,0,0,0.25)] ring-2 ring-white hover:bg-[#128C7E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#128C7E] sm:bottom-7 sm:right-7 sm:size-[68px]">
+          <WhatsAppIcon size={35} />
+        </a>
+      )}
     </main>
   );
 }
