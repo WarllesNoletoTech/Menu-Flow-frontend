@@ -54,12 +54,25 @@ export default function Page() {
   const [period] = useState(currentBillingMonth);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    request<SubscriptionData>(`/billing/me?period=${period}`, { cache: 'no-store', signal: controller.signal })
-      .then((value) => { if (!controller.signal.aborted) setData(value); })
-      .catch((cause) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Não foi possível carregar sua assinatura.'); });
-    return () => controller.abort();
+    let controller: AbortController | undefined;
+    function refresh() {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
+      request<SubscriptionData>(`/billing/me?period=${period}`, { cache: 'no-store', signal: current.signal })
+        .then(value => { if (!current.signal.aborted) { setData(value); setError(''); } })
+        .catch(cause => { if (!current.signal.aborted) setError(cause instanceof Error ? cause.message : 'Não foi possível carregar sua assinatura.'); });
+    }
+    function refreshVisible() { if (document.visibilityState === 'visible') refresh(); }
+    refresh();
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    const timer = window.setInterval(refreshVisible, 60_000);
+    return () => {
+      controller?.abort(); window.clearInterval(timer);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
   }, [period, request]);
 
   async function downloadInvoice(invoice: Invoice) {
@@ -82,7 +95,7 @@ export default function Page() {
 
   return (
     <section className="mx-auto max-w-7xl space-y-6">
-      <PageHeader title="Minha assinatura" description="Veja a faixa vigente, as mensalidades e os documentos da sua loja." />
+      <PageHeader title="Minha assinatura" description="Veja as faixas vigentes e as mensalidades emitidas. Os valores históricos não são recalculados." />
       <FinanceNavigation scope="merchant" current="/empresa/assinatura" />
       <WeeklyDevelopmentFee request={request} />
       {error && <p role="alert" className="rounded-xl border border-danger/30 px-4 py-3 text-sm font-semibold text-danger">{error}</p>}

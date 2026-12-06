@@ -6,6 +6,8 @@ import { Discovery } from '../components/home/Discovery';
 import { Header } from '../components/home/Header';
 import { PublicPricing } from '../components/home/PublicPricing';
 import { LEGAL_CONTACT_EMAIL } from '../components/legal/LegalPage';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
+import { commercialWhatsAppUrl, COMMERCIAL_WHATSAPP_MESSAGE } from '../lib/whatsapp';
 
 export const metadata: Metadata = {
   title: { absolute: 'Menu Flow — Seu negócio em movimento' },
@@ -36,14 +38,14 @@ const workflow = [
 const questions = [
   { question: 'O cliente precisa criar uma conta para pedir?', answer: 'O cardápio permite concluir pedidos como visitante. A conta do cliente reúne endereços e o histórico dos pedidos vinculados ao perfil.' },
   { question: 'Posso usar minha própria marca no cardápio?', answer: 'Sim. O estabelecimento pode configurar sua logomarca, seus banners e as informações exibidas no cardápio.' },
-  { question: 'Como funciona a mensalidade?', answer: 'A mensalidade do plano padrão usa faixas do faturamento elegível do mês anterior. A configuração do estabelecimento pode definir um plano específico.' },
+  { question: 'Como funciona a mensalidade?', answer: 'A mensalidade do plano padrão usa faixas do faturamento elegível do mês anterior. As faixas vigentes são atualizadas pelo Menu Flow; acordos individuais podem ter um plano específico.' },
   { question: 'O Menu Flow funciona no celular?', answer: 'Você pode abrir o cardápio no navegador. Os painéis do lojista e do garçom também oferecem instalação como aplicativo em dispositivos compatíveis.' },
 ];
 
 export default function HomePage() {
   const contactEmail = `mailto:${LEGAL_CONTACT_EMAIL}?subject=${encodeURIComponent('Demonstração do Menu Flow')}`;
-  const configuredWhatsapp = (process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP ?? '').replace(/\D/g, '');
-  const whatsapp = /^55[1-9]\d{9,10}$/.test(configuredWhatsapp) ? `https://wa.me/${configuredWhatsapp}` : undefined;
+  const demoUrl = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP);
+  const whatsapp = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP, COMMERCIAL_WHATSAPP_MESSAGE);
 
   return (
     <main className="min-h-screen bg-background">
@@ -57,7 +59,7 @@ export default function HomePage() {
             <h1 className="mt-5 max-w-[13ch] text-balance text-[clamp(2.25rem,5.1vw,4.75rem)] font-bold leading-[1.05] tracking-[-0.045em]">Seu negócio em movimento.</h1>
             <p className="mt-5 max-w-[28rem] text-base leading-relaxed text-[color:var(--mf-silver)] sm:mt-7 sm:text-xl xl:text-2xl">Venda mais. Gerencie melhor. Automatize tudo<span className="hidden sm:inline"> com uma plataforma completa para sua operação</span>.</p>
             <div className="mt-7 flex flex-wrap gap-3 sm:mt-9">
-              <a href="#como-funciona" aria-label="Conhecer o Menu Flow" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95 sm:min-h-14 sm:px-6 sm:text-base"><span>Conhecer<span className="hidden sm:inline"> o Menu Flow</span></span> <ArrowRight size={17} aria-hidden="true" /></a>
+              <a href={demoUrl ?? "#contato"} target={demoUrl ? "_blank" : undefined} rel={demoUrl ? "noopener noreferrer" : undefined} aria-label="Solicitar demonstração do Menu Flow" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95 sm:min-h-14 sm:px-6 sm:text-base">{demoUrl && <WhatsAppIcon size={21}/>}<span>Solicitar demonstração</span> <ArrowRight size={17} aria-hidden="true" /></a>
               <a href="#explorar" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white/10 px-5 text-sm font-bold text-white hover:bg-white/20 sm:min-h-14 sm:px-6 sm:text-base">Explorar lojas <ArrowDown size={17} aria-hidden="true" /></a>
             </div>
           </div>
@@ -103,7 +105,7 @@ export default function HomePage() {
         <div className="grid gap-7 lg:grid-cols-[.8fr_1.2fr] lg:gap-12">
           <div>
             <h2 id="workflow-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Do cardápio à operação.</h2>
-            <a href="#contato" className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-primary hover:underline">Solicitar demonstração <ArrowUpRight size={16} aria-hidden="true" /></a>
+            <a href={demoUrl ?? "#contato"} target={demoUrl ? "_blank" : undefined} rel={demoUrl ? "noopener noreferrer" : undefined} className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-primary hover:underline">Solicitar demonstração <ArrowUpRight size={16} aria-hidden="true" /></a>
           </div>
           <ol className="grid gap-3" role="list">
             {workflow.map(({ title, description }, index) => (
@@ -116,7 +118,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <PublicPricing />
+      <PublicPricing contactHref={demoUrl} />
 
       <section aria-labelledby="questions-title" className="mx-auto grid max-w-[1440px] gap-7 px-5 py-12 sm:px-8 lg:grid-cols-[.8fr_1.2fr] lg:gap-12 lg:px-[5%] lg:py-16">
         <h2 id="questions-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Perguntas frequentes.</h2>
@@ -137,8 +139,8 @@ export default function HomePage() {
             <p className="mt-3 leading-relaxed text-[color:var(--mf-silver)]">Converse com a equipe sobre uma demonstração para o seu estabelecimento.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95"><MessagesSquare size={17} aria-hidden="true" /> Falar no WhatsApp <ExternalLink size={15} aria-hidden="true" /></a>}
-            <a href={contactEmail} className={`inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-sm font-bold ${whatsapp ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-lime text-sidebar hover:brightness-95'}`}><Mail size={17} aria-hidden="true" /> Solicitar demonstração</a>
+            {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-sidebar hover:brightness-95"><WhatsAppIcon size={19}/> Falar no WhatsApp <ExternalLink size={15} aria-hidden="true" /></a>}
+            <a href={demoUrl ?? contactEmail} target={demoUrl ? "_blank" : undefined} rel={demoUrl ? "noopener noreferrer" : undefined} className={`inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-sm font-bold ${whatsapp ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-lime text-sidebar hover:brightness-95'}`}>{demoUrl ? <WhatsAppIcon size={19}/> : <Mail size={17} aria-hidden="true" />} Solicitar demonstração</a>
           </div>
         </div>
       </section>
@@ -153,8 +155,8 @@ export default function HomePage() {
           </nav>
         </div>
       </footer>
-      {whatsapp && <a href={`${whatsapp}?text=${encodeURIComponent('Olá! Gostaria de conhecer o Menu Flow e solicitar uma demonstração.')}`} target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração pelo WhatsApp" className="fixed bottom-5 right-4 z-40 flex items-center gap-2 rounded-full bg-[#087b42] px-4 py-3 text-sm font-bold text-white shadow-lg ring-1 ring-white/30 hover:bg-[#066c39] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 sm:bottom-7 sm:right-7"><MessagesSquare size={23} aria-hidden="true"/><span>Solicitar demonstração</span></a>}
-      {!whatsapp && <a href="#contato" className="fixed bottom-5 right-4 z-40 rounded-full bg-primary px-4 py-3 text-sm font-bold text-white shadow-lg">Solicitar demonstração</a>}
+      {demoUrl && <a href={demoUrl} target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração pelo WhatsApp" className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full bg-[#128C7E] px-4 py-3 text-sm font-bold text-white shadow-lg ring-1 ring-white/30 hover:bg-[#075E54] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 sm:bottom-7 sm:right-7"><WhatsAppIcon size={28}/><span>Solicitar demonstração</span></a>}
+      {!demoUrl && <a href="#contato" className="fixed bottom-5 right-4 z-40 rounded-full bg-primary px-4 py-3 text-sm font-bold text-white shadow-lg">Solicitar demonstração</a>}
     </main>
   );
 }

@@ -18,19 +18,37 @@ function revenueLabel(tier: Tier) {
     : `${formatDevelopmentFee(tier.minRevenueCents)} a ${formatDevelopmentFee(tier.maxRevenueCents)}`;
 }
 
-export function PublicPricing() {
+export function PublicPricing({ contactHref }: { contactHref?: string }) {
   const [tiers, setTiers] = useState<Tier[]>();
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void fetch(apiUrl('/public/billing-plan'), { cache: 'no-store', signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error();
-        const plan = await response.json() as { tiers?: Tier[] };
-        if (!controller.signal.aborted) setTiers(Array.isArray(plan.tiers) ? plan.tiers : []);
-      })
-      .catch(() => { if (!controller.signal.aborted) setTiers([]); });
-    return () => controller.abort();
+    let controller: AbortController | undefined;
+    function refresh() {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
+      void fetch(apiUrl('/public/billing-plan'), { cache: 'no-store', signal: current.signal })
+        .then(async response => {
+          if (!response.ok) throw new Error();
+          const plan = await response.json() as { tiers?: Tier[] };
+          if (!current.signal.aborted) {
+            setTiers(Array.isArray(plan.tiers) ? plan.tiers : []);
+            setError(false);
+          }
+        })
+        .catch(() => { if (!current.signal.aborted) { setTiers([]); setError(true); } });
+    }
+    function refreshVisible() { if (document.visibilityState === 'visible') refresh(); }
+    refresh();
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    const timer = window.setInterval(refreshVisible, 30_000);
+    return () => {
+      controller?.abort(); window.clearInterval(timer);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
   }, []);
 
   return (
@@ -39,6 +57,7 @@ export function PublicPricing() {
         <h2 id="pricing-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Mensalidade por faturamento.</h2>
         <p className="mt-3 max-w-2xl text-text-secondary">O plano padrão considera o faturamento elegível do estabelecimento no mês anterior.</p>
         {!tiers && <p role="status" className="mt-6 text-sm text-text-secondary">Consultando as faixas vigentes…</p>}
+        {error && <p role="status" className="mt-4 text-sm text-text-secondary">Não foi possível consultar os preços vigentes. Tente novamente ou fale com nossa equipe.</p>}
         {tiers && (tiers.length ? (
           <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {tiers.map((tier) => (
@@ -49,7 +68,7 @@ export function PublicPricing() {
               </article>
             ))}
           </div>
-        ) : <a href="#contato" className="mt-5 inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-bold text-text-primary hover:border-primary/50">Consultar preços</a>)}
+        ) : <a href={contactHref ?? "#contato"} target={contactHref ? "_blank" : undefined} rel={contactHref ? "noopener noreferrer" : undefined} className="mt-5 inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-bold text-text-primary hover:border-primary/50">Consultar preços</a>)}
       </div>
     </section>
   );

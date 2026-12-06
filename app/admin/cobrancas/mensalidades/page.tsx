@@ -177,7 +177,7 @@ export default function Page() {
       <FinanceNavigation scope="admin" current="/admin/cobrancas/mensalidades" />
       <WeeklyDevelopmentFee request={request} admin />
 
-      <Panel title="Ciclo de cobrança" description="O ciclo mensal usa o faturamento do mês anterior ao mês selecionado.">
+      <Panel title="Ciclo de cobrança" description="O ciclo mensal usa o faturamento do mês anterior. Novas cobranças usam as faixas vigentes; mensalidades já emitidas mantêm o valor original.">
         <div className="flex flex-wrap items-end gap-4">
           <label className="w-full text-sm font-semibold sm:w-48">Mês da cobrança<input type="month" disabled={busy} className="field" value={cycle} onChange={(event) => { if (event.target.value) { setCycle(event.target.value); setPage(1); setList(undefined); } }} /></label>
           <div className="min-w-40 pb-2 text-sm text-text-secondary"><CalendarDays size={16} className="mr-1.5 inline" aria-hidden="true" /> Referência <strong className="ml-1 text-text-primary">{monthLabel(reference)}</strong></div>

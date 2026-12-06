@@ -14,7 +14,7 @@ import { adminCount, moneyCents } from '../../../../lib/admin-analytics';
 type Zone = { _id: string; name: string; coverageType?: 'ALL' | 'SPECIFIC'; fee: number; feeCents?: number; active: boolean };
 type Payment = { _id: string; name: string; method: string; active: boolean };
 type Detail = {
-  establishment: { _id: string; name: string; tradeName?: string; slug: string; city?: string; state?: string; address?: string; mapUrl?: string; pickupInstructions?: string; open?: boolean; blocked?: boolean };
+  establishment: { _id: string; name: string; tradeName?: string; slug: string; city?: string; state?: string; address?: string; mapUrl?: string; pickupInstructions?: string; open?: boolean; blocked?: boolean; billingPlanId?: string; billingPlanMode?: "DEFAULT" | "CUSTOM" };
   owner?: { name: string; email: string } | null;
   settings?: { minimumOrder?: number; preparationMinutes?: number; pickupEnabled?: boolean; deliveryEnabled?: boolean; rappidexEnabled?: boolean; tableServiceEnabled?: boolean; waiterAppEnabled?: boolean; serviceFeePercent?: number; qrOrderingEnabled?: boolean; qrRequireWaiterApproval?: boolean };
   developmentSettings: DevelopmentSettings;
@@ -63,9 +63,33 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const [zone, setZone] = useState<{ id?: string; name: string; fee: string }>({ name: '', fee: '' });
   const [coverageType, setCoverageType] = useState<'ALL' | 'SPECIFIC'>('SPECIFIC');
   const [allFee, setAllFee] = useState('');
+  const [billingPlans, setBillingPlans] = useState<Array<{ _id: string; name: string; active: boolean; isDefault: boolean; tiers: Array<{ minRevenueCents?: number }> }>>();
+  const [billingPlan, setBillingPlan] = useState('');
+  const [billingError, setBillingError] = useState('');
+  const [billingNotice, setBillingNotice] = useState('');
+  const [billingBusy, setBillingBusy] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request<typeof billingPlans>('/billing/plans', {cache:'no-store', signal:controller.signal})
+      .then(value => { if (!controller.signal.aborted) setBillingPlans(value); })
+      .catch(cause => { if (!controller.signal.aborted) setBillingError(cause instanceof Error ? cause.message : 'Não foi possível carregar os modelos.'); });
+    return () => controller.abort();
+  }, [request]);
+
+  async function saveBillingPlan() {
+    setBillingBusy(true); setBillingError(''); setBillingNotice('');
+    try {
+      await request(`/billing/restaurants/${id}`, { method:'PATCH', body:JSON.stringify({billingPlanId:billingPlan}) });
+      setBillingNotice('Modelo de cobrança atualizado. As mensalidades já emitidas foram preservadas.');
+      await loadDetail();
+    } catch (cause) { setBillingError(cause instanceof Error ? cause.message : 'Não foi possível salvar.'); }
+    finally { setBillingBusy(false); }
+  }
 
   const applyDetail = useCallback((data: Detail) => {
     setDetail(data);
+    setBillingPlan(data.establishment.billingPlanMode === "CUSTOM" ? data.establishment.billingPlanId ?? "" : "");
     setConfig({
       minimumOrder: String(data.settings?.minimumOrder ?? 0),
       preparationMinutes: data.settings?.preparationMinutes === undefined ? '' : String(data.settings.preparationMinutes),
@@ -311,6 +335,16 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
                   <div className="mt-2 flex flex-wrap gap-2">{activePayments.length ? activePayments.map(item => <StatusBadge key={item._id} tone="success">{paymentMethodLabel(item.method, item.name)}</StatusBadge>) : <p className="text-sm text-text-secondary">Nenhum meio ativo.</p>}</div>
                 </div>
               </div>
+            </Panel>
+            <Panel title="Modelo de mensalidade" description="O padrão acompanha automaticamente as alterações nas faixas. Escolha um modelo específico apenas para condições comerciais especiais.">
+              <label className="text-sm font-semibold">Modelo aplicado<select className="field" value={billingPlan} disabled={!billingPlans || billingBusy} onChange={event=>{setBillingPlan(event.target.value);setBillingNotice('');}}>
+                <option value="">Padrão vigente {billingPlans?.find(plan=>plan.isDefault && plan.active)?.name ? `— ${billingPlans.find(plan=>plan.isDefault && plan.active)?.name}` : ''}</option>
+                {billingPlans?.filter(plan=>plan.active && plan.tiers?.length && plan.tiers.every(t=>Number.isInteger(t.minRevenueCents))).map(plan=><option key={plan._id} value={plan._id}>{plan.name} (específico)</option>)}
+              </select></label>
+              {detail.establishment.billingPlanId && !detail.establishment.billingPlanMode && <p className="mt-2 text-xs text-text-secondary">Vínculo antigo: {billingPlans?.find(plan=>plan._id===detail.establishment.billingPlanId)?.name ?? detail.establishment.billingPlanId}. A loja segue o padrão vigente; selecione um modelo específico se existir um acordo individual.</p>}
+              {billingError && <p role="alert" className="mt-2 text-sm text-danger">{billingError}</p>}
+              {billingNotice && <p role="status" className="mt-2 text-sm text-success">{billingNotice}</p>}
+              <button type="button" className="mf-button mt-3" disabled={billingBusy || !billingPlans} onClick={()=>void saveBillingPlan()}>{billingBusy?'Salvando…':'Salvar modelo'}</button>
             </Panel>
             <Panel title="Integrações e cobrança">
               <div className="flex flex-wrap items-center gap-2">

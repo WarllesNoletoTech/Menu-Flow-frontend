@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, CircleAlert, LoaderCircle, MessageCircle } from 'lucide-react';
+import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -9,9 +9,11 @@ import { PasswordField } from '../../components/auth/PasswordField';
 import { useAuth } from '../../components/AuthProvider';
 import { dashboardForRole, loginDestination, type User, safeReturnTo } from '../../lib/auth';
 import { apiUrl } from '../../lib/api';
+import { WhatsAppIcon } from '../../components/WhatsAppIcon';
+import { commercialWhatsAppUrl, COMMERCIAL_WHATSAPP_MESSAGE } from '../../lib/whatsapp';
 
-const commercialPhone = (process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP ?? '').replace(/\D/g, '');
-const commercialWhatsapp = /^55[1-9]\d{9,10}$/.test(commercialPhone) ? `https://wa.me/${commercialPhone}` : undefined;
+const demoUrl = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP);
+const commercialWhatsapp = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP, COMMERCIAL_WHATSAPP_MESSAGE);
 
 export default function LoginPage() {
   const router = useRouter();
@@ -68,7 +70,7 @@ export default function LoginPage() {
       <div className="mt-6 space-y-3 rounded-2xl border border-border p-4">
         <p className="font-bold">Tem um estabelecimento?</p>
         <p className="text-sm text-text-secondary">Conheça o Menu Flow, solicite uma demonstração ou converse com nossa equipe.</p>
-        {commercialWhatsapp ? <div className="flex flex-wrap gap-2"><a className="mf-button mf-button--primary" href={`${commercialWhatsapp}?text=${encodeURIComponent('Olá! Gostaria de solicitar uma demonstração do Menu Flow.')}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={17}/> Solicitar demonstração</a><a className="mf-button" href={`${commercialWhatsapp}?text=${encodeURIComponent('Olá! Gostaria de informações sobre o Menu Flow.')}`} target="_blank" rel="noopener noreferrer">Falar pelo WhatsApp</a></div> : <Link className="mf-button mf-button--primary" href="/#contato">Solicitar demonstração e contato</Link>}
+        {commercialWhatsapp && demoUrl ? <div className="flex flex-wrap gap-2"><a className="mf-button mf-button--primary" href={demoUrl} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={19}/> Solicitar demonstração</a><a className="mf-button" href={commercialWhatsapp} target="_blank" rel="noopener noreferrer">Falar pelo WhatsApp</a></div> : <Link className="mf-button mf-button--primary" href="/#contato">Solicitar demonstração e contato</Link>}
       </div>
     </AuthFrame>
   );
