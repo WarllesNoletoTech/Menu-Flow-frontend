@@ -2,6 +2,7 @@
 import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isChatNearBottom } from '../../../lib/chat-scroll';
+import WhatsappAiPreferences from '../../../components/empresa/WhatsappAiPreferences';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 type Settings = { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
@@ -19,7 +20,7 @@ export default function WhatsappPage() {
   useEffect(() => { const showHuman = () => setFilter('human'); if (new URLSearchParams(window.location.search).get('filter') === 'human') showHuman(); window.addEventListener('menu-flow:whatsapp-show-human', showHuman); return () => window.removeEventListener('menu-flow:whatsapp-show-human', showHuman); }, []);
   const [selected,setSelected] = useState(''); const [history,setHistory] = useState<History|null>(null);
   const [reply,setReply] = useState(''); const [error,setError] = useState(''); const [notice,setNotice] = useState('');
-  const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'>('inbox');
+  const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'|'ai'>('inbox');
   const requestId = useRef(''); const active = useRef('');
   const messageViewport = useRef<HTMLDivElement|null>(null);
   const scrollState = useRef<{element:HTMLDivElement|null;conversation:string;follow:boolean}>({element:null,conversation:'',follow:true});
@@ -90,7 +91,9 @@ export default function WhatsappPage() {
     <nav aria-label="Área do WhatsApp" className="mf-card flex flex-wrap gap-2 p-2">
       <button type="button" aria-pressed={tab === 'inbox'} onClick={() => setTab('inbox')} className={tab === 'inbox' ? 'mf-button mf-button--primary' : 'mf-button'}><MessagesSquare size={17} aria-hidden /> Conversas</button>
       <button type="button" aria-pressed={tab === 'settings'} onClick={() => setTab('settings')} className={tab === 'settings' ? 'mf-button mf-button--primary' : 'mf-button'}><Settings2 size={17} aria-hidden /> Respostas automáticas</button>
+      {settings?.aiEnabled&&<button type="button" aria-pressed={tab==='ai'} onClick={()=>setTab('ai')} className={tab==='ai'?'mf-button mf-button--primary':'mf-button'}><Bot size={17}/> Inteligência artificial</button>}
     </nav>
+    {tab==='ai'&&settings?.aiEnabled&&<WhatsappAiPreferences request={request}/>}
 
     {tab === 'settings' && (!settings ? <LoadingState label="Carregando preferências" blocks={2} /> :
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,.7fr)]">
