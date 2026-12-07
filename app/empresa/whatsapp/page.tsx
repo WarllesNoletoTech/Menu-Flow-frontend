@@ -1,11 +1,12 @@
 'use client';
 import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isChatNearBottom } from '../../../lib/chat-scroll';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 type Settings = { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
-type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string };
-type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string };
+type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string; sessionClosedAt?:string; sessionClosedReason?:string };
+type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string; mediaKind?:string; transcriptionStatus?:string; audioSeconds?:number };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
 const sourceLabels: Record<string,string> = {AI:'IA',RULE:'Robô convencional / regra',FALLBACK:'Resposta de contingência',MANUAL:'Atendimento humano'};
 const statusLabels: Record<string,string> = { pending:'Na fila', sending:'Enviando', sent:'Enviada à Meta', delivered:'Entregue', read:'Lida', failed:'Falhou', unknown:'Envio sem confirmação', cancelled:'Cancelada', received:'Recebida' };
@@ -14,12 +15,32 @@ export default function WhatsappPage() {
   const [settings,setSettings] = useState<Settings|null>(null); const [list,setList] = useState<Conversation[]>([]);
   const [inboxLoaded, setInboxLoaded] = useState(false);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'human' | 'auto' | 'paused'>('all');
+  const [filter, setFilter] = useState<'all' | 'human' | 'auto' | 'paused' | 'closed'>('all');
   useEffect(() => { const showHuman = () => setFilter('human'); if (new URLSearchParams(window.location.search).get('filter') === 'human') showHuman(); window.addEventListener('menu-flow:whatsapp-show-human', showHuman); return () => window.removeEventListener('menu-flow:whatsapp-show-human', showHuman); }, []);
   const [selected,setSelected] = useState(''); const [history,setHistory] = useState<History|null>(null);
   const [reply,setReply] = useState(''); const [error,setError] = useState(''); const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'>('inbox');
   const requestId = useRef(''); const active = useRef('');
+  const messageViewport = useRef<HTMLDivElement|null>(null);
+  const scrollState = useRef<{element:HTMLDivElement|null;conversation:string;follow:boolean}>({element:null,conversation:'',follow:true});
+  const [hasNewMessages,setHasNewMessages] = useState(false);
+  const lastMessageId=useRef('');
+  const jumpToLatest = useCallback(() => {
+    const el=messageViewport.current;if(!el)return;
+    scrollState.current.follow=true;el.scrollTop=el.scrollHeight;setHasNewMessages(false);
+  },[]);
+  useLayoutEffect(()=>{
+    const el=messageViewport.current;
+    if(!el||tab!=='inbox'||!history||history.conversation._id!==selected)return;
+    const latest=history.messages.at(-1)?._id||'';
+    const state=scrollState.current;
+    if(state.element!==el||state.conversation!==selected){
+      scrollState.current={element:el,conversation:selected,follow:true};lastMessageId.current=latest;jumpToLatest();return;
+    }
+    if(state.follow)jumpToLatest();
+    else if(latest!==lastMessageId.current)setHasNewMessages(true);
+    lastMessageId.current=latest;
+  },[history,selected,tab,jumpToLatest]);
   const loadList = useCallback(async () => { setList(await request<Conversation[]>('/whatsapp/conversations',{cache:'no-store'})); setInboxLoaded(true); },[request]);
   useEffect(() => { let cancelled=false; void request<Settings>('/whatsapp/settings',{cache:'no-store'}).then(v=>{if(!cancelled)setSettings(v)}).catch(e=>{if(!cancelled)setError(e.message)}); return()=>{cancelled=true}; },[request]);
   useEffect(() => { void loadList().catch(e=>setError(e.message)); const timer=setInterval(()=>{void loadList().catch(e=>setError(e.message))},10000);return()=>clearInterval(timer); },[loadList]);
@@ -36,16 +57,16 @@ export default function WhatsappPage() {
   async function send(e: FormEvent) {
     e.preventDefault();if(!reply.trim()||!selected||busy)return;const cid=selected;setBusy(true);setError('');setNotice('');
     if(!requestId.current)requestId.current=crypto.randomUUID();
-    try{await request(`/whatsapp/conversations/${cid}/messages`,{method:'POST',body:JSON.stringify({text:reply,requestId:requestId.current})});if(active.current===cid){setReply('');requestId.current='';const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);}await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar.')}finally{setBusy(false)}
+    try{await request(`/whatsapp/conversations/${cid}/messages`,{method:'POST',body:JSON.stringify({text:reply,requestId:requestId.current})});if(active.current===cid){setReply('');requestId.current='';const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid){scrollState.current.follow=true;setHistory(result);}}await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar.')}finally{setBusy(false)}
   }
   async function mode(human:boolean) {
     const cid=selected;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{setBusy(false)}
   }
-  const pending = list.filter(conversation => conversation.human && !conversation.optedOut && conversation.handoffRequestedAt).length;
-  const automatic = list.filter(conversation => !conversation.human && !conversation.optedOut).length;
+  const pending = list.filter(conversation => !conversation.sessionClosedAt && conversation.human && !conversation.optedOut && conversation.handoffRequestedAt).length;
+  const automatic = list.filter(conversation => !conversation.sessionClosedAt && !conversation.human && !conversation.optedOut).length;
   const query = search.trim().toLocaleLowerCase('pt-BR');
   const visible = list.filter(conversation => {
-    const mode = conversation.optedOut ? 'paused' : conversation.human ? 'human' : 'auto';
+    const mode = conversation.sessionClosedAt ? 'closed' : conversation.optedOut ? 'paused' : conversation.human ? 'human' : 'auto';
     return (filter === 'all' || mode === filter)
       && (!query || [conversation.customerName, conversation.customerPhone, conversation.lastText].some(value => value?.toLocaleLowerCase('pt-BR').includes(query)));
   });
@@ -93,7 +114,7 @@ export default function WhatsappPage() {
           </ol>
           <p className="mt-4 break-all rounded-lg bg-background p-3 text-sm">{settings.menuUrl || 'Link disponível após configuração do servidor.'}</p>
           <p className="mt-4 text-sm text-text-secondary">O cliente pode escrever <b>MENU</b> para retomar o automático ou <b>SAIR</b> para pausar as mensagens.</p>
-          <p className="mt-3 text-sm text-text-secondary">As mensagens padrão são aplicadas automaticamente; escreva naturalmente para pedir ajuda. Áudios e imagens são encaminhados ao atendimento humano e aparecem como aviso de anexo.</p>
+          <p className="mt-3 text-sm text-text-secondary">As mensagens padrão são aplicadas automaticamente; escreva naturalmente para pedir ajuda. A IA interpreta mensagens de voz Ogg/Opus de até 2 minutos e responde por texto. Áudios não compreendidos e imagens são encaminhados à equipe. Conversas sem pedido em andamento encerram após 1 hora sem mensagem; pedidos em andamento ficam abertos até sua conclusão.</p>
         </Panel>
       </div>
     )}
@@ -104,7 +125,7 @@ export default function WhatsappPage() {
           <h2 className="font-extrabold">Caixa de entrada</h2>
           <input aria-label="Buscar conversa" className="field !mt-0" placeholder="Buscar conversa…" value={search} onChange={event => setSearch(event.target.value)} />
           <select aria-label="Filtrar conversas" className="field !mt-0" value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
-            <option value="all">Todas as conversas</option><option value="human">Atendimento humano</option><option value="auto">Automáticas</option><option value="paused">Pausadas</option>
+            <option value="all">Todas as conversas</option><option value="human">Atendimento humano</option><option value="auto">Automáticas</option><option value="paused">Pausadas</option><option value="closed">Encerradas</option>
           </select>
         </div>
         <div className="max-h-[32rem] divide-y divide-border overflow-y-auto">
@@ -112,28 +133,34 @@ export default function WhatsappPage() {
             visible.map(conversation => <button key={conversation._id} type="button" aria-pressed={selected === conversation._id} onClick={() => setSelected(conversation._id)} className={(selected === conversation._id ? 'bg-primary/10 ' : 'hover:bg-background ') + 'block w-full min-w-0 p-4 text-left'}>
               <span className="flex items-center gap-3"><span className="mf-icon-box shrink-0" aria-hidden><UserRound size={18} /></span><span className="min-w-0"><strong className="block truncate">{conversation.customerName || conversation.customerPhone}</strong><small className="block truncate text-text-secondary">{conversation.customerPhone}</small></span></span>
               <span className="mt-2 block truncate text-sm text-text-secondary">{conversation.lastText}</span>
-              <span className="mt-2 block"><StatusBadge tone={conversation.optedOut ? 'neutral' : conversation.human ? 'info' : 'success'}>{conversation.optedOut ? 'Cliente pausou' : conversation.human ? conversation.handoffRequestedAt ? 'Aguardando atendente' : 'Humano' : 'Automático'}</StatusBadge></span>
+              <span className="mt-2 block"><StatusBadge tone={conversation.sessionClosedAt || conversation.optedOut ? 'neutral' : conversation.human ? 'info' : 'success'}>{conversation.sessionClosedAt ? 'Encerrado' : conversation.optedOut ? 'Cliente pausou' : conversation.human ? conversation.handoffRequestedAt ? 'Aguardando atendente' : 'Humano' : 'Automático'}</StatusBadge></span>
             </button>)
           }
         </div>
       </aside>
       <div className={(selected ? 'flex ' : 'hidden lg:flex ') + 'min-w-0 flex-col lg:min-h-[34rem]'}>
         {selected && <div className="border-b border-border p-3 lg:hidden"><button type="button" className="mf-button" onClick={() => setSelected('')}><ArrowLeft size={17} aria-hidden /> Conversas</button></div>}
-        {!selected ? <div className="m-auto"><EmptyState title="Selecione uma conversa" description="Escolha uma conversa para consultar mensagens ou responder." /></div> : !history ? <p role="status" className="p-5 text-sm text-text-secondary">Carregando conversa…</p> : <>
+        {!selected ? <div className="m-auto"><EmptyState title="Selecione uma conversa" description="Escolha uma conversa para consultar mensagens ou responder." /></div> : !history || history.conversation._id!==selected ? <p role="status" className="p-5 text-sm text-text-secondary">Carregando conversa…</p> : <>
           <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <div className="min-w-0"><h2 className="break-words font-extrabold">{history.conversation.customerName || history.conversation.customerPhone}</h2><p className="text-sm text-text-secondary">{history.conversation.customerPhone}</p></div>
-            <button type="button" disabled={busy || history.conversation.optedOut} onClick={() => void mode(!!history.conversation.handoffRequestedAt || !history.conversation.human)} className="mf-button">{history.conversation.human && !history.conversation.handoffRequestedAt ? 'Devolver ao automático' : 'Assumir atendimento'}</button>
+            <button type="button" disabled={busy || history.conversation.optedOut || !!history.conversation.sessionClosedAt} onClick={() => void mode(!!history.conversation.handoffRequestedAt || !history.conversation.human)} className="mf-button">{history.conversation.sessionClosedAt ? 'Encerrado' : history.conversation.human && !history.conversation.handoffRequestedAt ? 'Devolver ao automático' : 'Assumir atendimento'}</button>
           </header>
-          <div aria-live="polite" className="flex max-h-[25rem] min-h-36 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4">
-            {history.messages.map(message => <article key={message._id} className={(message.direction === 'OUT' ? 'self-end bg-primary/10' : 'border border-border bg-surface') + ' max-w-[90%] rounded-xl p-3 text-sm sm:max-w-[82%]'}>
+          <div ref={messageViewport} aria-live="polite" aria-label="Mensagens da conversa" onScroll={event=>{
+            const el=event.currentTarget;
+            if(scrollState.current.element!==el)return;
+            const follow=isChatNearBottom(el);scrollState.current.follow=follow;if(follow)setHasNewMessages(false);
+          }} className="flex max-h-[25rem] min-h-36 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4">
+            {history.messages.map(message => <article key={message._id} className={(message.direction === 'OUT' ? 'self-end bg-primary/10' : 'border border-border bg-surface') + ' shrink-0 max-w-[90%] rounded-xl p-3 text-sm sm:max-w-[82%]'}>
+              {message.mediaKind==='audio'&&<p className="mb-1 text-xs font-semibold text-text-secondary">🎙️ {message.transcriptionStatus==='TRANSCRIBED'?'Áudio transcrito':message.transcriptionStatus==='UNAVAILABLE'?'Áudio sem transcrição — consultar WhatsApp':'Áudio recebido'}{message.audioSeconds?` · ${Math.ceil(message.audioSeconds)}s`:''}</p>}
               <p className="whitespace-pre-wrap break-words">{message.text}</p>
               <p className="mt-2 text-xs text-text-secondary">{new Date(message.createdAt).toLocaleString('pt-BR')} · {statusLabels[message.status] || message.status}</p>
               {message.source && sourceLabels[message.source] && <p className="mt-1 text-xs text-text-secondary">{sourceLabels[message.source]}</p>}
               {message.error && <p className="mt-1 text-xs text-danger">{message.error}</p>}
             </article>)}
           </div>
+          {hasNewMessages&&<div className="flex justify-center border-t border-border p-2"><button type="button" className="mf-button" onClick={jumpToLatest}>↓ Novas mensagens</button></div>}
           <form onSubmit={send} className="border-t border-border p-4">
-            {!history.canReply && <p className="mb-2 text-sm text-warning">{history.conversation.optedOut ? 'O cliente pausou as mensagens. Aguarde ele enviar MENU.' : 'A janela de 24 horas encerrou. Aguarde uma nova mensagem do cliente.'}</p>}
+            {!history.canReply && <p className="mb-2 text-sm text-warning">{history.conversation.sessionClosedAt ? `Atendimento encerrado ${history.conversation.sessionClosedReason==='ORDER_COMPLETED'?'após a conclusão do pedido':history.conversation.sessionClosedReason==='ORDER_ENDED'?'após o encerramento do pedido':'por inatividade'}. Aguarde nova mensagem do cliente.` : history.conversation.optedOut ? 'O cliente pausou as mensagens. Aguarde ele enviar MENU.' : 'A janela de 24 horas encerrou. Aguarde uma nova mensagem do cliente.'}</p>}
             <label className="sr-only" htmlFor="whatsapp-reply">Sua resposta</label>
             <textarea id="whatsapp-reply" rows={2} maxLength={4000} className="field" value={reply} disabled={busy || !history.canReply || !settings?.connected} onChange={event => { setReply(event.target.value); requestId.current = ''; }} placeholder="Digite sua resposta…"/>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-text-secondary">Responder pausa o robô nesta conversa. Histórico disponível por 30 dias.</p><button className="mf-button mf-button--primary" disabled={busy || !history.canReply || !reply.trim() || !settings?.connected}><Send size={17} aria-hidden />{busy ? 'Enviando…' : 'Enviar'}</button></div>
