@@ -26,6 +26,9 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
   const session = scope === 'CUSTOMER' ? getCustomerSession() : getSession();
   if (!session) throw new ApiError(fallback[401], 401);
 
+  const isCurrent = () => (scope === 'CUSTOMER' ? getCustomerSession() : getSession())?.accessToken === session.accessToken;
+  const assertCurrent = () => { if (!isCurrent()) throw new ApiError('A sessão mudou durante a operação. Atualize a página.'); };
+
   let response: Response;
   try {
     response = await fetch(apiUrl(path), {
@@ -41,10 +44,12 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
       },
     });
   } catch {
+    assertCurrent();
     throw new ApiError('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
   }
 
   const result = await response.json().catch(() => null) as (T & { message?: string | string[] }) | null;
+  assertCurrent();
   if (!response.ok) {
     if (response.status === 401) {
       if (scope === 'CUSTOMER') clearCustomerSession();

@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadFinancePdf, money, financeDate } from '../../lib/finance-display';
 import { buildWhatsAppUrl } from '../../lib/whatsapp';
 import { Dialog, EmptyState, Panel, StatusBadge } from '../ui/dashboard';
@@ -22,11 +22,31 @@ function PaymentSnapshot({ pixKey, pixReceiverName }: { pixKey?: string; pixRece
 
 export function WeeklyDevelopmentFee({request,admin=false}:{request:Request;admin?:boolean}) {
  const [data,setData]=useState<Data>(); const [page,setPage]=useState(1); const [week,setWeek]=useState(()=>admin?lastWeek():''); const [status,setStatus]=useState(''); const [selected,setSelected]=useState<Row>(); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [notice,setNotice]=useState('');
- const load=useCallback(async(signal?:AbortSignal)=>{const result=await request<Data>(`${base}?page=${page}${week?'&week='+encodeURIComponent(week):''}${status?'&status='+encodeURIComponent(status):''}`,{cache:'no-store',signal});if(!signal?.aborted)setData(result);},[request,page,week,status]);
- useEffect(()=>{const controller=new AbortController();setError('');setData(undefined);void load(controller.signal).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Falha ao consultar.');});const timer=window.setInterval(()=>void load(controller.signal).catch(()=>{}),60000);return()=>{controller.abort();window.clearInterval(timer);};},[load]);
- async function action(path:string,body:object,method='PATCH'){setBusy(true);setError('');setNotice('');try{const result=await request<{busy?:boolean;processed?:number}>(path,{method,body:JSON.stringify(body)});setSelected(undefined);await load();setNotice(method==='POST'?(result.busy?'Apuração já em andamento.':`${result.processed??0} pedidos verificados neste lote. Os demais serão processados automaticamente.`):'Operação registrada.');}catch(e){setError(e instanceof Error?e.message:'Falha na operação.');}finally{setBusy(false);}}
+ const refreshRef = useRef<() => Promise<void>>(async () => {});
+ useEffect(() => {
+  let disposed = false;
+  let controller: AbortController | undefined;
+  async function load() {
+   if (disposed) return;
+   controller?.abort();
+   const current = new AbortController();
+   controller = current;
+   try {
+    const result = await request<Data>(`${base}?page=${page}${week?'&week='+encodeURIComponent(week):''}${status?'&status='+encodeURIComponent(status):''}`, {cache:'no-store', signal:current.signal});
+    if (!disposed && !current.signal.aborted) { setData(result); setError(''); }
+   } catch (e) {
+    if (!disposed && !current.signal.aborted) setError(e instanceof Error?e.message:'Falha ao consultar.');
+   } finally { if (controller === current) controller = undefined; }
+  }
+  refreshRef.current = load;
+  setError(''); setData(undefined);
+  void load();
+  const timer = window.setInterval(() => { if (!controller && document.visibilityState === 'visible') void load(); }, 60000);
+  return () => { disposed = true; controller?.abort(); window.clearInterval(timer); };
+ }, [request,page,week,status]);
+ async function action(path:string,body:object,method='PATCH'){setBusy(true);setError('');setNotice('');try{const result=await request<{busy?:boolean;processed?:number}>(path,{method,body:JSON.stringify(body)});setSelected(undefined);await refreshRef.current();setNotice(method==='POST'?(result.busy?'Apuração já em andamento.':`${result.processed??0} pedidos verificados neste lote. Os demais serão processados automaticamente.`):'Operação registrada.');}catch(e){setError(e instanceof Error?e.message:'Falha na operação.');}finally{setBusy(false);}}
  async function detail(id:string){setBusy(true);setError('');try{setSelected(await request<Row>(`${base}/${id}`,{cache:'no-store'}));}catch(e){setError(e instanceof Error?e.message:'Falha ao consultar.');}finally{setBusy(false);}}
- function refresh(){void load().catch(e=>setError(e instanceof Error?e.message:'Falha ao consultar.'));}
+ function refresh(){void refreshRef.current();}
 
  const pendingAmount = useMemo(() => (data?.summary.find(s=>s._id==='pending')?.amountCents ?? 0) + (data?.summary.find(s=>s._id==='overdue')?.amountCents ?? 0), [data]);
  const paidAmount = useMemo(() => data?.summary.find(s=>s._id==='paid')?.amountCents ?? 0, [data]);

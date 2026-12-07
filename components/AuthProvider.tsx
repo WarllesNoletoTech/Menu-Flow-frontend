@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   AuthSession,
   clearCustomerSession,
@@ -43,7 +43,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [customerLoading, setCustomerLoading] = useState(true);
   const [customerAuthError, setCustomerAuthError] = useState('');
 
+  const staffRevision = useRef(0);
+  const customerRevision = useRef(0);
+
   const refresh = useCallback(async () => {
+    const revision = ++staffRevision.current;
     const session = getSession();
     if (!session) {
       setUser(null);
@@ -54,23 +58,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError('');
     try {
       const verified = await authenticatedRequest<User>('/auth/me', undefined, 'STAFF');
+      if (revision !== staffRevision.current || getSession()?.accessToken !== session.accessToken) return;
       if (verified.role === 'CUSTOMER') throw new ApiError('Sessão operacional inválida.', 401);
       saveSession({ ...session, user: verified });
       setUser(verified);
       void syncStaffPushIfAllowed();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+      if (revision !== staffRevision.current) return;
+      const current = getSession();
+      if (current && current.accessToken !== session.accessToken) return;
+      if (!current || (error instanceof ApiError && error.status === 401)) {
         clearSession();
         setUser(null);
       } else {
         setAuthError(error instanceof Error ? error.message : 'Não foi possível validar a sessão agora.');
       }
     } finally {
-      setLoading(false);
+      if (revision === staffRevision.current) setLoading(false);
     }
   }, []);
 
   const refreshCustomer = useCallback(async () => {
+    const revision = ++customerRevision.current;
     const session = getCustomerSession();
     if (!session) {
       setCustomerUser(null);
@@ -81,18 +90,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCustomerAuthError('');
     try {
       const verified = await authenticatedRequest<User>('/auth/me', undefined, 'CUSTOMER');
+      if (revision !== customerRevision.current || getCustomerSession()?.accessToken !== session.accessToken) return;
       if (verified.role !== 'CUSTOMER') throw new ApiError('Sessão de cliente inválida.', 401);
       saveCustomerSession({ ...session, user: verified });
       setCustomerUser(verified);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+      if (revision !== customerRevision.current) return;
+      const current = getCustomerSession();
+      if (current && current.accessToken !== session.accessToken) return;
+      if (!current || (error instanceof ApiError && error.status === 401)) {
         clearCustomerSession();
         setCustomerUser(null);
       } else {
         setCustomerAuthError(error instanceof Error ? error.message : 'Não foi possível validar a sessão do cliente agora.');
       }
     } finally {
-      setCustomerLoading(false);
+      if (revision === customerRevision.current) setCustomerLoading(false);
     }
   }, []);
 
@@ -103,6 +116,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginCustomer = useCallback((session: AuthSession) => {
     if (session.user.role !== 'CUSTOMER') return;
+    customerRevision.current++;
+    setCustomerLoading(false);
     saveCustomerSession(session);
     setCustomerAuthError('');
     setCustomerUser(session.user);
@@ -115,6 +130,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginCustomer(session);
       return;
     }
+    staffRevision.current++;
+    setLoading(false);
     saveSession(session);
     setAuthError('');
     setUser(session.user);
@@ -122,6 +139,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loginCustomer]);
 
   const logout = useCallback(() => {
+    staffRevision.current++;
+    setLoading(false);
     const session = getSession();
     if (session?.accessToken) void detachPushSubscriptionOnLogout(session.accessToken);
     clearSession();
@@ -130,6 +149,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logoutCustomer = useCallback(() => {
+    customerRevision.current++;
+    setCustomerLoading(false);
     // Importante: não desinscreve Push, pois a assinatura pode pertencer ao
     // lojista/admin logado no mesmo aparelho.
     clearCustomerSession();

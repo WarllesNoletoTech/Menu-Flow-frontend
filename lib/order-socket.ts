@@ -10,19 +10,24 @@ type Socket = { on: (event: string, callback: (value: unknown) => void) => void;
 
 export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: unknown) => void, scope: AuthScope = 'STAFF') {
   useEffect(() => {
-    const token = (scope === 'CUSTOMER' ? getCustomerSession() : getSession())?.accessToken;
+    const readToken = () => (scope === 'CUSTOMER' ? getCustomerSession() : getSession())?.accessToken;
+    const token = readToken();
     if (!token) return;
     let socket: Socket | undefined;
     let cancelled = false;
     const connect = () => {
-      if (cancelled || !window.io) return;
+      if (cancelled || !window.io || readToken() !== token) return;
       const sameOrigin = API_BASE_URL.startsWith('/') && !API_BASE_URL.startsWith('//');
       socket = window.io(sameOrigin ? window.location.origin : API_BASE_URL, {
         auth: { token }, transports: ['websocket', 'polling'],
         ...(sameOrigin && { path: `${API_BASE_URL}/socket.io` }),
       });
-      socket.on('order.created', value => onEvent('created', value));
-      socket.on('order.updated', value => onEvent('updated', value));
+      const receive = (event: 'created' | 'updated', value: unknown) => {
+        if (cancelled || readToken() !== token) { socket?.disconnect(); return; }
+        onEvent(event, value);
+      };
+      socket.on('order.created', value => receive('created', value));
+      socket.on('order.updated', value => receive('updated', value));
     };
     if (window.io) connect();
     else {
