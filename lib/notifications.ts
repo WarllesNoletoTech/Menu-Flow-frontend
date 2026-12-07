@@ -5,6 +5,7 @@ import {
   identifyCurrentStaffInOneSignal,
   logoutOperationalOneSignal,
   oneSignalPushState,
+  oneSignalAppId,
   optInCurrentStaff,
   optOutCurrentDevice,
 } from './onesignal';
@@ -21,6 +22,7 @@ export type NotificationSettingsResponse = NotificationPreferences & {
   publicKey: string | null;
   pushAvailable: boolean;
   provider?: 'onesignal';
+  oneSignalAppId?: string;
 };
 
 export const defaultNotificationPreferences: NotificationPreferences = {
@@ -29,6 +31,11 @@ export const defaultNotificationPreferences: NotificationPreferences = {
   orderCancelled: true,
   orderStatus: false,
 };
+
+const DISABLED_KEY = 'menu-flow.onesignal-device-disabled.v1';
+function deviceDisabled() { try { return localStorage.getItem(DISABLED_KEY) === '1'; } catch { return false; } }
+function setDeviceDisabled(value: boolean) { try { if(value) localStorage.setItem(DISABLED_KEY, '1'); else localStorage.removeItem(DISABLED_KEY); } catch { /* storage can be unavailable */ } }
+function checkApp(settings: NotificationSettingsResponse) { if (settings.oneSignalAppId && settings.oneSignalAppId !== oneSignalAppId()) throw new Error('O App ID do OneSignal no frontend difere do backend. Verifique NEXT_PUBLIC_ONESIGNAL_APP_ID e ONESIGNAL_APP_ID.'); }
 
 const DEVICE_ID_KEY = 'menu-flow.onesignal-device-id.v1';
 
@@ -89,6 +96,7 @@ export async function requestNotificationPermission() {
 }
 
 export async function hasActivePushSubscription() {
+  if (deviceDisabled()) return false;
   try {
     const state = await oneSignalPushState();
     return state.supported && state.permission && state.optedIn && Boolean(state.subscriptionId);
@@ -103,6 +111,7 @@ export async function hasActivePushSubscription() {
  * entrega não depende de o painel estar aberto nem do socket do navegador.
  */
 export async function ensureCurrentDeviceSubscription(_publicKey?: string | null) {
+  if (deviceDisabled()) return false;
   await identifyCurrentStaffInOneSignal();
   let active = await hasActivePushSubscription();
   if (!active && notificationPermission() === 'granted') {
@@ -112,17 +121,25 @@ export async function ensureCurrentDeviceSubscription(_publicKey?: string | null
   return saveCurrentOneSignalSubscription();
 }
 
-export async function subscribeCurrentDevice(_publicKey?: string | null) {
+export async function subscribeCurrentDevice(settings?: NotificationSettingsResponse) {
+  if (settings) checkApp(settings);
+  if (notificationPermission() === 'default') {
+    // Solicite a permissão diretamente no clique, antes de aguardar rede/SDK.
+    const permission = await requestNotificationPermission();
+    if (permission !== 'granted') throw new Error('Permissão não concedida. Libere notificações nas configurações do navegador.');
+  }
   const enabled = await optInCurrentStaff();
   if (!enabled) throw new Error('Não foi possível ativar as notificações push neste dispositivo.');
   const saved = await saveCurrentOneSignalSubscription();
   if (!saved) throw new Error('O OneSignal não confirmou a inscrição deste dispositivo. Tente novamente.');
+  setDeviceDisabled(false);
   return true;
 }
 
 export async function unsubscribeCurrentDevice() {
   const state = await oneSignalPushState().catch(() => null);
   await optOutCurrentDevice();
+  setDeviceDisabled(true);
   await removeCurrentOneSignalSubscription(state?.subscriptionId);
   return true;
 }
@@ -142,10 +159,11 @@ export async function syncStaffPushIfAllowed() {
     // Vincula a sessão operacional ao External ID do OneSignal primeiro. Assim a
     // inscrição continua pertencendo ao lojista/admin mesmo se a leitura das
     // preferências do backend falhar momentaneamente.
-    await identifyCurrentStaffInOneSignal();
     const settings = await getNotificationPreferences();
     if (!settings.pushAvailable) return false;
-    if (!settings.enabled) return false;
+    checkApp(settings);
+    await identifyCurrentStaffInOneSignal();
+    if (!settings.enabled || deviceDisabled()) return false;
     let active = await hasActivePushSubscription();
     if (!active && notificationPermission() === 'granted') {
       active = await optInCurrentStaff();

@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { apiUrl } from '../../lib/api';
+const imageSrc = (value: string) => value.startsWith('/public/home-banners/') ? apiUrl(value) : value;
 
 export type PublicHomeBanner = { id: string; title?: string; description?: string; desktopImageUrl: string; mobileImageUrl: string; targetUrl?: string | null };
 
@@ -22,8 +24,8 @@ export function HomeBannerCarousel({ banners }: { banners: PublicHomeBanner[] })
   const banner = banners[current] ?? banners[0];
   const picture = (
     <picture className="block h-full w-full">
-      <source media="(max-width: 767px)" srcSet={banner.mobileImageUrl || banner.desktopImageUrl} />
-      <img src={banner.desktopImageUrl} alt={banner.title || 'Banner promocional Menu Flow'} draggable={false} className="h-full w-full object-cover" />
+      <source media="(max-width: 767px)" srcSet={imageSrc(banner.mobileImageUrl || banner.desktopImageUrl)} />
+      <img src={imageSrc(banner.desktopImageUrl)} alt={banner.title || 'Banner promocional Menu Flow'} draggable={false} className="h-full w-full object-cover" />
     </picture>
   );
   const move = (direction: number) => { setPaused(true); setCurrent((value) => (value + direction + banners.length) % banners.length); };

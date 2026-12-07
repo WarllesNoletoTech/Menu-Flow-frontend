@@ -3,6 +3,7 @@
 import { BadgePercent, CalendarDays, ClipboardList, History, Save, WalletCards } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
+import { WeeklyDevelopmentFee } from '../../../components/finance/WeeklyDevelopmentFee';
 import { FinanceNavigation } from '../../../components/finance/FinanceNavigation';
 import { ChartCard } from '../../../components/ui/charts';
 import { DataTable, EmptyState, MetricCard, PageHeader, Pagination, Panel } from '../../../components/ui/dashboard';
@@ -144,6 +145,7 @@ export default function Page() {
     <section className="mx-auto max-w-7xl space-y-6">
       <PageHeader title="Taxa de desenvolvimento" description="Configure o valor por pedido e acompanhe as taxas registradas nos pedidos concluídos." />
       <FinanceNavigation scope="admin" current="/admin/taxa-de-desenvolvimento" />
+      <WeeklyDevelopmentFee request={request} admin />
 
       <Panel title="Período de apuração" description="Os valores registrados correspondem ao momento da conclusão de cada pedido.">
         <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); changeRange(); }}>
@@ -189,21 +191,12 @@ export default function Page() {
         ) : !summaryLoading && !summaryError && <EmptyState title="Nenhuma taxa no período" description="Taxas registradas aparecem após a conclusão dos pedidos." />}
       </Panel>
 
-      <div className="grid items-start gap-4 xl:grid-cols-2">
         <Panel title="Registro semanal" description="Agrupado de terça a segunda, limitado ao período selecionado.">
           <DataTable caption="Taxas registradas por semana">
             <thead><tr><th scope="col">Semana</th><th scope="col" className="text-right">Pedidos</th><th scope="col" className="text-right">Registrado</th></tr></thead>
             <tbody>{weekly.map((week) => <tr key={week.start}><td>{dayLabel(week.start)} a {dayLabel(week.end)}</td><td className="text-right tabular-nums">{count.format(week.orderCount)}</td><td className="whitespace-nowrap text-right font-semibold tabular-nums">{money(week.amountCents)}</td></tr>)}</tbody>
           </DataTable>
         </Panel>
-        <Panel title="Repasses" description="A plataforma ainda não registra a liquidação das taxas.">
-          <dl className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-border p-4"><dt className="text-sm text-text-secondary">Pendentes de repasse</dt><dd className="mt-1 font-semibold">Indisponível</dd></div>
-            <div className="rounded-xl border border-border p-4"><dt className="text-sm text-text-secondary">Recebidos</dt><dd className="mt-1 font-semibold">Indisponível</dd></div>
-          </dl>
-        </Panel>
-      </div>
-
       {settings && <Panel title="Histórico de alterações" actions={<History size={20} aria-hidden="true" />}>
         {settings.history.length ? (
           <DataTable caption="Alterações no valor global da taxa">

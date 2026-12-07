@@ -42,6 +42,8 @@ export function oneSignalAppId() {
   return process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID?.trim() || DEFAULT_ONESIGNAL_APP_ID;
 }
 
+function browserGranted() { return typeof Notification !== 'undefined' && Notification.permission === 'granted'; }
+
 function safariWebId() {
   return process.env.NEXT_PUBLIC_ONESIGNAL_SAFARI_WEB_ID?.trim() || DEFAULT_SAFARI_WEB_ID;
 }
@@ -49,8 +51,8 @@ function safariWebId() {
 function ensureScript() {
   if (typeof window === 'undefined') return Promise.resolve();
   window.OneSignalDeferred = window.OneSignalDeferred || [];
-  if (document.getElementById(ONESIGNAL_SCRIPT_ID)) return Promise.resolve();
   if (scriptPromise) return scriptPromise;
+  if (document.getElementById(ONESIGNAL_SCRIPT_ID)) return Promise.resolve();
 
   scriptPromise = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
@@ -58,7 +60,7 @@ function ensureScript() {
     script.src = ONESIGNAL_SCRIPT_URL;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Não foi possível carregar o serviço de notificações OneSignal.'));
+    script.onerror = () => { script.remove(); scriptPromise = null; reject(new Error('Não foi possível carregar o OneSignal. Confira a conexão e os bloqueadores do navegador.')); };
     document.head.appendChild(script);
   });
   return scriptPromise;
@@ -93,18 +95,24 @@ function initialize(oneSignal: OneSignalSdk) {
 export async function withOneSignal<T>(callback: (oneSignal: OneSignalSdk) => Promise<T> | T): Promise<T> {
   if (typeof window === 'undefined') throw new Error('OneSignal só está disponível no navegador.');
   window.OneSignalDeferred = window.OneSignalDeferred || [];
-  const result = new Promise<T>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
+    let expired = false;
+    const timer = window.setTimeout(() => {
+      expired = true;
+      reject(new Error('O OneSignal não respondeu. Verifique a configuração do domínio e a conexão do navegador.'));
+    }, 35000);
+    const finish = () => window.clearTimeout(timer);
     window.OneSignalDeferred!.push(async (oneSignal) => {
+      if (expired) return;
       try {
         await initialize(oneSignal);
-        resolve(await callback(oneSignal));
+        if (!expired) resolve(await callback(oneSignal));
       } catch (error) {
-        reject(error);
-      }
+        if (!expired) reject(error);
+      } finally { finish(); }
     });
+    void ensureScript().catch(error => { expired = true; finish(); reject(error); });
   });
-  await ensureScript();
-  return result;
 }
 
 export function operationalExternalId(userId: string) {
@@ -137,19 +145,19 @@ export async function optInCurrentStaff() {
     if (!oneSignal.Notifications.isPushSupported()) throw new Error('Este navegador não oferece notificações push.');
     const externalId = operationalExternalId(session.user.id);
     if (oneSignal.User.externalId !== externalId) await oneSignal.login(externalId);
-    if (!oneSignal.Notifications.permission) {
+    if (!oneSignal.Notifications.permission && !browserGranted()) {
       await oneSignal.Notifications.requestPermission();
-      if (!oneSignal.Notifications.permission) return false;
+      if (!oneSignal.Notifications.permission && !browserGranted()) throw new Error('Permissão de notificações não concedida. Libere os avisos nas configurações deste site.');
     }
     await oneSignal.User.PushSubscription.optIn();
     // O SDK pode levar alguns instantes para receber o Subscription ID após o
     // usuário aceitar a permissão. Aguarda a confirmação antes de dizer que
     // este aparelho está realmente inscrito.
-    for (let attempt = 0; attempt < 24; attempt += 1) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       if (oneSignal.User.PushSubscription.optedIn && oneSignal.User.PushSubscription.id) return true;
       await new Promise((resolve) => window.setTimeout(resolve, 250));
     }
-    return Boolean(oneSignal.User.PushSubscription.optedIn && oneSignal.User.PushSubscription.id);
+    throw new Error('O navegador permitiu notificações, mas o OneSignal ainda não confirmou a inscrição. Confira o domínio Web Push e tente novamente.');
   });
 }
 

@@ -1,7 +1,8 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Eye, EyeOff, Image as ImageIcon, Images, Link2, Monitor, Pencil, Plus, Search, Smartphone, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Image as ImageIcon, Images, Link2, Monitor, Pencil, Plus, Search, Smartphone, Trash2, Upload } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { apiUrl } from '../../../lib/api';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
 import { Dialog, EmptyState, MetricCard, PageHeader, StatusBadge } from '../../../components/ui/dashboard';
 
@@ -41,13 +42,13 @@ const safeTargetUrl = (value: string) =>
 
 function Preview({ url, mobile = false }: { url: string; mobile?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string>();
-  const src = url.trim();
+  const src = url.startsWith('/public/home-banners/') ? apiUrl(url) : url.trim();
   useEffect(() => setFailedUrl(undefined), [src]);
-  const ready = /^https:\/\/[^\s]+$/i.test(src) && failedUrl !== src;
+  const ready = (/^https?:\/\/[^\s]+$/i.test(src) || src.startsWith('blob:')) && failedUrl !== src;
   return (
     <div className={`overflow-hidden rounded-lg border border-border bg-background ${mobile ? 'aspect-[4/5]' : 'aspect-[3/1]'}`}>
       {ready ? (
-        // External image addresses are supplied by the administrator.
+        // Legacy HTTPS URLs and persisted uploads both remain supported.
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} loading="lazy" alt={mobile ? 'Prévia do banner para celular' : 'Prévia do banner para computador'} onError={() => setFailedUrl(src)} className="h-full w-full object-cover" />
       ) : (
@@ -60,11 +61,21 @@ function Preview({ url, mobile = false }: { url: string; mobile?: boolean }) {
   );
 }
 
+const MAX_BYTES = 3 * 1024 * 1024;
+const allowedImages = ['image/jpeg','image/png','image/webp'];
+function FilePreview({ file, url, mobile = false }: { file?: File; url: string; mobile?: boolean }) {
+  const [preview,setPreview] = useState('');
+  useEffect(() => { if(!file) {setPreview('');return;} const objectUrl=URL.createObjectURL(file);setPreview(objectUrl);return()=>URL.revokeObjectURL(objectUrl); },[file]);
+  return <Preview url={file ? preview : url} mobile={mobile}/>;
+}
+
 export default function BannersPage() {
   const { request } = useDashboard();
   const [items, setItems] = useState<Banner[]>();
   const [search, setSearch] = useState('');
   const [form, setForm] = useState(initialForm);
+  const [desktopFile,setDesktopFile] = useState<File>();
+  const [mobileFile,setMobileFile] = useState<File>();
   const [editing, setEditing] = useState<Banner | null>();
   const [deleting, setDeleting] = useState<Banner>();
   const [busy, setBusy] = useState(false);
@@ -88,6 +99,7 @@ export default function BannersPage() {
 
   function begin(item?: Banner) {
     setEditing(item ?? null);
+    setDesktopFile(undefined);setMobileFile(undefined);
     setForm(item ? {
       name: item.name,
       title: item.title || '',
@@ -108,12 +120,12 @@ export default function BannersPage() {
     setActionError('');
   }
 
-  async function mutate(path: string, method: string, body?: Partial<BannerForm>) {
+  async function mutate(path: string, method: string, body?: Partial<BannerForm> | FormData) {
     if (busy) return;
     setBusy(true);
     setActionError('');
     try {
-      await request(path, { method, ...(body !== undefined && { body: JSON.stringify(body) }) });
+      await request(path, { method, ...(body !== undefined && { body: body instanceof FormData ? body : JSON.stringify(body) }) });
       setEditing(undefined);
       setDeleting(undefined);
       await load();
@@ -130,9 +142,19 @@ export default function BannersPage() {
       setActionError('Informe um caminho interno ou uma URL segura iniciada por https://.');
       return;
     }
-    await mutate(editing ? `/admin/home-banners/${editing._id}` : '/admin/home-banners', editing ? 'PATCH' : 'POST', form);
+    if (!editing && (!desktopFile || !mobileFile)) { setActionError('Selecione as duas imagens do banner.'); return; }
+    const { desktopImageUrl, mobileImageUrl, ...metadata } = form;
+    const payload = new FormData(); payload.append('payload', JSON.stringify(metadata));
+    if (desktopFile) payload.append('desktop', desktopFile);
+    if (mobileFile) payload.append('mobile', mobileFile);
+    await mutate(editing ? `/admin/home-banners/${editing._id}/upload` : '/admin/home-banners/upload', editing ? 'PATCH' : 'POST', payload);
   }
 
+  function chooseImage(file: File | undefined, mobile: boolean) {
+    const setter = mobile ? setMobileFile : setDesktopFile;
+    if (file && (!allowedImages.includes(file.type) || file.size>MAX_BYTES || file.size===0)) { setter(undefined);setActionError('Escolha um arquivo JPG, PNG ou WebP válido de até 3 MB.');return; }
+    setter(file);setActionError('');
+  }
   const loaded = !loading && !loadError ? items : undefined;
   const active = loaded?.filter((item) => item.active).length;
   const term = search.trim().toLocaleLowerCase('pt-BR');
@@ -246,17 +268,17 @@ export default function BannersPage() {
             <div className="grid gap-4 border-t border-border pt-4 md:grid-cols-2">
               <section className="min-w-0 space-y-3 rounded-xl bg-background p-3">
                 <label className="block text-sm font-semibold">Imagem para computador
-                  <input required type="url" pattern="https://.*" placeholder="https://…" className="field" value={form.desktopImageUrl} onChange={(event) => setForm({ ...form, desktopImageUrl: event.target.value })} />
+                  <span className="flex items-center gap-2 text-text-secondary font-normal mt-2"><Upload size={16}/> Selecionar imagem</span><input required={!editing} disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" className="field" onChange={event=>{chooseImage(event.target.files?.[0],false);if(event.target.files?.[0]&&(!allowedImages.includes(event.target.files[0].type)||event.target.files[0].size>MAX_BYTES||event.target.files[0].size===0))event.target.value='';}}/>
                 </label>
-                <p className="text-xs text-text-secondary">Proporção recomendada 3:1, 1920 × 640 px.</p>
-                <Preview url={form.desktopImageUrl} />
+                <p className="text-xs text-text-secondary">JPG, PNG ou WebP · até 3 MB · recomendado 1920 × 640 px.</p>
+                <FilePreview file={desktopFile} url={form.desktopImageUrl} />
               </section>
               <section className="min-w-0 space-y-3 rounded-xl bg-background p-3">
                 <label className="block text-sm font-semibold">Imagem para celular
-                  <input required type="url" pattern="https://.*" placeholder="https://…" className="field" value={form.mobileImageUrl} onChange={(event) => setForm({ ...form, mobileImageUrl: event.target.value })} />
+                  <span className="flex items-center gap-2 text-text-secondary font-normal mt-2"><Upload size={16}/> Selecionar imagem</span><input required={!editing} disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" className="field" onChange={event=>{chooseImage(event.target.files?.[0],true);if(event.target.files?.[0]&&(!allowedImages.includes(event.target.files[0].type)||event.target.files[0].size>MAX_BYTES||event.target.files[0].size===0))event.target.value='';}}/>
                 </label>
-                <p className="text-xs text-text-secondary">Proporção recomendada 4:5, 1080 × 1350 px.</p>
-                <div className="w-28"><Preview url={form.mobileImageUrl} mobile /></div>
+                <p className="text-xs text-text-secondary">JPG, PNG ou WebP · até 3 MB · recomendado 1080 × 1350 px.</p>
+                <div className="w-28"><FilePreview file={mobileFile} url={form.mobileImageUrl} mobile /></div>
               </section>
             </div>
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_145px]">

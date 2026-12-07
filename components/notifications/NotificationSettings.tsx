@@ -46,11 +46,12 @@ export function NotificationSettings({ audience }: { audience: 'admin' | 'lojist
     }
     setCheckingDevice(true);
     try {
-      if (autoRegister && await ensureCurrentDeviceSubscription().catch(() => false)) {
+      const subscribed = autoRegister ? await ensureCurrentDeviceSubscription().catch(() => false) : await hasActivePushSubscription().catch(() => false);
+      if (autoRegister && subscribed) {
         const next = await getNotificationPreferences().catch(() => undefined);
         if (next) setSettings((current) => ({ ...current, deviceCount: next.deviceCount }));
       }
-      setDeviceSubscribed(await hasActivePushSubscription().catch(() => false));
+      setDeviceSubscribed(subscribed);
     } finally {
       setCheckingDevice(false);
     }
@@ -103,7 +104,7 @@ export function NotificationSettings({ audience }: { audience: 'admin' | 'lojist
     setNotice(undefined);
     try {
       if (!settings.pushAvailable) throw new Error('O OneSignal ainda não está disponível no servidor.');
-      await subscribeCurrentDevice();
+      await subscribeCurrentDevice(settings);
       setPermission(notificationPermission());
       setDeviceSubscribed(true);
       let next = await getNotificationPreferences();
