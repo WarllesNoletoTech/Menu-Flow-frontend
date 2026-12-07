@@ -43,13 +43,15 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
         ...init?.headers,
       },
     });
-  } catch {
+  } catch (error) {
     assertCurrent();
+    if (init?.signal?.aborted) throw init.signal.reason ?? error;
     throw new ApiError('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
   }
 
   const result = await response.json().catch(() => null) as (T & { message?: string | string[] }) | null;
   assertCurrent();
+  if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException('Aborted', 'AbortError');
   if (!response.ok) {
     if (response.status === 401) {
       if (scope === 'CUSTOMER') clearCustomerSession();

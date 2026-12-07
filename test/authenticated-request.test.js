@@ -38,3 +38,14 @@ test('503 não encerra sessão',async t=>{
  const b=setup(t); const pending=authenticatedRequest('/auth/me');
  b.respond(503,{}); await assert.rejects(pending,{status:503}); assert.equal(auth.getSession().accessToken,'old');
 });
+
+test('cancelled fetch preserves AbortError rather than reporting a network failure',async t=>{
+ setup(t);const controller=new AbortController();
+ global.fetch=(_url,opts)=>new Promise((_resolve,reject)=>opts.signal.addEventListener('abort',()=>reject(opts.signal.reason),{once:true}));
+ const pending=authenticatedRequest('/billing/me',{signal:controller.signal});controller.abort();
+ await assert.rejects(pending,{name:'AbortError'});assert.equal(auth.getSession().accessToken,'old');
+});
+test('cancelled response cannot clear the current session even if HTTP status is 401',async t=>{
+ const b=setup(t);const controller=new AbortController();const pending=authenticatedRequest('/auth/me',{signal:controller.signal});
+ controller.abort();b.respond(401,{});await assert.rejects(pending,{name:'AbortError'});assert.equal(auth.getSession().accessToken,'old');
+});
