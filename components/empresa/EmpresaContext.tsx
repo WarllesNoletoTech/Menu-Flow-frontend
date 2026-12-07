@@ -14,8 +14,8 @@ export function EmpresaProvider({ children }: { children: ReactNode }) {
   const [establishment, setEstablishment] = useState<Establishment | null>(null); const [settings, setSettings] = useState<Settings | null>(null); const [loadingCompany, setLoadingCompany] = useState(true); const [companyError,setCompanyError]=useState('');
   const [developmentSettings, setDevelopmentSettings] = useState<DevelopmentSettings | null>(null);
   const request = useCallback(async <T,>(path: string, init?: RequestInit) => {
-    try{return await authenticatedRequest<T>(path,init)}catch(error){if(error instanceof ApiError&&error.status===401)router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`);throw error}
-  }, [pathname,router]);
+    try{return await authenticatedRequest<T>(path,init)}catch(error){if(error instanceof ApiError&&error.status===401)router.replace(`/login?returnTo=${encodeURIComponent(window.location.pathname)}`);throw error}
+  }, [router]);
   const refreshCompany = useCallback(async () => {
     setLoadingCompany(true);
     setCompanyError('');
@@ -31,7 +31,11 @@ export function EmpresaProvider({ children }: { children: ReactNode }) {
       setLoadingCompany(false);
     }
   }, [request]);
-  useEffect(() => { if (loading) return; if (!user) { router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`); return; } if (user.role !== 'RESTAURANT_ADMIN') { router.replace(dashboardForRole[user.role]); return; } void refreshCompany().catch(()=>undefined); }, [loading, pathname, refreshCompany, router, user]);
+  const role = user?.role;
+  const userId = user?.id;
+  const restaurantId = user?.restaurantId;
+  useEffect(() => { if (loading) return; if (!role) { router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`); return; } if (role !== 'RESTAURANT_ADMIN') router.replace(dashboardForRole[role]); }, [loading, pathname, router, role]);
+  useEffect(() => { if (!loading && role === 'RESTAURANT_ADMIN' && userId) void refreshCompany().catch(()=>undefined); }, [loading, role, userId, restaurantId, refreshCompany]);
   if (loading || !user || user.role !== 'RESTAURANT_ADMIN') return <main className="min-h-screen bg-background" aria-label="Carregando painel" />;
   return <Context.Provider value={{ establishment, settings, developmentSettings, loadingCompany, companyError, request, refreshCompany }}>{children}</Context.Provider>;
 }
