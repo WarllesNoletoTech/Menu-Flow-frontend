@@ -306,7 +306,7 @@ export default function Page() {
                   <address className="mt-1 break-words not-italic leading-6 text-text-secondary">
                     <p>{order.address.street}, {order.address.number}</p>
                     <p>{order.address.neighborhood}</p>
-                    <p>{order.address.city} - {order.address.state} · CEP {order.address.zipCode}</p>
+                    <p>{order.address.city} - {order.address.state}{order.address.zipCode ? ` · CEP ${order.address.zipCode}` : ''}</p>
                     {order.address.complement && <p>Complemento: {order.address.complement}</p>}
                     {order.address.reference && <p>Referência: {order.address.reference}</p>}
                   </address>
