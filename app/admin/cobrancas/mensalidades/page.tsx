@@ -186,7 +186,7 @@ export default function Page() {
       {error && <p role="alert" className="rounded-xl border border-danger/30 px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
       {notice && <p role="status" className="rounded-xl border border-success/30 px-4 py-3 text-sm font-semibold text-success">{notice}</p>}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Mensalidades pagas" icon={<Receipt size={19} />} value={hasSummary ? money(amountFor('PAID')) : '—'} detail={hasSummary ? `${countFor('PAID')} cobranças` : undefined} />
         <MetricCard label="Mensalidades pendentes" icon={<CalendarDays size={19} />} value={hasSummary ? money(amountFor('OPEN')) : '—'} detail={hasSummary ? `${countFor('OPEN')} cobranças` : undefined} />
         <MetricCard label="Mensalidades vencidas" icon={<CreditCard size={19} />} value={hasSummary ? money(amountFor('OVERDUE')) : '—'} detail={hasSummary ? `${countFor('OVERDUE')} cobranças` : undefined} />

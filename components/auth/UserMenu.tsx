@@ -60,7 +60,7 @@ export function UserMenu({ returnTo = '/', audience = 'staff', signInLabel = 'En
       </button>
 
       {open && (
-        <div id={menuId} role="menu" className="absolute right-0 top-full z-[60] mt-2 w-64 max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-2xl border border-border bg-surface text-text-primary shadow-soft">
+        <div id={menuId} role="menu" className="mf-popover mf-user-popover absolute right-0 top-full z-[60] mt-2 w-64 max-w-[calc(100vw-2.5rem)] overflow-y-auto rounded-2xl border border-border bg-surface text-text-primary shadow-soft">
           <div className="flex min-w-0 items-center gap-3 border-b border-border bg-background p-3.5">
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sidebar text-sm font-bold text-white" aria-hidden="true">{initial}</span>
             <div className="min-w-0"><b className="block truncate text-sm">{user.name}</b><span className="mt-0.5 block truncate text-xs text-text-secondary">{roleLabel[user.role]}</span></div>

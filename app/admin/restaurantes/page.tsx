@@ -400,7 +400,7 @@ export default function AdminRestaurantsPage() {
           <input required type="email" className="field" value={value.email} onChange={(event) => change({ ...value, email: event.target.value })} />
         </label>
         <label className="font-bold text-text-primary">Telefone
-          <input className="field" value={value.phone} onChange={(event) => change({ ...value, phone: event.target.value })} />
+          <input type="tel" autoComplete="tel" className="field" value={value.phone} onChange={(event) => change({ ...value, phone: event.target.value })} />
         </label>
         {reportWhatsapp && (
           <label className="font-bold text-text-primary">WhatsApp para relatórios *
@@ -461,7 +461,7 @@ export default function AdminRestaurantsPage() {
             {loadingDetail && <span className="rounded-full bg-background px-3 py-1 text-xs font-black uppercase tracking-[.14em] text-text-secondary">Carregando detalhes…</span>}
           </div>
 
-          <div className="mt-6 grid gap-5 xl:grid-cols-[1.4fr_.9fr]">
+          <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,.9fr)]">
             <SectionCard title="Dados do estabelecimento" description="Informações públicas, contato e localização da loja.">
               <div className="grid gap-4 md:grid-cols-2">
                 {([
@@ -586,7 +586,7 @@ export default function AdminRestaurantsPage() {
       {loadError && <ErrorState description={loadError} retry={() => void load()} />}
       {message && <p aria-live="polite" className="mf-card px-4 py-3 text-sm font-semibold text-text-primary">{message}</p>}
       {loading ? <LoadingState label="Carregando estabelecimentos" /> : !loadError && <>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        <div className="grid gap-3 mf-metric-grid">
           <MetricCard label="Estabelecimentos" value={adminCount(filtered.length)} icon={<Building2 size={19} />} />
           <MetricCard label="Recebimento ativo" value={adminCount(filtered.filter(item => item.open && !item.blocked).length)} icon={<CircleCheck size={19} />} />
           <MetricCard label="Pausados" value={adminCount(filtered.filter(item => !item.open && !item.blocked).length)} icon={<CircleMinus size={19} />} />

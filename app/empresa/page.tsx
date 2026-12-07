@@ -171,7 +171,7 @@ export default function EmpresaPage() {
 
     {(failed.activity || failed.sales || liveError) && <p role="alert" className="flex gap-2 rounded-xl border border-danger/25 bg-danger/10 p-3 text-sm text-danger"><CircleAlert size={18} className="shrink-0" /> Alguns indicadores ficaram indisponíveis. Use Atualizar dados para tentar novamente.</p>}
 
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <div className="grid gap-3 mf-metric-grid">
       <MetricCard label="Faturamento" value={valueOrDash(salesMetrics?.grossSalesCents, money)} icon={<BarChart3 size={19} />} detail={salesChange ?? 'Vendas da loja no período'} />
       <MetricCard label="Total de pedidos" value={valueOrDash(activity && periodStatuses.reduce((sum, item) => sum + item.count, 0))} icon={<ShoppingBag size={19} />} detail="Pedidos criados no período" />
       <MetricCard label="Ticket médio" value={valueOrDash(salesMetrics?.averageTicketCents, money)} icon={<Wallet size={19} />} detail="Por venda finalizada" />

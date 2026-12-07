@@ -159,7 +159,7 @@ export default function Page() {
         {summaryLoading && <p className="mt-3 text-sm text-text-secondary" role="status">Carregando taxas do período…</p>}
       </Panel>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Valor unitário vigente" icon={<BadgePercent size={19} />} value={settings ? formatDevelopmentFee(settings.amountCents) : '—'} />
         <MetricCard label="Pedidos sujeitos à taxa" icon={<ClipboardList size={19} />} value={summary ? count.format(summary.orderCount) : '—'} detail="Pedidos concluídos com taxa registrada" />
         <MetricCard label="Taxas acumuladas" icon={<WalletCards size={19} />} value={summary ? money(summary.amountCents) : '—'} detail="Soma dos valores registrados nos pedidos" />

@@ -121,7 +121,7 @@ function DashboardResults({ data, linkedUsers }: { data: AdminAnalytics; linkedU
       <StatusBadge>{periodLabel(data.period)}</StatusBadge>
       <span className="text-text-secondary">Comparação com {comparedPeriod}</span>
     </div>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-3 mf-metric-grid">
       <MetricCard label="Faturamento dos estabelecimentos" value={moneyCents(data.current.merchantVolumeCents)} icon={<Activity size={19} />} detail={comparison('merchantVolumeCents')} />
       <MetricCard label="Receita registrada do Menu Flow" value={moneyCents(data.current.monthlyPaidCents)} icon={<Wallet size={19} />} detail={comparison('monthlyPaidCents')} />
       <MetricCard label="Taxa de desenvolvimento acumulada" value={moneyCents(data.current.developmentFeeCents)} icon={<BadgeDollarSign size={19} />} detail={adminCount(data.current.developmentFeeOrders) + ' pedidos concluídos com taxa'} />
@@ -136,7 +136,7 @@ function DashboardResults({ data, linkedUsers }: { data: AdminAnalytics; linkedU
     </div>
 
     <Panel title="Operação" description="Status atual dos pedidos registrados no intervalo." actions={<Link href="/admin/pedidos" className="mf-button">Ver pedidos <ArrowUpRight size={15} /></Link>}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Pedidos concluídos" value={adminCount(data.current.completedOrders)} icon={<CircleCheck size={19} />} detail={comparison('completedOrders')} />
         <MetricCard label="Pedidos cancelados" value={adminCount(data.current.cancelledOrders)} icon={<CircleX size={19} />} detail={comparison('cancelledOrders')} />
       </div>
@@ -147,7 +147,7 @@ function DashboardResults({ data, linkedUsers }: { data: AdminAnalytics; linkedU
     </Panel>
 
     <Panel title="Estabelecimentos" description="Situação atual da base e novos cadastros no período." actions={<Link href="/admin/restaurantes" className="mf-button">Gerenciar lojas <ArrowUpRight size={15} /></Link>}>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Estabelecimentos" value={adminCount(data.stores.total)} icon={<Store size={18} />} />
         <MetricCard label="Ativos" value={adminCount(data.stores.active)} icon={<CircleCheck size={18} />} detail="Recebimento de pedidos habilitado" />
         <MetricCard label="Pausados" value={adminCount(data.stores.paused)} icon={<CircleMinus size={18} />} />
@@ -162,7 +162,7 @@ function DashboardResults({ data, linkedUsers }: { data: AdminAnalytics; linkedU
     </Panel>
 
     <Panel title="Recebimentos" actions={<Link href="/admin/cobrancas/mensalidades" className="mf-button">Ver mensalidades <ArrowUpRight size={15} /></Link>}>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Mensalidades recebidas" value={moneyCents(data.current.monthlyPaidCents)} icon={<CreditCard size={19} />} detail={adminCount(data.current.monthlyPaidCount) + ' pagamentos registrados'} />
         <MetricCard label="Mensalidades pendentes" value={moneyCents(pending?.amountCents ?? 0)} icon={<ReceiptText size={19} />} detail={adminCount(pending?.count ?? 0) + ' com vencimento no período'} />
         <MetricCard label="Mensalidades vencidas" value={moneyCents(overdue?.amountCents ?? 0)} icon={<CalendarDays size={19} />} detail={adminCount(overdue?.count ?? 0) + ' com vencimento no período'} />
@@ -173,7 +173,7 @@ function DashboardResults({ data, linkedUsers }: { data: AdminAnalytics; linkedU
       </div>
     </Panel>
 
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-3 mf-metric-grid">
       <MetricCard label={linkedUsers ? 'Usuários vinculados aos estabelecimentos' : 'Usuários cadastrados'} value={adminCount(data.users)} icon={<Users size={19} />} />
       <MetricCard label="Lojas com WhatsApp conectado" value={adminCount(data.whatsappConnected)} icon={<MessagesSquare size={19} />} />
       <MetricCard label="Lojas com IA habilitada" value={adminCount(data.aiConfigured)} icon={<Sparkles size={19} />} detail="Configuração por estabelecimento" />

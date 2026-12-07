@@ -52,7 +52,7 @@ export default function HomePage() {
 
       <section className="relative isolate overflow-hidden bg-sidebar text-white">
         <div className="pointer-events-none absolute -bottom-[27rem] -right-[15rem] hidden size-[55rem] -rotate-[36deg] rounded-[45%] border-[9rem] border-primary lg:block" aria-hidden="true" />
-        <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-5 py-9 sm:px-8 sm:py-14 lg:min-h-[620px] lg:grid-cols-[1.1fr_1fr] lg:gap-12 lg:px-[5%] lg:py-20 xl:gap-20">
+        <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-5 py-9 sm:px-8 sm:py-14 lg:min-h-[620px] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-12 lg:px-[5%] lg:py-20 xl:gap-20">
           <div className="relative min-w-0">
             <p className="inline-flex rounded-full bg-lime px-4 py-2 text-xs font-bold uppercase tracking-wide text-sidebar sm:px-6 sm:text-sm">Menu Flow</p>
             <h1 className="mt-5 max-w-[13ch] text-balance text-[clamp(2.25rem,5.1vw,4.75rem)] font-bold leading-[1.05] tracking-[-0.045em]">Seu negócio em movimento.</h1>
@@ -101,7 +101,7 @@ export default function HomePage() {
       <Discovery />
 
       <section id="como-funciona" aria-labelledby="workflow-title" className="mx-auto max-w-[1440px] scroll-mt-6 px-5 py-12 sm:px-8 lg:px-[5%] lg:py-16">
-        <div className="grid gap-7 lg:grid-cols-[.8fr_1.2fr] lg:gap-12">
+        <div className="grid gap-7 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)] lg:gap-12">
           <div>
             <h2 id="workflow-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Do cardápio à operação.</h2>
             <a href={demoUrl ?? "#contato"} target={demoUrl ? "_blank" : undefined} rel={demoUrl ? "noopener noreferrer" : undefined} className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-primary hover:underline">Solicitar demonstração <ArrowUpRight size={16} aria-hidden="true" /></a>
@@ -119,7 +119,7 @@ export default function HomePage() {
 
       <PublicPricing contactHref={demoUrl} />
 
-      <section aria-labelledby="questions-title" className="mx-auto grid max-w-[1440px] gap-7 px-5 py-12 sm:px-8 lg:grid-cols-[.8fr_1.2fr] lg:gap-12 lg:px-[5%] lg:py-16">
+      <section aria-labelledby="questions-title" className="mx-auto grid max-w-[1440px] gap-7 px-5 py-12 sm:px-8 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)] lg:gap-12 lg:px-[5%] lg:py-16">
         <h2 id="questions-title" className="text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Perguntas frequentes.</h2>
         <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
           {questions.map(({ question, answer }) => (

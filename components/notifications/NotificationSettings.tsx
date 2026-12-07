@@ -152,7 +152,7 @@ export function NotificationSettings({ audience }: { audience: 'admin' | 'lojist
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Alertas da conta" value={settings.enabled ? 'Ativos' : 'Pausados'} icon={<Bell size={19} />} />
         <MetricCard label="Dispositivos inscritos" value={settings.pushAvailable ? settings.deviceCount : '—'} icon={<MonitorSmartphone size={19} />} detail="Inscrições da sua conta" />
         <MetricCard label="Serviço de notificações" value={settings.pushAvailable ? 'Disponível' : 'Indisponível'} icon={<Radio size={19} />} detail="OneSignal" />

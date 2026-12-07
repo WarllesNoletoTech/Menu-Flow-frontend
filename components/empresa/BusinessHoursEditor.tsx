@@ -85,7 +85,7 @@ export function BusinessHoursEditor({ request, endpoint }: { request: <T>(path: 
     {loading && <LoadingState label="Carregando horários de funcionamento" />}
     {!loading && loadError && <ErrorState description={loadError} retry={() => void load()} />}
     {!loading && !loadError && <>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Dias abertos" value={days.filter(day => day.isOpen).length} icon={<CalendarDays size={19} />} />
         <MetricCard label="Turnos cadastrados" value={days.reduce((total, day) => total + day.periods.length, 0)} icon={<Clock3 size={19} />} />
         <MetricCard label="Fuso horário" value={timezone} className="[&>p]:text-base sm:[&>p]:text-lg" />

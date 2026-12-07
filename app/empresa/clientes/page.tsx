@@ -53,7 +53,7 @@ function CustomerCrm({storeId}: {storeId: string}) {
   const summary = data?.summary;
   return <section className="mx-auto max-w-7xl space-y-5">
     <PageHeader title="Clientes" description="Conheça quem compra na sua loja, acompanhe a frequência e consulte o histórico de compras." actions={<button type="button" className="mf-button" onClick={()=>setRefresh(v=>v+1)}>Atualizar</button>}/>
-    {summary && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    {summary && <div className="grid gap-3 mf-metric-grid">
       <MetricCard label="Clientes identificados" value={summary.customers} icon={<Users size={19}/>}/>
       <MetricCard label="Primeira compra recente" value={summary.new} icon={<UserRound size={19}/>}/>
       <MetricCard label="Recorrentes ativos" value={summary.returning} icon={<Repeat size={19}/>}/>
@@ -77,7 +77,7 @@ function CustomerCrm({storeId}: {storeId: string}) {
     {selected && <Dialog wide title={detail?.profile.name || 'Histórico do cliente'} onClose={()=>{setSelected(undefined);setDetail(undefined);}} description={phoneLabel(selected)}>
       {detailError ? <ErrorState description={detailError} retry={()=>setDetailRefresh(v=>v+1)}/> : !detail ? <LoadingState label="Carregando histórico"/> : <div className="space-y-5">
         <StatusBadge tone={tones[detail.profile.segment]}>{labels[detail.profile.segment]}</StatusBadge>
-        <div className="grid gap-3 sm:grid-cols-3"><MetricCard label="Compras" value={detail.profile.orders}/><MetricCard label="Total comprado" value={money(detail.profile.totalCents)}/><MetricCard label="Ticket médio" value={money(detail.profile.averageCents)}/></div>
+        <div className="grid gap-3 mf-metric-grid"><MetricCard label="Compras" value={detail.profile.orders}/><MetricCard label="Total comprado" value={money(detail.profile.totalCents)}/><MetricCard label="Ticket médio" value={money(detail.profile.averageCents)}/></div>
         <p className="text-sm text-text-secondary">Primeira compra: {date(detail.profile.firstPurchase)} · Última compra: {date(detail.profile.lastPurchase)}</p>
         <Panel title="Produtos favoritos" description="Até cinco produtos por quantidade comprada, usando os nomes registrados nos pedidos.">{detail.favorites.length ? <div className="divide-y divide-border">{detail.favorites.map(item=><div key={item.name} className="flex justify-between gap-3 py-2 text-sm"><span className="break-words">{item.name}</span><strong>{item.quantity} un.</strong></div>)}</div> : <p className="text-sm text-text-secondary">Nenhum produto registrado.</p>}</Panel>
         <Panel title="Histórico de compras">{detail.history.map(order=><article key={order.orderId} className="border-b border-border py-3"><div className="flex flex-wrap justify-between gap-2"><strong>Pedido {order.orderNumber || '—'} · {date(order.purchasedAt)}</strong><strong>{money(order.amountCents)}</strong></div><p className="text-xs text-text-secondary">{order.fulfillment === 'DELIVERY' ? 'Entrega' : order.fulfillment === 'PICKUP' ? 'Retirada' : 'Mesa'}</p><p className="mt-1 break-words text-sm">{order.items.map(item=>`${item.quantity}× ${item.name}`).join(' · ')}{order.itemCount>order.items.length ? ` · +${order.itemCount-order.items.length} itens` : ''}</p></article>)}<Pagination page={detailPage} pages={Math.min(10000, Math.max(1, Math.ceil(detail.count/detail.pageSize)))} onPageChange={setDetailPage}/></Panel>

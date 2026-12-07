@@ -143,7 +143,7 @@ export default function Page() {
   return <section className="space-y-5">
     <PageHeader title="Funcionários" description="Gerencie as pessoas, as funções e os acessos da sua equipe." actions={<button type="button" className="mf-button mf-button--primary" onClick={startCreate}><Plus size={18} aria-hidden /> Novo funcionário</button>} />
     {message && <p className="rounded-xl border border-success/20 bg-success/10 p-3 text-sm text-success" role="status">{message}</p>}
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+    <div className="grid gap-3 mf-metric-grid">
       <MetricCard label="Total da equipe" value={loading || error ? '—' : items.length} icon={<UsersRound size={19} />} />
       <MetricCard label="Ativos" value={loading || error ? '—' : activeCount} icon={<UserCheck size={19} />} />
       <MetricCard label="Bloqueados" value={loading || error ? '—' : items.length - activeCount} icon={<UserRoundX size={19} />} />

@@ -96,7 +96,7 @@ export default function AdminIntegracoesPage() {
     {reportError && <ErrorState description={reportError} retry={() => setRange({ ...range })} />}
     {!reportError && !report && <LoadingState label="Carregando entregas sincronizadas" />}
     {report && <>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Lojas habilitadas no Menu Flow" value={adminCount(report.enabledStores)} icon={<Store size={19} />} detail="Configuração local" />
         <MetricCard label="Pedidos enviados" value={adminCount(report.sent)} icon={<Send size={19} />} detail="Envios confirmados no período" />
         <MetricCard label="Aguardando liberação" value={adminCount(report.waitingRelease)} icon={<Clock3 size={19} />} />
@@ -105,7 +105,7 @@ export default function AdminIntegracoesPage() {
         <MetricCard label="Entregas canceladas" value={adminCount(report.cancelled)} icon={<CircleX size={19} />} />
         <MetricCard label="Tempo médio até a conclusão" value={report.averageFromSyncMinutes === null ? 'Indisponível' : adminCount(report.averageFromSyncMinutes) + ' min'} icon={<Activity size={19} />} detail="Da primeira sincronização à conclusão registrada" />
       </div>
-      <div className="grid gap-4 xl:grid-cols-[.75fr_1.25fr]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,.75fr)_minmax(0,1.25fr)]">
         <ChartCard title="Situação das entregas" description="Status atual dos envios no período." data={report.sent ? [
           { label: 'Aguardando liberação', value: report.waitingRelease },
           { label: 'Em andamento', value: report.inProgress },

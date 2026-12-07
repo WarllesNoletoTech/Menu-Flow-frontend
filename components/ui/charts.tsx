@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { EmptyState, Panel } from './dashboard';
 
 type ChartPoint = { label: string; value: number };
@@ -10,7 +10,7 @@ export function ChartCard({ title, description, data, format = (value) => value.
 }) {
   const [focused, setFocused] = useState<number>();
   const descriptionId = useId();
-  const points = data.filter(({ value }) => Number.isFinite(value));
+  const points = useMemo(() => data.filter(({ value }) => Number.isFinite(value)), [data]);
   const selected = focused === undefined ? undefined : points[focused];
   const maximum = Math.max(1, ...points.map(({ value }) => value));
   const minimum = Math.min(0, ...points.map(({ value }) => value));
@@ -24,7 +24,7 @@ export function ChartCard({ title, description, data, format = (value) => value.
       <p id={descriptionId} className="mb-1 min-h-5 text-sm tabular-nums text-text-secondary" aria-live="polite">
         {selected ? <><span>{selected.label}</span> <strong className="text-text-primary">{format(selected.value)}</strong></> : 'Selecione um ponto para ver o valor.'}
       </p>
-      <div className="relative h-36">
+      <div className="mf-chart relative h-36 min-w-0">
         <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
           {[0, 1, 2, 3].map((row) => <path key={row} d={`M0 ${10 + row * (height - 20) / 3}h1000`} stroke="var(--mf-border)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />)}
           {variant === 'bars' ? points.map((point, index) => {
@@ -38,7 +38,8 @@ export function ChartCard({ title, description, data, format = (value) => value.
           </button>)}
         </div>
       </div>
-      <div aria-hidden className="flex gap-0.5 text-[10px] text-text-secondary">{points.map((point, index) => <span key={index} className="min-w-0 flex-1 truncate text-center">{points.length <= 8 || index === 0 || index === points.length - 1 || index % Math.ceil(points.length / 6) === 0 ? point.label : ''}</span>)}</div>
+      <div aria-hidden className="mf-chart-labels flex gap-0.5 text-xs text-text-secondary">{points.map((point, index) => <span key={index} className="min-w-0 flex-1 truncate text-center" title={point.label}>{points.length <= 8 || index === 0 || index === points.length - 1 || index % Math.ceil(points.length / 6) === 0 ? point.label : ''}</span>)}</div>
+      <details className="mt-2 text-sm"><summary className="cursor-pointer py-2 font-semibold">Consultar valores do gráfico</summary><dl className="max-h-64 divide-y divide-border overflow-y-auto">{points.map((point,index)=><div key={index} className="flex flex-wrap justify-between gap-2 py-2"><dt className="min-w-0">{point.label}</dt><dd className="font-semibold tabular-nums">{format(point.value)}</dd></div>)}</dl></details>
     </>}
   </Panel>;
 }

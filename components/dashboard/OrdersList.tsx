@@ -368,7 +368,7 @@ const orderDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeSty
 
 function OrderTabs({ active, counts, ready, select }: { active: Group; counts: Counts; ready: boolean; select: (group: Group) => void }) {
   return (
-    <div role="tablist" aria-label="Grupos de pedidos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div role="tablist" aria-label="Grupos de pedidos" className="grid gap-3 mf-metric-grid">
       {(Object.keys(groups) as Group[]).map((key) => {
         const selected = active === key;
         const count = countFor(counts, key);
@@ -712,7 +712,7 @@ function LegacyOrders({ customer = false }: { customer?: boolean }) {
   const counts = (Object.keys(groups) as Group[]).map((key) => [key, orders.filter(order => groupFor(order.status) === key).length] as const);
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid gap-3 mf-metric-grid">
         {counts.map(([key, count]) => {
           const Icon = groupIcons[key];
           return <MetricCard key={key} label={groups[key].label} value={loading || error ? '—' : count} icon={<Icon size={18} />} detail="Nos pedidos carregados" />;

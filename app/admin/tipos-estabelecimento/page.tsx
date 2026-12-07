@@ -88,7 +88,7 @@ export default function EstablishmentTypesPage() {
         actions={<button type="button" className="mf-button mf-button--primary" disabled={busy} onClick={() => open()}><Plus aria-hidden size={19} /> Novo tipo</button>}
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid gap-3 lg:gap-4 mf-metric-grid">
         <MetricCard label="Tipos cadastrados" value={loaded?.length ?? '—'} icon={<Layers3 size={19} />} />
         <MetricCard label="Ativos" value={active ?? '—'} icon={<CheckCircle2 size={19} />} detail="Disponíveis no portal" />
         <MetricCard label="Inativos" value={loaded && active !== undefined ? loaded.length - active : '—'} icon={<CirclePause size={19} />} />

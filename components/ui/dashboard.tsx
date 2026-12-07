@@ -41,11 +41,11 @@ export function MetricCard({ label, value, icon, detail, className = '' }: {
 }) {
   return (
     <div className={`mf-card min-w-0 space-y-2 px-4 py-4 sm:px-5 ${className}`}>
-      <div className="flex min-h-10 items-center gap-2.5">
+      <div className="mf-metric-heading flex min-h-10 items-center gap-2.5">
         {icon && <span className="mf-icon-box" aria-hidden>{icon}</span>}
         <p className="text-sm font-medium leading-snug text-text-secondary">{label}</p>
       </div>
-      <p className="break-words font-heading text-2xl font-extrabold tabular-nums tracking-tight text-text-primary sm:text-[1.7rem]">{value}</p>
+      <p className="mf-metric-value break-words font-heading text-2xl font-extrabold tabular-nums tracking-tight text-text-primary sm:text-[1.7rem]">{value}</p>
       {detail && <div className="text-xs leading-relaxed text-text-secondary">{detail}</div>}
     </div>
   );
@@ -78,7 +78,7 @@ export function LoadingState({ label = 'Carregando', blocks = 3 }: { label?: str
 }
 
 export function DataTable({ caption, className = '', children }: { caption: string; className?: string; children: ReactNode }) {
-  return <div className="max-w-full overflow-x-auto rounded-xl border border-border" tabIndex={0} role="region" aria-label={caption}><table className={`w-full text-left text-sm [&_th]:whitespace-nowrap [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:py-3 [&_tbody_tr]:border-t ${className}`}><caption className="sr-only">{caption}</caption>{children}</table></div>;
+  return <div className="mf-table-scroll min-w-0 max-w-full overflow-x-auto rounded-xl border border-border" tabIndex={0} role="region" aria-label={caption}><table className={`w-full text-left text-sm [&_th]:whitespace-nowrap [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:py-3 [&_tbody_tr]:border-t ${className}`}><caption className="sr-only">{caption}</caption>{children}</table></div>;
 }
 
 export function Pagination({ page, pages, onPageChange, label = 'Paginação' }: {
@@ -98,5 +98,5 @@ export function Dialog({ title, description, onClose, children, wide }: {
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
-  return <dialog ref={target} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} className={`mf-panel max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto p-0 text-text-primary backdrop:bg-black/55 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}><div className="p-4 sm:p-6"><header className="mb-4 flex items-start justify-between gap-4"><div><h2 id={titleId} className="text-lg font-extrabold">{title}</h2>{description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}</div><button type="button" className="mf-button shrink-0" aria-label="Fechar" onClick={onClose}><X size={18} aria-hidden /></button></header>{children}</div></dialog>;
+  return <dialog ref={target} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} className={`mf-dialog mf-panel max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto p-0 text-text-primary backdrop:bg-black/55 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}><div className="p-4 sm:p-6"><header className="mf-dialog-heading mb-4 flex items-start justify-between gap-4"><div className="min-w-0"><h2 id={titleId} className="text-lg font-extrabold">{title}</h2>{description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}</div><button type="button" className="mf-button shrink-0" aria-label="Fechar" onClick={onClose}><X size={18} aria-hidden /></button></header>{children}</div></dialog>;
 }

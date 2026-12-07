@@ -142,7 +142,7 @@ export default function UsersPage() {
     <section className="mx-auto max-w-7xl space-y-6">
       <PageHeader title="Usuários" description="Gerencie dados cadastrais, acesso e senhas da plataforma." />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid gap-3 lg:gap-4 mf-metric-grid">
         <MetricCard label="Usuários encontrados" value={visible?.pagination.total ?? '—'} icon={<UsersRound size={19} />} detail="Resultado dos filtros" />
         <MetricCard label="Ativos" value={visible ? users.filter((user) => !user.deletedAt && user.active).length : '—'} icon={<CircleCheck size={19} />} detail="Nesta página" />
         <MetricCard label="Bloqueados" value={visible ? users.filter((user) => !user.deletedAt && !user.active).length : '—'} icon={<CircleSlash size={19} />} detail="Nesta página" />

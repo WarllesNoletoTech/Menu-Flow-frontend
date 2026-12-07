@@ -137,3 +137,64 @@ button.bg-danger:hover:not(:disabled), a.bg-danger:hover { filter: brightness(.9
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* RC3: constraints based on available space, not clipping the document. */
+html { scroll-padding-top: calc(5rem + env(safe-area-inset-top, 0px)); }
+body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+:where(main, section, article, fieldset, form, .grid > *, .flex > *, .mf-card, .mf-panel) { min-width: 0; }
+:where(h1,h2,h3,h4,p,dt,dd,label,legend,li,td,th,button,a,summary,.mf-card,.mf-panel) { overflow-wrap: anywhere; }
+:where(fieldset,legend,input:not([type='checkbox']):not([type='radio']),select,textarea,button,video,audio,iframe) { max-width: 100%; }
+fieldset { min-inline-size: 0; }
+:where(.field,.mf-field) { min-width: 0; }
+.mf-button { max-width: 100%; white-space: normal; text-align: center; }
+.mf-button > svg { flex-shrink: 0; }
+.mf-dashboard { min-height: 100vh; min-height: 100dvh; }
+.mf-sidebar { left: env(safe-area-inset-left, 0px); padding-top: env(safe-area-inset-top, 0px); overscroll-behavior: contain; }
+.mf-shell-header { top: env(safe-area-inset-top, 0px); }
+.mf-shell-content { padding-bottom: max(2.5rem, env(safe-area-inset-bottom, 0px)); }
+.mf-popover { max-height: min(65vh, 30rem); max-height: min(65dvh, 30rem); overflow-y: auto; overscroll-behavior: contain; }
+.mf-metric-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.mf-metric-heading > p { min-width: 0; }
+.mf-metric-value { overflow-wrap: anywhere; }
+.mf-billing-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.mf-table-scroll { overscroll-behavior-inline: contain; }
+.mf-chart { height: clamp(9rem, 20vw, 13rem); }
+.mf-chart-labels > span { min-width: 0; }
+.mf-dialog, .mf-menu-dialog { max-height: calc(100vh - 2rem); max-height: calc(min(100dvh, var(--mf-visible-height, 100dvh)) - 2rem); overscroll-behavior: contain; overflow-y: auto; }
+.mf-dialog { margin: auto; }
+.mf-menu-dialog { max-height: 94vh; max-height: min(94dvh, var(--mf-visible-height, 94dvh)); }
+html:has(dialog[open]) { overflow-y: hidden; }
+.mf-public-menu { min-height: 100vh; min-height: 100dvh; }
+.mf-mobile-cart { margin-inline: 0; padding-left: max(.75rem, env(safe-area-inset-left, 0px)); padding-right: max(.75rem, env(safe-area-inset-right, 0px)); }
+.mf-chat-messages { max-height: 55vh; max-height: min(55dvh, 32rem); }
+.mf-chat-thread { min-height: 0; }
+.mf-chat-compose textarea { resize: vertical; }
+.mf-install-prompt { max-width: min(470px, calc(100% - 1.5rem)); }
+@media (max-width: 1279px) {
+  .mf-chat-messages { max-height: 50vh; max-height: min(50dvh, 25rem); }
+  .mf-chat-compose { scroll-margin-bottom: 1rem; }
+}
+@media (max-width: 639px) {
+  .mf-dialog { width: calc(100% - 1rem); max-height: calc(100vh - 1rem); max-height: calc(min(100dvh, var(--mf-visible-height, 100dvh)) - 1rem); }
+  .mf-dialog > div { padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px)); }
+  .mf-dialog-heading { gap: .5rem; }
+  .mf-menu-dialog { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .mf-user-popover { position: fixed; left: max(.75rem, env(safe-area-inset-left, 0px)); right: max(.75rem, env(safe-area-inset-right, 0px)); top: auto; width: auto; max-width: none; }
+  .mf-chart-labels > span:nth-child(2n):not(:last-child) { visibility: hidden; }
+  .mf-install-prompt { margin-inline: auto; }
+}
+@media (max-height: 500px) {
+  .mf-dialog-footer { position: static; }
+  .mf-shell-header { position: relative; }
+  .mf-chat-messages { max-height: 18rem; }
+}
+@media (pointer: coarse) {
+  .mf-button, .field, .mf-field { min-height: 44px; }
+  button[aria-label]:not(.sr-only):not(.mf-chart button) { min-height: 44px; min-width: 44px; }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']), select, textarea { font-size: max(16px, 1rem); }
+}
+@media print {
+  body { padding: 0; }
+  .mf-install-prompt { display: none; }
+  html:has(dialog[open]) { overflow-y: visible; }
+}

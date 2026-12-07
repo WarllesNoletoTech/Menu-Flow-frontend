@@ -88,7 +88,7 @@ export default function Page() {
       <PageHeader title="Meus pedidos" description="Acompanhe o andamento e consulte seu histórico de compras." />
 
       {!loading && !error && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 mf-metric-grid">
           <MetricCard label="Pedidos no histórico" value={counts.all} icon={<ShoppingBag size={19} />} />
           <MetricCard label="Em andamento" value={counts.active} icon={<Clock3 size={19} />} />
           <MetricCard label="Concluídos" value={counts.completed} icon={<CircleCheck size={19} />} />

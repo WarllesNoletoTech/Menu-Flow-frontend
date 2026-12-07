@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { AuthProvider } from '../components/AuthProvider';
 import { PwaInstallPrompt } from '../components/pwa/PwaInstallPrompt';
 import { PwaInstallProvider } from '../components/pwa/PwaInstallContext';
+import { ViewportObserver } from '../components/pwa/ViewportObserver';
 import { PwaRegister } from '../components/pwa/PwaRegister';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/montserrat';
@@ -46,9 +47,10 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
       <body>
         <PwaInstallProvider>
           <AuthProvider>
+            <PwaInstallPrompt />
             {children}
             <PwaRegister />
-            <PwaInstallPrompt />
+            <ViewportObserver />
           </AuthProvider>
         </PwaInstallProvider>
       </body>

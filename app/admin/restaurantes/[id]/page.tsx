@@ -301,7 +301,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         </nav>
 
         {tab === 'overview' && <div className="grid gap-4 xl:grid-cols-2">
-          <div className="grid gap-3 sm:grid-cols-3 xl:col-span-2">
+          <div className="grid gap-3 xl:col-span-2 mf-metric-grid">
             <MetricCard label="Regiões de entrega ativas" value={adminCount(activeZones.length)} icon={<MapPin size={19} />} />
             <MetricCard label="Formas de pagamento ativas" value={adminCount(activePayments.length)} icon={<CreditCard size={19} />} />
             <MetricCard label="Taxa de desenvolvimento" value={developmentSettings?.developmentFeeEnabled ? formatDevelopmentFee(developmentSettings.developmentFeeCents) : 'Desativada'} icon={<CircleDollarSign size={19} />} detail={developmentSettings?.developmentFeeEnabled ? 'Valor vigente por pedido elegível' : undefined} />

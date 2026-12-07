@@ -300,7 +300,7 @@ export function Menu({ slug }: { slug: string }) {
   const menuLoading = hydratedCartKey !== cartKey && !message;
 
   return (
-    <main className={`min-h-screen bg-background text-text-primary ${cart.length ? 'pb-28 lg:pb-14' : 'pb-12'}`}>
+    <main className={`mf-public-menu min-h-screen bg-background text-text-primary ${cart.length ? 'pb-0 lg:pb-14' : 'pb-12'}`}>
       {message && <div role="status" className="fixed inset-x-4 top-4 z-[80] mx-auto max-w-md rounded-xl border border-danger/25 bg-surface px-4 py-3 text-sm font-semibold text-danger shadow-soft sm:left-auto sm:right-6">{message}</div>}
       <MenuHeader restaurant={restaurant} slug={slug} />
 
@@ -568,7 +568,7 @@ function CartRow({ item, addonPrice, setQuantity }: CartRowsProps & { item: Cart
 
 function MobileCartBar({ count, subtotal, developmentFeeCents, open }: { count: number; subtotal: number; developmentFeeCents: number; open: () => void }) {
   return (
-    <aside className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface px-3 pt-2 lg:hidden" style={{ paddingBottom: 'max(.65rem, env(safe-area-inset-bottom))' }}>
+    <aside className="mf-mobile-cart sticky inset-x-0 bottom-0 z-40 border-t border-border bg-surface px-3 pt-2 lg:hidden" style={{ paddingBottom: 'max(.65rem, env(safe-area-inset-bottom))' }}>
       <button type="button" onClick={open} className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-between gap-2 rounded-xl bg-sidebar px-3 py-2 text-white shadow-soft sm:gap-4 sm:px-4">
         <span className="flex min-w-0 items-center gap-2 sm:gap-3">
           <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-lime text-[#0F141A]">
@@ -580,10 +580,10 @@ function MobileCartBar({ count, subtotal, developmentFeeCents, open }: { count: 
             {developmentFeeCents > 0 && <span className="block text-xs text-slate-300">Taxa de desenvolvimento {moneyCents(developmentFeeCents)}</span>}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-2">
-          <span className="text-right">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 text-right">
             {developmentFeeCents > 0 && <span className="block text-xs text-slate-300">Subtotal</span>}
-            <b className="whitespace-nowrap text-sm tabular-nums">{money(subtotal)}</b>
+            <b className="break-words text-sm tabular-nums">{money(subtotal)}</b>
           </span>
           <ArrowRight aria-hidden="true" className="h-4 w-4 text-lime" />
         </span>
@@ -614,7 +614,7 @@ function ModalFrame({ label, close, children, wide = false }: { label: string; c
       aria-label={label}
       onCancel={(event) => { event.preventDefault(); close(); }}
       onClick={(event) => { if (event.currentTarget === event.target) close(); }}
-      className={`fixed inset-x-0 bottom-0 top-auto m-0 max-h-[94dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-surface p-0 text-text-primary shadow-soft backdrop:bg-black/55 sm:inset-0 sm:m-auto sm:rounded-2xl ${wide ? 'sm:w-[calc(100%-2rem)] sm:max-w-4xl' : 'sm:w-[calc(100%-2rem)] sm:max-w-xl'}`}
+      className={`mf-menu-dialog fixed inset-x-0 bottom-0 top-auto m-0 max-h-[94dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-surface p-0 text-text-primary shadow-soft backdrop:bg-black/55 sm:inset-0 sm:m-auto sm:rounded-2xl ${wide ? 'sm:w-[calc(100%-2rem)] sm:max-w-4xl' : 'sm:w-[calc(100%-2rem)] sm:max-w-xl'}`}
     >
       <div>{children}</div>
     </dialog>
@@ -665,7 +665,7 @@ function ProductModal({ product, selected, observation, setObservation, toggle, 
         </label>
       </div>
 
-      <footer className="sticky bottom-0 border-t border-border bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <footer className="mf-dialog-footer sticky bottom-0 border-t border-border bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <button type="button" disabled={!canAdd} onClick={confirm} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 text-sm font-extrabold uppercase text-[#0F141A] disabled:opacity-45">
           <Plus aria-hidden="true" className="h-4 w-4" /> Adicionar · {money(total)}
         </button>
@@ -933,7 +933,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
           </div>
         </fieldset>
 
-        <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-6 md:flex-row md:items-center md:justify-end md:gap-4">
+        <footer className="mf-dialog-footer sticky bottom-0 z-10 flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-6 md:flex-row md:items-center md:justify-end md:gap-4">
           {invalidReason && <p role="alert" className="text-xs font-semibold text-danger sm:text-sm">{invalidReason}</p>}
           <button type="submit" disabled={submitting || Boolean(invalidReason) || !quote} className="min-h-12 shrink-0 rounded-xl bg-lime px-4 text-sm font-extrabold uppercase text-[#0F141A] disabled:opacity-45">
             {submitting ? 'Enviando…' : quote ? `Confirmar pedido · ${moneyCents(quote.totalCents)}` : 'Confirmar pedido'}

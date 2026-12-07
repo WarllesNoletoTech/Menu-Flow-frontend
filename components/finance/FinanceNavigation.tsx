@@ -21,7 +21,7 @@ export function FinanceNavigation({ scope, current }: { scope: 'admin' | 'mercha
           key={href}
           href={href}
           aria-current={href === current ? 'page' : undefined}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors ${href === current ? 'bg-accent text-[#0f141a]' : 'text-text-secondary hover:bg-surface hover:text-text-primary'}`}
+          className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors ${href === current ? 'bg-accent text-[#0f141a]' : 'text-text-secondary hover:bg-surface hover:text-text-primary'}`}
         >
           <Icon size={17} aria-hidden="true" />
           {label}

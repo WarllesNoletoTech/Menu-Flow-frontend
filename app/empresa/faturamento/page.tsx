@@ -278,7 +278,7 @@ export default function Page() {
           <h1 className="text-xl font-bold">Menu Flow · Relatório de faturamento</h1>
           <p>{salesReport.restaurantSnapshot?.tradeName || salesReport.restaurantSnapshot?.name}</p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 mf-metric-grid">
           <MetricCard label="Total vendido" value={money(sales.grossRevenueCents)} icon={<ChartNoAxesCombined size={19} />} detail={salesDelta ? `${salesDelta} ante o período anterior` : undefined} />
           <MetricCard label="Vendas finalizadas" value={number(sales.completedOrders)} icon={<ShoppingBag size={19} />} />
           <MetricCard label="Ticket médio" value={money(sales.averageTicketCents)} icon={<Receipt size={19} />} />
@@ -304,7 +304,7 @@ export default function Page() {
               </dl>
             </Panel>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 mf-metric-grid">
             <MetricCard label="Total com taxas" value={money(sales.totalReceivedCents ?? sales.grossOrderVolumeCents)} icon={<CreditCard size={18} />} />
             <MetricCard label="Pedidos internos" value={number(sales.orderTickets)} icon={<Receipt size={18} />} />
             <MetricCard label="Mesas fechadas" value={number(sales.tableSessions)} icon={<Table2 size={18} />} />
@@ -338,7 +338,7 @@ export default function Page() {
 
         <section className={reportSection(tab === 'WAITERS')}>
           <Panel title="Garçons e taxa de serviço" actions={<label className="report-no-print text-sm font-semibold">Garçom<select className="field !mt-1" value={waiterFilter} onChange={(event) => setWaiterFilter(event.target.value)}><option value="ALL">Todos os garçons</option>{details.waiters.map((item) => <option key={item.waiterId} value={item.waiterId}>{item.waiterName}</option>)}</select></label>}>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 mf-metric-grid">
               <MetricCard label="Taxa de serviço" value={money(selectedWaiters.reduce((sum, item) => sum + item.serviceFeeCents, 0))} icon={<Users size={18} />} />
               <MetricCard label="Mesas atendidas" value={number(selectedWaiters.reduce((sum, item) => sum + item.tables, 0))} icon={<Table2 size={18} />} />
               <MetricCard label="Pedidos lançados" value={number(selectedWaiters.reduce((sum, item) => sum + item.orders, 0))} icon={<Receipt size={18} />} />
@@ -350,7 +350,7 @@ export default function Page() {
         </section>
 
         <section className={reportSection(tab === 'CASH')}>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 mf-metric-grid">
             <MetricCard label="Vendas em dinheiro" value={money(details.cash.summary.cashSalesCents)} icon={<Banknote size={18} />} />
             <MetricCard label="Suprimentos" value={money(details.cash.summary.suppliesCents)} icon={<ShoppingBag size={18} />} />
             <MetricCard label="Sangrias" value={money(details.cash.summary.withdrawalsCents)} icon={<Receipt size={18} />} />

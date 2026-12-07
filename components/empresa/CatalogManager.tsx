@@ -584,7 +584,7 @@ export function CategoriesManager() {
 
   return (
     <div className="mt-6">
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+      <div className="mb-4 grid gap-3 mf-metric-grid">
         <MetricCard label="Categorias" value={loading ? '—' : count(items.length)} icon={<Layers3 size={18} />} />
         <MetricCard label="Ativas" value={loading ? '—' : count(items.filter(item => item.active).length)} icon={<Grid2X2 size={18} />} />
         <MetricCard label="Inativas" value={loading ? '—' : count(items.filter(item => !item.active).length)} icon={<Layers3 size={18} />} />
@@ -970,7 +970,7 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
 
   return (
     <div className="mt-6">
-      <div className="mf-panel grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(150px,1.3fr)_minmax(150px,1fr)_minmax(150px,.8fr)_auto_auto] xl:items-center">
+      <div className="mf-panel grid gap-3 p-4 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,.8fr)_auto_auto] xl:items-center">
         <input aria-label="Buscar produto" className="field !mt-0" placeholder="Buscar produto…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
         <select aria-label="Filtrar categoria" className="field !mt-0" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}>
           <option value="">Todas as categorias</option>
@@ -991,7 +991,7 @@ export function ProductsManager({ onCreateCategory }: { onCreateCategory: () => 
         </button>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="mt-4 grid gap-3 mf-metric-grid">
         <MetricCard label="Produtos" value={loading ? '—' : count(catalogStats.total)} icon={<Grid2X2 size={17} />} />
         <MetricCard label="Ativos" value={loading ? '—' : count(catalogStats.available)} />
         <MetricCard label="Desativados" value={loading ? '—' : count(catalogStats.total - catalogStats.available)} />
@@ -1178,7 +1178,7 @@ function ProductModal({
 
           {form.addonGroups.map((group, index) => (
             <div key={index} className="mt-4 rounded-2xl border bg-background/40 p-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-5">
                 <input required className="field !mt-0" placeholder="Nome do grupo" value={group.name} onChange={(event) => setGroup(index, { ...group, name: event.target.value })} />
                 <input required min="0" type="number" className="field !mt-0" aria-label="Quantidade mínima" placeholder="Mínimo" value={group.min} onChange={(event) => setGroup(index, { ...group, min: event.target.value })} />
                 <input required min="1" type="number" className="field !mt-0" aria-label="Quantidade máxima" placeholder="Máximo" value={group.max} onChange={(event) => setGroup(index, { ...group, max: event.target.value })} />

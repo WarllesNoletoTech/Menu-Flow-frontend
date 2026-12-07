@@ -24,6 +24,10 @@ export default function WhatsappPage() {
   const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'|'ai'|'recovery'>('inbox');
   const requestId = useRef(''); const active = useRef('');
   const messageViewport = useRef<HTMLDivElement|null>(null);
+  const threadViewport = useRef<HTMLDivElement|null>(null);
+  useEffect(() => {
+    if (selected && tab === 'inbox' && window.matchMedia('(max-width: 1279px)').matches) threadViewport.current?.scrollIntoView({block: 'start', behavior: 'instant'});
+  }, [selected, tab]);
   const scrollState = useRef<{element:HTMLDivElement|null;conversation:string;follow:boolean}>({element:null,conversation:'',follow:true});
   const [hasNewMessages,setHasNewMessages] = useState(false);
   const lastMessageId=useRef('');
@@ -83,7 +87,7 @@ export default function WhatsappPage() {
     {settings && !settings.serverReady && <p className="rounded-xl border border-warning/20 bg-warning/10 p-3 text-sm">A administração precisa concluir a configuração do WhatsApp no servidor.</p>}
 
     {settings && <p className="rounded-xl border border-border p-3 text-sm">Modo de atendimento: <strong>{settings.aiEnabled && settings.aiReady ? 'Inteligência artificial' : 'Automático convencional'}</strong>{settings.aiEnabled && !settings.aiReady ? ' — IA indisponível no servidor; utilizando regras convencionais.' : ''}{settings.aiEnabled && settings.aiReady && settings.aiOrderPilot ? ' · Pedidos pela IA em piloto.' : ''}</p>}
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+    <div className="grid gap-3 mf-metric-grid">
       <MetricCard label="Conversas recentes" value={inboxLoaded ? list.length : '—'} icon={<MessagesSquare size={18} />} detail="Até 100 conversas visíveis" />
       <MetricCard label="Atendimento humano" value={inboxLoaded ? pending : '—'} icon={<Headset size={18} />} detail="Solicitações aguardando a equipe" />
       <MetricCard label="Atendimento automático" value={inboxLoaded ? automatic : '—'} icon={<Bot size={18} />} detail={settings?.connected ? settings.enabled ? 'Respostas automáticas ativas' : 'Respostas automáticas pausadas' : undefined} />
@@ -125,8 +129,8 @@ export default function WhatsappPage() {
       </div>
     )}
 
-    {tab === 'inbox' && <section className="mf-panel grid overflow-hidden lg:grid-cols-[minmax(15rem,.7fr)_minmax(0,1.3fr)]">
-      <aside className={(selected ? 'hidden lg:block ' : '') + 'min-w-0 border-b border-border lg:border-b-0 lg:border-r'}>
+    {tab === 'inbox' && <section className="mf-chat mf-panel grid min-w-0 xl:grid-cols-[minmax(15rem,.7fr)_minmax(0,1.3fr)]">
+      <aside className={(selected ? 'hidden xl:block ' : '') + 'min-w-0 border-b border-border xl:border-b-0 xl:border-r'}>
         <div className="space-y-3 border-b border-border p-4">
           <h2 className="font-extrabold">Caixa de entrada</h2>
           <input aria-label="Buscar conversa" className="field !mt-0" placeholder="Buscar conversa…" value={search} onChange={event => setSearch(event.target.value)} />
@@ -144,8 +148,8 @@ export default function WhatsappPage() {
           }
         </div>
       </aside>
-      <div className={(selected ? 'flex ' : 'hidden lg:flex ') + 'min-w-0 flex-col lg:min-h-[34rem]'}>
-        {selected && <div className="border-b border-border p-3 lg:hidden"><button type="button" className="mf-button" onClick={() => setSelected('')}><ArrowLeft size={17} aria-hidden /> Conversas</button></div>}
+      <div ref={threadViewport} className={(selected ? 'flex ' : 'hidden xl:flex ') + 'mf-chat-thread min-w-0 flex-col xl:min-h-[34rem]'}>
+        {selected && <div className="border-b border-border p-3 xl:hidden"><button type="button" className="mf-button" onClick={() => setSelected('')}><ArrowLeft size={17} aria-hidden /> Conversas</button></div>}
         {!selected ? <div className="m-auto"><EmptyState title="Selecione uma conversa" description="Escolha uma conversa para consultar mensagens ou responder." /></div> : !history || history.conversation._id!==selected ? <p role="status" className="p-5 text-sm text-text-secondary">Carregando conversa…</p> : <>
           <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <div className="min-w-0"><h2 className="break-words font-extrabold">{history.conversation.customerName || history.conversation.customerPhone}</h2><p className="text-sm text-text-secondary">{history.conversation.customerPhone}</p></div>
@@ -155,17 +159,17 @@ export default function WhatsappPage() {
             const el=event.currentTarget;
             if(scrollState.current.element!==el)return;
             const follow=isChatNearBottom(el);scrollState.current.follow=follow;if(follow)setHasNewMessages(false);
-          }} className="flex max-h-[25rem] min-h-36 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4">
+          }} className="mf-chat-messages flex min-h-36 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-background p-3 sm:p-4">
             {history.messages.map(message => <article key={message._id} className={(message.direction === 'OUT' ? 'self-end bg-primary/10' : 'border border-border bg-surface') + ' shrink-0 max-w-[90%] rounded-xl p-3 text-sm sm:max-w-[82%]'}>
               {message.mediaKind==='audio'&&<p className="mb-1 text-xs font-semibold text-text-secondary">🎙️ {message.transcriptionStatus==='TRANSCRIBED'?'Áudio transcrito':message.transcriptionStatus==='UNAVAILABLE'?'Áudio sem transcrição — consultar WhatsApp':'Áudio recebido'}{message.audioSeconds?` · ${Math.ceil(message.audioSeconds)}s`:''}</p>}
-              <p className="whitespace-pre-wrap break-words">{message.text}</p>
+              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.text}</p>
               <p className="mt-2 text-xs text-text-secondary">{new Date(message.createdAt).toLocaleString('pt-BR')} · {statusLabels[message.status] || message.status}</p>
               {message.source && sourceLabels[message.source] && <p className="mt-1 text-xs text-text-secondary">{sourceLabels[message.source]}</p>}
               {message.error && <p className="mt-1 text-xs text-danger">{message.error}</p>}
             </article>)}
           </div>
           {hasNewMessages&&<div className="flex justify-center border-t border-border p-2"><button type="button" className="mf-button" onClick={jumpToLatest}>↓ Novas mensagens</button></div>}
-          <form onSubmit={send} className="border-t border-border p-4">
+          <form onSubmit={send} className="mf-chat-compose border-t border-border p-3 sm:p-4">
             {!history.canReply && <p className="mb-2 text-sm text-warning">{history.conversation.sessionClosedAt ? `Atendimento encerrado ${history.conversation.sessionClosedReason==='ORDER_COMPLETED'?'após a conclusão do pedido':history.conversation.sessionClosedReason==='ORDER_ENDED'?'após o encerramento do pedido':'por inatividade'}. Aguarde nova mensagem do cliente.` : history.conversation.optedOut ? 'O cliente pausou as mensagens. Aguarde ele enviar MENU.' : 'A janela de 24 horas encerrou. Aguarde uma nova mensagem do cliente.'}</p>}
             <label className="sr-only" htmlFor="whatsapp-reply">Sua resposta</label>
             <textarea id="whatsapp-reply" rows={2} maxLength={4000} className="field" value={reply} disabled={busy || !history.canReply || !settings?.connected} onChange={event => { setReply(event.target.value); requestId.current = ''; }} placeholder="Digite sua resposta…"/>

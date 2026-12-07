@@ -175,7 +175,7 @@ export default function BannersPage() {
         actions={<button type="button" className="mf-button mf-button--primary" disabled={busy} onClick={() => begin()}><Plus aria-hidden size={19} /> Adicionar banner</button>}
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid gap-3 lg:gap-4 mf-metric-grid">
         <MetricCard label="Total de banners" value={loaded?.length ?? '—'} icon={<Images size={19} />} />
         <MetricCard label="Publicados" value={active ?? '—'} icon={<Eye size={19} />} detail="Ativos no portal" />
         <MetricCard label="Inativos" value={loaded && active !== undefined ? loaded.length - active : '—'} icon={<EyeOff size={19} />} />

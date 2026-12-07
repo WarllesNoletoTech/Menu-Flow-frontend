@@ -102,7 +102,7 @@ export default function Page() {
       {!data && !error && <p role="status" className="mf-card p-5 text-sm text-text-secondary">Carregando assinatura…</p>}
 
       {data && estimate && <>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 mf-metric-grid">
           <MetricCard label="Faturamento elegível do mês" value={money(estimate.revenueCents)} icon={<ChartNoAxesCombined size={19} />} detail={monthLabel(period)} />
           <MetricCard label="Mensalidade estimada" value={money(estimate.amountCents)} icon={<Receipt size={19} />} detail={estimate.plan.name} />
           <MetricCard label="Vendas consideradas" value={estimate.completedOrderCount.toLocaleString('pt-BR')} icon={<ShoppingBag size={19} />} />
@@ -135,7 +135,7 @@ export default function Page() {
           {data.invoices.length ? (
             <div className="divide-y divide-border">
               {data.invoices.map((invoice) => (
-                <article key={invoice._id} className="grid items-center gap-3 py-4 lg:grid-cols-[minmax(140px,1fr)_minmax(150px,1fr)_minmax(90px,.6fr)_minmax(180px,1fr)]">
+                <article key={invoice._id} className="grid items-center gap-3 py-4 mf-billing-row">
                   <div>
                     <StatusBadge tone={invoiceStatuses[invoice.status].tone}>{invoiceStatuses[invoice.status].label}</StatusBadge>
                     <h3 className="mt-2 font-bold capitalize">{monthLabel(invoice.period)}</h3>

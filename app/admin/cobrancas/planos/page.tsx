@@ -114,7 +114,7 @@ export default function Page() {
       <PageHeader title="Faixas por faturamento" description="Altere as faixas vigentes; a página inicial, estimativas e novas mensalidades usam o modelo padrão salvo. Cobranças emitidas mantêm seus valores." />
       <FinanceNavigation scope="admin" current="/admin/cobrancas/planos" />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Modelos cadastrados" value={plans?.length ?? '—'} icon={<Layers3 size={19} />} />
         <MetricCard label="Modelos ativos" value={plans?.filter((plan) => plan.active && hasRevenueTiers(plan)).length ?? '—'} icon={<Check size={19} />} />
         <MetricCard label="Faixas do modelo padrão" value={activePlan?.tiers.length ?? '—'} icon={<SlidersHorizontal size={19} />} detail={activePlan?.name} />
