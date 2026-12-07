@@ -4,9 +4,10 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 type Settings = { aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
-type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; optedOut: boolean; lastText: string; lastIncomingAt?: string };
-type Message = { _id: string; direction: string; text: string; status: string; error?: string; createdAt: string };
+type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string };
+type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
+const sourceLabels: Record<string,string> = {AI:'IA',RULE:'Robô convencional / regra',FALLBACK:'Resposta de contingência',MANUAL:'Atendimento humano'};
 const statusLabels: Record<string,string> = { pending:'Na fila', sending:'Enviando', sent:'Enviada à Meta', delivered:'Entregue', read:'Lida', failed:'Falhou', unknown:'Envio sem confirmação', cancelled:'Cancelada', received:'Recebida' };
 export default function WhatsappPage() {
   const { request } = useEmpresa();
@@ -14,6 +15,7 @@ export default function WhatsappPage() {
   const [inboxLoaded, setInboxLoaded] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'human' | 'auto' | 'paused'>('all');
+  useEffect(() => { const showHuman = () => setFilter('human'); if (new URLSearchParams(window.location.search).get('filter') === 'human') showHuman(); window.addEventListener('menu-flow:whatsapp-show-human', showHuman); return () => window.removeEventListener('menu-flow:whatsapp-show-human', showHuman); }, []);
   const [selected,setSelected] = useState(''); const [history,setHistory] = useState<History|null>(null);
   const [reply,setReply] = useState(''); const [error,setError] = useState(''); const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'>('inbox');
@@ -34,12 +36,12 @@ export default function WhatsappPage() {
   async function send(e: FormEvent) {
     e.preventDefault();if(!reply.trim()||!selected||busy)return;const cid=selected;setBusy(true);setError('');setNotice('');
     if(!requestId.current)requestId.current=crypto.randomUUID();
-    try{await request(`/whatsapp/conversations/${cid}/messages`,{method:'POST',body:JSON.stringify({text:reply,requestId:requestId.current})});if(active.current===cid){setReply('');requestId.current='';const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);}await loadList();}catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar.')}finally{setBusy(false)}
+    try{await request(`/whatsapp/conversations/${cid}/messages`,{method:'POST',body:JSON.stringify({text:reply,requestId:requestId.current})});if(active.current===cid){setReply('');requestId.current='';const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);}await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar.')}finally{setBusy(false)}
   }
   async function mode(human:boolean) {
-    const cid=selected;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);await loadList();}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{setBusy(false)}
+    const cid=selected;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{setBusy(false)}
   }
-  const pending = list.filter(conversation => conversation.human && !conversation.optedOut).length;
+  const pending = list.filter(conversation => conversation.human && !conversation.optedOut && conversation.handoffRequestedAt).length;
   const automatic = list.filter(conversation => !conversation.human && !conversation.optedOut).length;
   const query = search.trim().toLocaleLowerCase('pt-BR');
   const visible = list.filter(conversation => {
@@ -60,7 +62,7 @@ export default function WhatsappPage() {
     {settings && <p className="rounded-xl border border-border p-3 text-sm">Modo de atendimento: <strong>{settings.aiEnabled && settings.aiReady ? 'Inteligência artificial' : 'Automático convencional'}</strong>{settings.aiEnabled && !settings.aiReady ? ' — IA indisponível no servidor; utilizando regras convencionais.' : ''}{settings.aiEnabled && settings.aiReady && settings.aiOrderPilot ? ' · Pedidos pela IA em piloto.' : ''}</p>}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
       <MetricCard label="Conversas recentes" value={inboxLoaded ? list.length : '—'} icon={<MessagesSquare size={18} />} detail="Até 100 conversas visíveis" />
-      <MetricCard label="Atendimento humano" value={inboxLoaded ? pending : '—'} icon={<Headset size={18} />} detail="Conversas recentes em modo manual" />
+      <MetricCard label="Atendimento humano" value={inboxLoaded ? pending : '—'} icon={<Headset size={18} />} detail="Solicitações aguardando a equipe" />
       <MetricCard label="Atendimento automático" value={inboxLoaded ? automatic : '—'} icon={<Bot size={18} />} detail={settings?.connected ? settings.enabled ? 'Respostas automáticas ativas' : 'Respostas automáticas pausadas' : undefined} />
     </div>
 
@@ -74,9 +76,11 @@ export default function WhatsappPage() {
         <Panel title="Respostas da loja" description="Personalize as mensagens enviadas pelo fluxo automático.">
           <form onSubmit={save} className="space-y-4">
             <label className="flex items-center gap-3 rounded-xl border border-border px-3 py-3 text-sm font-semibold"><input type="checkbox" role="switch" checked={settings.enabled} disabled={!settings.connected || !settings.serverReady} onChange={event => setSettings({ ...settings, enabled: event.target.checked })} /> Ativar atendimento automático</label>
-            <label className="block text-sm font-semibold">Saudação<textarea className="field" rows={3} maxLength={700} placeholder="Olá! Bem-vindo(a) à nossa loja." value={settings.greeting} onChange={event => setSettings({ ...settings, greeting: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Saudação<textarea className="field" rows={3} maxLength={700} placeholder="Oi! 👋 Que bom ter você por aqui!" value={settings.greeting} onChange={event => setSettings({ ...settings, greeting: event.target.value })} /></label>
             <label className="block text-sm font-semibold">Informações adicionais sobre entrega<textarea className="field" rows={3} maxLength={700} placeholder="Ex.: entregamos nos bairros atendidos no cardápio." value={settings.deliveryText} onChange={event => setSettings({ ...settings, deliveryText: event.target.value })} /></label>
-            <label className="block text-sm font-semibold">Mensagem ao chamar um atendente<textarea className="field" rows={3} maxLength={700} placeholder="Sua conversa está aguardando atendimento da loja." value={settings.handoffText} onChange={event => setSettings({ ...settings, handoffText: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Mensagem ao chamar um atendente<textarea className="field" rows={3} maxLength={700} placeholder="Claro! Vou chamar alguém da nossa equipe. 😊" value={settings.handoffText} onChange={event => setSettings({ ...settings, handoffText: event.target.value })} /></label>
+            <button type="button" className="mf-button" onClick={()=>setSettings({...settings,greeting:'',deliveryText:'',handoffText:''})}>Usar mensagens curtas padrão</button>
+            <p className="text-xs text-text-secondary">Para substituir as mensagens antigas, use o botão acima e salve. Personalizações existentes são mantidas até você confirmar.</p>
             <button disabled={busy || !settings.connected} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar configurações'}</button>
           </form>
         </Panel>
@@ -108,7 +112,7 @@ export default function WhatsappPage() {
             visible.map(conversation => <button key={conversation._id} type="button" aria-pressed={selected === conversation._id} onClick={() => setSelected(conversation._id)} className={(selected === conversation._id ? 'bg-primary/10 ' : 'hover:bg-background ') + 'block w-full min-w-0 p-4 text-left'}>
               <span className="flex items-center gap-3"><span className="mf-icon-box shrink-0" aria-hidden><UserRound size={18} /></span><span className="min-w-0"><strong className="block truncate">{conversation.customerName || conversation.customerPhone}</strong><small className="block truncate text-text-secondary">{conversation.customerPhone}</small></span></span>
               <span className="mt-2 block truncate text-sm text-text-secondary">{conversation.lastText}</span>
-              <span className="mt-2 block"><StatusBadge tone={conversation.optedOut ? 'neutral' : conversation.human ? 'info' : 'success'}>{conversation.optedOut ? 'Cliente pausou' : conversation.human ? 'Humano' : 'Automático'}</StatusBadge></span>
+              <span className="mt-2 block"><StatusBadge tone={conversation.optedOut ? 'neutral' : conversation.human ? 'info' : 'success'}>{conversation.optedOut ? 'Cliente pausou' : conversation.human ? conversation.handoffRequestedAt ? 'Aguardando atendente' : 'Humano' : 'Automático'}</StatusBadge></span>
             </button>)
           }
         </div>
@@ -118,12 +122,13 @@ export default function WhatsappPage() {
         {!selected ? <div className="m-auto"><EmptyState title="Selecione uma conversa" description="Escolha uma conversa para consultar mensagens ou responder." /></div> : !history ? <p role="status" className="p-5 text-sm text-text-secondary">Carregando conversa…</p> : <>
           <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <div className="min-w-0"><h2 className="break-words font-extrabold">{history.conversation.customerName || history.conversation.customerPhone}</h2><p className="text-sm text-text-secondary">{history.conversation.customerPhone}</p></div>
-            <button type="button" disabled={busy || history.conversation.optedOut} onClick={() => void mode(!history.conversation.human)} className="mf-button">{history.conversation.human ? 'Devolver ao automático' : 'Assumir atendimento'}</button>
+            <button type="button" disabled={busy || history.conversation.optedOut} onClick={() => void mode(!!history.conversation.handoffRequestedAt || !history.conversation.human)} className="mf-button">{history.conversation.human && !history.conversation.handoffRequestedAt ? 'Devolver ao automático' : 'Assumir atendimento'}</button>
           </header>
           <div aria-live="polite" className="flex max-h-[25rem] min-h-36 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4">
             {history.messages.map(message => <article key={message._id} className={(message.direction === 'OUT' ? 'self-end bg-primary/10' : 'border border-border bg-surface') + ' max-w-[90%] rounded-xl p-3 text-sm sm:max-w-[82%]'}>
               <p className="whitespace-pre-wrap break-words">{message.text}</p>
               <p className="mt-2 text-xs text-text-secondary">{new Date(message.createdAt).toLocaleString('pt-BR')} · {statusLabels[message.status] || message.status}</p>
+              {message.source && sourceLabels[message.source] && <p className="mt-1 text-xs text-text-secondary">{sourceLabels[message.source]}</p>}
               {message.error && <p className="mt-1 text-xs text-danger">{message.error}</p>}
             </article>)}
           </div>

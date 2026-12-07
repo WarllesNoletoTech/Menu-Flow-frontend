@@ -3,6 +3,7 @@
 import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { EmpresaProvider, useEmpresa } from './EmpresaContext';
 import { DashboardShell } from '../dashboard/DashboardShell';
+import { WhatsappHandoffAlert } from './WhatsappHandoffAlert';
 import { useOrderSocket } from '../../lib/order-socket';
 
 export function EmpresaShell({ children }: { children: ReactNode }) {
@@ -76,7 +77,7 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
           <p className="mt-2 text-stone-600">{companyError}</p>
           <button type="button" onClick={() => void refreshCompany().catch(() => undefined)} className="mt-5 rounded-xl bg-ink px-5 py-3 font-bold text-white">Tentar novamente</button>
         </section>
-      ) : children}
+      ) : <><WhatsappHandoffAlert />{children}</>}
     </DashboardShell>
   );
 }

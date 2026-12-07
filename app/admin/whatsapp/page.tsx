@@ -14,6 +14,7 @@ type Store = {
 };
 type ServerState = { ready: boolean; missing: string[]; stores: Store[] };
 type AiUsage = {model:string|null;ready:boolean;orderPilot:boolean;rows:{_id:string;restaurantName?:string;requests:number;conversations:number;orders:number;completed:number;receivedFeeCents:number;averageCostBrl:number|null;estimatedMarginBrl:number|null;inputTokens:number;outputTokens:number;estimatedCostBrl:number;unconfirmed:number;unpriced:number}[]};
+type AiDiagnostic = {ok:boolean;model:string;elapsedMs:number;intent?:string;inputTokens?:number;outputTokens?:number;code?:string;http?:number;param?:string;requestId?:string};
 type Activity = {
   partial: boolean; conversations: number; incoming: number; outgoing: number; manual: number; automatic: number;
   daily: Array<{ date: string; incoming: number; outgoing: number }>;
@@ -36,6 +37,8 @@ export default function AdminWhatsapp() {
   const [activity, setActivity] = useState<Activity>();
   const [days, setDays] = useState(14);
   const [usage,setUsage]=useState<AiUsage>(); const [usageError,setUsageError]=useState('');
+  const [diagnostic,setDiagnostic]=useState<AiDiagnostic>(); const [testing,setTesting]=useState(false); const [diagnosticError,setDiagnosticError]=useState('');
+  async function testAi(){ if(testing)return;setTesting(true);setDiagnostic(undefined);setDiagnosticError('');try{setDiagnostic(await request<AiDiagnostic>('/whatsapp/admin/ai-diagnose',{method:'POST'}));}catch(e){setDiagnosticError(e instanceof Error?e.message:'Não foi possível executar o diagnóstico.');}finally{setTesting(false);} }
   const loadUsage=useCallback(()=>request<AiUsage>('/whatsapp/admin/ai-usage',{cache:'no-store'}).then(setUsage).catch(e=>setUsageError(e.message)),[request]);
   useEffect(()=>{void loadUsage()},[loadUsage]);
 
@@ -163,6 +166,10 @@ export default function AdminWhatsapp() {
       </>}
     </Panel>
 
+    <Panel title="Diagnóstico da OpenAI" description="Teste real do mesmo formato JSON utilizado no atendimento. Usa dados fictícios, pode consumir créditos e não cria pedidos." actions={<button type="button" className="mf-button mf-button--primary" disabled={testing} onClick={()=>void testAi()}>{testing?'Testando…':'Testar conexão com a IA'}</button>}>
+      {diagnosticError&&<ErrorState description={diagnosticError}/>}
+      {diagnostic&&<div role="status" className="space-y-2 text-sm"><StatusBadge tone={diagnostic.ok?'success':'warning'}>{diagnostic.ok?'Resposta estruturada recebida':'Falha no diagnóstico'}</StatusBadge><p>Modelo: {diagnostic.model||'não configurado'} · {diagnostic.elapsedMs} ms</p>{diagnostic.ok?<p>Intenção: {diagnostic.intent} · Tokens: {diagnostic.inputTokens} entrada / {diagnostic.outputTokens} saída</p>:<p>Código: {diagnostic.code}{diagnostic.http?` · HTTP ${diagnostic.http}`:''}{diagnostic.param?` · Parâmetro: ${diagnostic.param}`:''}{diagnostic.requestId?` · ID: ${diagnostic.requestId}`:''}</p>}</div>}
+    </Panel>
     <Panel title="Consumo da inteligência artificial" description="Mês atual, por estabelecimento. Custos estimados conforme tarifas configuradas no servidor; requisições sem confirmação podem ter sido cobradas. Saldo = taxas recebidas de pedidos IA criados no mês menos custo estimado da IA; não inclui Meta, impostos ou infraestrutura." actions={<button className="mf-button" onClick={()=>void loadUsage()}>Atualizar</button>}>
       {usageError&&<ErrorState description={usageError}/>}{usage&&<><p className="mb-3 text-sm">Modelo: {usage.model||'não configurado'} · {usage.ready?'API configurada':'IA indisponível'} · Pedidos por IA: {usage.orderPilot?'piloto habilitado':'piloto desativado'}</p><div className="overflow-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Loja</th><th>Chamadas</th><th>Tokens entrada</th><th>Tokens saída</th><th>Custo estimado</th><th>Sem confirmação</th><th>Conversas</th><th>Pedidos concluídos</th><th>Custo/pedido</th><th>Taxas recebidas</th><th>Saldo estimado</th></tr></thead><tbody>{usage.rows.map(r=><tr key={r._id} className="border-t border-border"><td className="py-2">{r.restaurantName||r._id}</td><td className="text-center">{r.requests}</td><td className="text-center">{r.inputTokens}</td><td className="text-center">{r.outputTokens}</td><td className="text-center">{r.estimatedCostBrl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}{r.unpriced>0?' (parcial)':''}</td><td className="text-center">{r.unconfirmed}</td><td className="text-center">{r.conversations}</td><td className="text-center">{r.completed}/{r.orders}</td><td className="text-center">{r.averageCostBrl===null?'—':r.averageCostBrl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td className="text-center">{(r.receivedFeeCents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td className="text-center">{r.estimatedMarginBrl===null?'—':r.estimatedMarginBrl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td></tr>)}</tbody></table>{!usage.rows.length&&<p>Nenhum consumo registrado neste mês.</p>}</div></>}
     </Panel>
