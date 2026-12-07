@@ -3,7 +3,7 @@ import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } f
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
-type Settings = { aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
+type Settings = { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string };
 type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
@@ -76,11 +76,11 @@ export default function WhatsappPage() {
         <Panel title="Respostas da loja" description="Personalize as mensagens enviadas pelo fluxo automático.">
           <form onSubmit={save} className="space-y-4">
             <label className="flex items-center gap-3 rounded-xl border border-border px-3 py-3 text-sm font-semibold"><input type="checkbox" role="switch" checked={settings.enabled} disabled={!settings.connected || !settings.serverReady} onChange={event => setSettings({ ...settings, enabled: event.target.checked })} /> Ativar atendimento automático</label>
-            <label className="block text-sm font-semibold">Saudação<textarea className="field" rows={3} maxLength={700} placeholder="Oi! 👋 Que bom ter você por aqui!" value={settings.greeting} onChange={event => setSettings({ ...settings, greeting: event.target.value })} /></label>
-            <label className="block text-sm font-semibold">Informações adicionais sobre entrega<textarea className="field" rows={3} maxLength={700} placeholder="Ex.: entregamos nos bairros atendidos no cardápio." value={settings.deliveryText} onChange={event => setSettings({ ...settings, deliveryText: event.target.value })} /></label>
-            <label className="block text-sm font-semibold">Mensagem ao chamar um atendente<textarea className="field" rows={3} maxLength={700} placeholder="Claro! Vou chamar alguém da nossa equipe. 😊" value={settings.handoffText} onChange={event => setSettings({ ...settings, handoffText: event.target.value })} /></label>
-            <button type="button" className="mf-button" onClick={()=>setSettings({...settings,greeting:'',deliveryText:'',handoffText:''})}>Usar mensagens curtas padrão</button>
-            <p className="text-xs text-text-secondary">Para substituir as mensagens antigas, use o botão acima e salve. Personalizações existentes são mantidas até você confirmar.</p>
+            <label className="block text-sm font-semibold">Saudação<textarea className="field" rows={3} maxLength={160} placeholder="Oi! 👋 Que bom ter você por aqui!" value={settings.greeting} onChange={event => setSettings({ ...settings, greeting: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Informações adicionais sobre entrega<textarea className="field" rows={3} maxLength={160} placeholder="Ex.: entregamos nos bairros atendidos no cardápio." value={settings.deliveryText} onChange={event => setSettings({ ...settings, deliveryText: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Mensagem ao chamar um atendente<textarea className="field" rows={3} maxLength={160} placeholder="Claro! Vou chamar alguém da nossa equipe. 😊" value={settings.handoffText} onChange={event => setSettings({ ...settings, handoffText: event.target.value })} /></label>
+            <button type="button" className="mf-button" onClick={()=>setSettings({...settings,...(settings.defaultMessages||{greeting:'Oi! 👋 Que bom ter você por aqui!',deliveryText:'Você pode consultar a taxa para seu endereço no cardápio digital.',handoffText:'Claro! 😊 Já avisei a equipe. Assim que alguém estiver disponível, vai continuar por aqui.'})})}>Usar mensagens curtas padrão</button>
+            <p className="text-xs text-text-secondary">As mensagens curtas já vêm preenchidas para todas as lojas. Você pode personalizar os textos. O nome da loja, a identificação do assistente e o link correto do cardápio são inseridos automaticamente.</p>
             <button disabled={busy || !settings.connected} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar configurações'}</button>
           </form>
         </Panel>
@@ -89,11 +89,11 @@ export default function WhatsappPage() {
             <li className="py-2"><strong>Cardápio</strong><p className="text-text-secondary">Envia o link da loja.</p></li>
             <li className="py-2"><strong>Horários e endereço</strong><p className="text-text-secondary">Usa os dados do estabelecimento.</p></li>
             <li className="py-2"><strong>Entrega e retirada</strong><p className="text-text-secondary">Mostra as opções habilitadas na loja.</p></li>
-            <li className="py-2"><strong>Acompanhar pedido (opção 5)</strong><p className="text-text-secondary">Consulta o pedido associado ao número do cliente.</p></li><li className="py-2"><strong>Falar com a loja</strong><p className="text-text-secondary">Encaminha para um atendente.</p></li>
+            <li className="py-2"><strong>Acompanhar pedido</strong><p className="text-text-secondary">Consulta o pedido associado ao número do cliente.</p></li><li className="py-2"><strong>Falar com a loja</strong><p className="text-text-secondary">Encaminha para um atendente.</p></li>
           </ol>
           <p className="mt-4 break-all rounded-lg bg-background p-3 text-sm">{settings.menuUrl || 'Link disponível após configuração do servidor.'}</p>
           <p className="mt-4 text-sm text-text-secondary">O cliente pode escrever <b>MENU</b> para retomar o automático ou <b>SAIR</b> para pausar as mensagens.</p>
-          <p className="mt-3 text-sm text-text-secondary">Campos vazios usam as mensagens padrão. Áudios e imagens são encaminhados ao atendimento humano e aparecem como aviso de anexo.</p>
+          <p className="mt-3 text-sm text-text-secondary">As mensagens padrão são aplicadas automaticamente; escreva naturalmente para pedir ajuda. Áudios e imagens são encaminhados ao atendimento humano e aparecem como aviso de anexo.</p>
         </Panel>
       </div>
     )}
