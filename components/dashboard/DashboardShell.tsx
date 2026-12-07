@@ -32,7 +32,7 @@ const NAV_GROUPS: Record<Role, Array<{ title: string; routes: string[] }>> = {
   ],
   RESTAURANT_ADMIN: [
     { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
-    { title: 'Gestão', routes: ['/empresa/cardapio', '/empresa/funcionarios', '/empresa/faturamento', '/empresa/assinatura'] },
+    { title: 'Gestão', routes: ['/empresa/cardapio', '/empresa/funcionarios', '/empresa/clientes', '/empresa/marketing', '/empresa/estoque', '/empresa/despesas', '/empresa/alertas', '/empresa/faturamento', '/empresa/assinatura'] },
     { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
   ],
   EMPLOYEE: [
@@ -48,13 +48,16 @@ function iconFor(href: string, role: Role) {
   if (href.endsWith('/mesas')) return UtensilsCrossed;
   if (href.endsWith('/cardapio')) return BookOpen;
   if (href.endsWith('/restaurantes') || href.endsWith('/dados')) return Store;
-  if (href.endsWith('/usuarios') || href.endsWith('/funcionarios')) return Users;
+  if (href.endsWith('/usuarios') || href.endsWith('/funcionarios') || href.endsWith('/clientes')) return Users;
   if (href.endsWith('/conta')) return UserRound;
   if (href.endsWith('/enderecos')) return MapPin;
   if (href.endsWith('/suporte')) return MessageCircle;
   if (href.endsWith('/whatsapp')) return MessageCircle;
   if (href.endsWith('/integracoes')) return Truck;
-  if (href.endsWith('/notificacoes')) return Bell;
+  if (href.endsWith('/notificacoes') || href.endsWith('/alertas')) return Bell;
+  if (href.endsWith('/marketing')) return Tags;
+  if (href.endsWith('/estoque')) return Store;
+  if (href.endsWith('/despesas')) return ReceiptText;
   if (href.endsWith('/cobrancas') || href.endsWith('/assinatura')) return CreditCard;
   if (href.endsWith('/faturamento') || href.endsWith('/taxa-de-desenvolvimento')) return ChartNoAxesCombined;
   if (href.endsWith('/horarios')) return CalendarClock;

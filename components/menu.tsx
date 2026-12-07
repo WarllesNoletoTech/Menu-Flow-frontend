@@ -24,7 +24,7 @@ type Restaurant = { _id:string;name:string;tradeName?:string;description?:string
 type CartItem = Product & { quantity: number; addonNames: string[]; observation: string };
 type StoredCartItem = { productId: string; quantity: number; addonNames: string[]; observation?: string };
 type CheckoutItem = { productId: string; quantity: number; observation?: string; addons: { groupId: string; addonId: string }[] };
-type QuoteInput = { fulfillment: 'PICKUP' | 'DELIVERY'; deliveryZoneId?: string; items: CheckoutItem[] };
+type QuoteInput = { fulfillment: 'PICKUP' | 'DELIVERY'; deliveryZoneId?: string; couponCode?: string; items: CheckoutItem[] };
 type QuoteState = { input: QuoteInput; quote: CheckoutQuote; changed?: boolean } | { input: QuoteInput; error: string };
 type CashChangeDraft = { needsChange: boolean; tendered: string };
 const noCashChange: CashChangeDraft = { needsChange: false, tendered: '' };
@@ -251,6 +251,7 @@ export function Menu({ slug }: { slug: string }) {
       address: fulfillment === 'DELIVERY' ? { zipCode: form.get('zipCode'), street: form.get('street'), number: form.get('number'), complement: form.get('complement'), neighborhood: form.get('neighborhood'), city: form.get('city'), state: form.get('state'), reference: form.get('reference') } : undefined,
       needsChange: form.get('needsChange') === 'yes',
       changeForCents: form.get('needsChange') === 'yes' ? parseCashTenderedCents(String(form.get('changeFor'))) : undefined,
+      couponCode: String(form.get('couponCode') || '') || undefined,
       items: checkoutItems,
     };
     try {
@@ -690,6 +691,8 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
   const quoteRequests = useRef(new RequestSequencer()).current;
   const [quoteState, setQuoteState] = useState<QuoteState>();
   const [quoteRetry, setQuoteRetry] = useState(0);
+  const [couponDraft, setCouponDraft] = useState('');
+  const [couponCode, setCouponCode] = useState('');
   useEffect(() => {
     if (!methods.some((item) => item.method === payment)) {
       setPayment(methods[0]?.method ?? '');
@@ -707,8 +710,8 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
   const deliveryZoneId = fulfillment === 'DELIVERY' ? selectedZone?._id : undefined;
   const quoteInput = useMemo<QuoteInput | undefined>(() => {
     if (!checkoutItems?.length || !restaurant.canAcceptOrdersNow || (fulfillment === 'DELIVERY' && !deliveryZoneId)) return;
-    return { fulfillment, items: checkoutItems, deliveryZoneId };
-  }, [checkoutItems, deliveryZoneId, fulfillment, restaurant.canAcceptOrdersNow]);
+    return { fulfillment, items: checkoutItems, deliveryZoneId, couponCode: couponCode || undefined };
+  }, [checkoutItems, deliveryZoneId, fulfillment, restaurant.canAcceptOrdersNow, couponCode]);
   const currentQuoteState = quoteState?.input === quoteInput ? quoteState : undefined;
   const quote = currentQuoteState && 'quote' in currentQuoteState ? currentQuoteState.quote : undefined;
   const quoteError = currentQuoteState && 'error' in currentQuoteState ? currentQuoteState.error : undefined;
@@ -769,6 +772,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
     : cart.length === 0 ? 'Sua sacola está vazia.'
     : !checkoutItems ? 'Um adicional mudou no cardápio. Remova o item afetado e adicione-o novamente.'
     : subtotalCents < restaurant.minimumOrderCents ? `O pedido mínimo é ${moneyCents(restaurant.minimumOrderCents)}.`
+    : couponDraft.trim() !== couponCode ? 'Aplique ou remova o cupom antes de confirmar.'
     : !name.trim() ? 'Informe seu nome.'
     : !phone.trim() ? 'Informe seu telefone.'
     : fulfillment === 'DELIVERY' && !selectedZone ? 'Entrega não disponível para esta região.'
@@ -901,6 +905,12 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
               </div>
             </CheckoutSection>
 
+            <CheckoutSection title="Cupom de desconto">
+              <input type="hidden" name="couponCode" value={couponCode}/>
+              <label className="text-sm font-semibold">Código do cupom<input className="field" maxLength={32} value={couponDraft} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}} onChange={e=>setCouponDraft(e.target.value.toUpperCase())}/></label>
+              <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="mf-button" disabled={!/^[A-Z0-9_-]{3,32}$/.test(couponDraft.trim())} onClick={()=>setCouponCode(couponDraft.trim())}>Aplicar</button>{(couponCode||couponDraft)&&<button type="button" className="mf-button" onClick={()=>{setCouponDraft('');setCouponCode('');}}>Remover</button>}</div>
+              {couponCode&&<p className="mt-2 text-xs text-text-secondary">Cupom selecionado: {couponCode}</p>}
+            </CheckoutSection>
             <CheckoutSection title="Resumo">
               <div className="space-y-2 text-sm">
                 <p className="flex justify-between gap-3"><span className="text-text-secondary">Subtotal dos produtos</span><b className="tabular-nums">{moneyCents(subtotalCents)}</b></p>
