@@ -32,11 +32,17 @@ declare global {
   interface Window {
     OneSignalDeferred?: Array<(oneSignal: OneSignalSdk) => void | Promise<void>>;
     __menuFlowOneSignalInitialized?: boolean;
+    __menuFlowOneSignalRuntime?: {
+      scriptPromise?: Promise<void>;
+      initPromise?: Promise<void>;
+    };
   }
 }
 
-let scriptPromise: Promise<void> | null = null;
-let initPromise: Promise<void> | null = null;
+// Compartilhado por todos os módulos/chunks desta página, inclusive após HMR.
+function runtime() {
+  return window.__menuFlowOneSignalRuntime ??= {};
+}
 
 export function oneSignalAppId() {
   return process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID?.trim() || DEFAULT_ONESIGNAL_APP_ID;
@@ -51,25 +57,30 @@ function safariWebId() {
 function ensureScript() {
   if (typeof window === 'undefined') return Promise.resolve();
   window.OneSignalDeferred = window.OneSignalDeferred || [];
-  if (scriptPromise) return scriptPromise;
+  const state = runtime();
+  if (state.scriptPromise) return state.scriptPromise;
   if (document.getElementById(ONESIGNAL_SCRIPT_ID)) return Promise.resolve();
 
-  scriptPromise = new Promise<void>((resolve, reject) => {
+  state.scriptPromise = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     script.id = ONESIGNAL_SCRIPT_ID;
     script.src = ONESIGNAL_SCRIPT_URL;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => { script.remove(); scriptPromise = null; reject(new Error('Não foi possível carregar o OneSignal. Confira a conexão e os bloqueadores do navegador.')); };
+    script.onerror = () => { script.remove(); delete state.scriptPromise; reject(new Error('Não foi possível carregar o OneSignal. Confira a conexão e os bloqueadores do navegador.')); };
     document.head.appendChild(script);
   });
-  return scriptPromise;
+  return state.scriptPromise;
 }
 
 function initialize(oneSignal: OneSignalSdk) {
   if (window.__menuFlowOneSignalInitialized) return Promise.resolve();
-  if (initPromise) return initPromise;
-  initPromise = oneSignal.init({
+  const state = runtime();
+  if (state.initPromise) return state.initPromise;
+  // Publica a Promise antes de executar o SDK. O SDK pode marcar init como
+  // chamado mesmo se alguma etapa posterior falhar. Não repetir init na
+  // mesma página nem tratar "already initialized" como sucesso fictício.
+  state.initPromise = Promise.resolve().then(() => oneSignal.init({
     appId: oneSignalAppId(),
     safari_web_id: safariWebId(),
     serviceWorkerPath: 'push/onesignal/OneSignalSDKWorker.js',
@@ -83,13 +94,13 @@ function initialize(oneSignal: OneSignalSdk) {
       title: '🎉 Bem-vindo às notificações do Menu Flow!',
       message: 'Pronto! Você receberá avisos de novos pedidos e atualizações importantes da sua operação.',
     },
-  }).then(() => {
+  })).then(() => {
     window.__menuFlowOneSignalInitialized = true;
-  }).catch((error) => {
-    initPromise = null;
-    throw error;
+  }).catch((error: unknown) => {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Não foi possível iniciar o OneSignal: ${detail}. Recarregue a página antes de tentar novamente.`);
   });
-  return initPromise;
+  return state.initPromise;
 }
 
 export async function withOneSignal<T>(callback: (oneSignal: OneSignalSdk) => Promise<T> | T): Promise<T> {
