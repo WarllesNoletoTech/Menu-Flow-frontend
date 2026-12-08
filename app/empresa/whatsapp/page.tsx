@@ -6,7 +6,9 @@ import WhatsappAiPreferences from '../../../components/empresa/WhatsappAiPrefere
 import { AiRecovery } from '../../../components/empresa/WhatsappAiCommercial';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
-type Settings = { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
+type GreetingMenuFile = {type:'image'|'document';fileId?:string;name?:string;size?:number;url?:string};
+type GreetingConfig = {greetingMenuLimit:number;greetingMenus:GreetingMenuFile[];greetingMenuBytes:number;greetingMenuTotalLimit:number};
+type Settings = Partial<GreetingConfig> & { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; greetingMenuType?:'none'|'image'|'document'; greetingMenuUrl?:string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string; sessionClosedAt?:string; sessionClosedReason?:string };
 type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string; mediaKind?:string; transcriptionStatus?:string; audioSeconds?:number; aiQualityEvents?:string[] };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
@@ -58,9 +60,19 @@ export default function WhatsappPage() {
     void refresh();const timer=setInterval(()=>{void refresh()},5000);return()=>{cancelled=true;clearInterval(timer)};
   },[request,selected]);
   async function save(e: FormEvent) {
-    e.preventDefault(); if(!settings)return;setBusy(true);setError('');setNotice('');
+    e.preventDefault(); if(!settings||busy)return;setBusy(true);setError('');setNotice('');
     try{setSettings(await request<Settings>('/whatsapp/settings',{method:'PATCH',body:JSON.stringify({enabled:settings.enabled,greeting:settings.greeting,deliveryText:settings.deliveryText,handoffText:settings.handoffText})}));setNotice('Configurações salvas.');}catch(e){setError(e instanceof Error?e.message:'Não foi possível salvar.')}finally{setBusy(false)}
   }
+  async function uploadGreetingFiles(files:File[]) {
+    if(!settings||busy)return;
+    const available=(settings.greetingMenuLimit??3)-(settings.greetingMenus||[]).length;
+    if(files.length>available){setError(`Você pode adicionar até ${Math.max(0,available)} arquivo(s).`);return;}
+    if(files.some(file=>file.size>5*1048576||!file.size)||(settings.greetingMenuBytes||0)+files.reduce((sum,file)=>sum+file.size,0)>10*1048576){setError('Cada arquivo deve ter até 5 MB, com até 10 MB no total.');return;}
+    setBusy(true);setError('');setNotice('');let completed=0;
+    try{for(const file of files){const body=new FormData();body.append('file',file);const config=await request<GreetingConfig>('/whatsapp/greeting-menu/files',{method:'POST',body});setSettings(current=>current?{...current,...config}:current);completed++;}setNotice(`${completed} arquivo(s) salvo(s).`);}
+    catch(e){setError(`${completed?`${completed} arquivo(s) salvo(s). `:''}${e instanceof Error?e.message:'Falha no upload.'}`);}finally{setBusy(false);}
+  }
+  async function removeGreetingFile(fileId:string){if(busy)return;setBusy(true);setError('');setNotice('');try{const config=await request<GreetingConfig>(`/whatsapp/greeting-menu/files/${encodeURIComponent(fileId)}`,{method:'DELETE'});setSettings(current=>current?{...current,...config}:current);setNotice('Arquivo removido.');}catch(e){setError(e instanceof Error?e.message:'Falha ao remover.');}finally{setBusy(false);}}
   async function send(e: FormEvent) {
     e.preventDefault();if(!reply.trim()||!selected||busy)return;const cid=selected;setBusy(true);setError('');setNotice('');
     if(!requestId.current)requestId.current=crypto.randomUUID();
@@ -109,6 +121,16 @@ export default function WhatsappPage() {
           <form onSubmit={save} className="space-y-4">
             <label className="flex items-center gap-3 rounded-xl border border-border px-3 py-3 text-sm font-semibold"><input type="checkbox" role="switch" checked={settings.enabled} disabled={!settings.connected || !settings.serverReady} onChange={event => setSettings({ ...settings, enabled: event.target.checked })} /> Ativar atendimento automático</label>
             <label className="block text-sm font-semibold">Saudação<textarea className="field" rows={3} maxLength={160} placeholder="Oi! 👋 Que bom ter você por aqui!" value={settings.greeting} onChange={event => setSettings({ ...settings, greeting: event.target.value })} /></label>
+            <div className="space-y-3 rounded-xl border border-border p-3">
+              <h3 className="font-semibold text-sm">Cardápios após a saudação</h3>
+              <p className="text-xs text-text-secondary">Envie PDFs e imagens. O cliente receberá a saudação e depois os arquivos, na ordem de cadastro. Os arquivos são salvos imediatamente, sem precisar salvar as mensagens abaixo.</p>
+              <p className="text-sm font-semibold">{(settings.greetingMenus||[]).length} cadastrados / {settings.greetingMenuLimit??3} autorizados</p>
+              <p className="text-xs text-text-secondary">JPG, PNG ou PDF · até 5 MB por arquivo · até 10 MB no total. Usado: {((settings.greetingMenuBytes||0)/1048576).toFixed(1)} MB.</p>
+              {(settings.greetingMenus||[]).length>(settings.greetingMenuLimit??3)&&<p className="text-xs text-warning">Limite reduzido pelo administrador. Só os primeiros arquivos dentro do limite serão enviados; os demais permanecem salvos.</p>}
+              {(settings.greetingMenus||[]).map((file,index)=><div key={file.fileId||'legacy'} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2"><div className="min-w-0 flex-1 break-words text-sm"><strong>{index+1}. {file.name||(file.type==='document'?'PDF cadastrado por link':'Imagem cadastrada por link')}</strong><p className="text-xs text-text-secondary">{file.size?`${(file.size/1048576).toFixed(2)} MB`:file.url}{index>=(settings.greetingMenuLimit??3)?' · envio pausado':''}</p></div><button type="button" className="mf-button mf-button--danger" disabled={busy} onClick={()=>void removeGreetingFile(file.fileId||'legacy')}>Remover</button></div>)}
+              <label className="block text-sm font-semibold">Adicionar arquivos<input className="field" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={busy||!settings.connected||(settings.greetingMenus||[]).length>=(settings.greetingMenuLimit??3)} onChange={event=>{const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value='';if(files.length)void uploadGreetingFiles(files);}}/></label>
+              {(settings.greetingMenuLimit??3)===0&&<p className="text-xs text-text-secondary">Envio de arquivos desativado pelo administrador.</p>}
+            </div>
             <label className="block text-sm font-semibold">Informações adicionais sobre entrega<textarea className="field" rows={3} maxLength={160} placeholder="Ex.: entregamos nos bairros atendidos no cardápio." value={settings.deliveryText} onChange={event => setSettings({ ...settings, deliveryText: event.target.value })} /></label>
             <label className="block text-sm font-semibold">Mensagem ao chamar um atendente<textarea className="field" rows={3} maxLength={160} placeholder="Claro! Vou chamar alguém da nossa equipe. 😊" value={settings.handoffText} onChange={event => setSettings({ ...settings, handoffText: event.target.value })} /></label>
             <button type="button" className="mf-button" onClick={()=>setSettings({...settings,...(settings.defaultMessages||{greeting:'Oi! 👋 Que bom ter você por aqui!',deliveryText:'Você pode consultar a taxa para seu endereço no cardápio digital.',handoffText:'Claro! 😊 Já avisei a equipe. Assim que alguém estiver disponível, vai continuar por aqui.'})})}>Usar mensagens curtas padrão</button>
@@ -125,7 +147,7 @@ export default function WhatsappPage() {
           </ol>
           <p className="mt-4 break-all rounded-lg bg-background p-3 text-sm">{settings.menuUrl || 'Link disponível após configuração do servidor.'}</p>
           <p className="mt-4 text-sm text-text-secondary">O cliente pode escrever <b>MENU</b> para retomar o automático ou <b>SAIR</b> para pausar as mensagens.</p>
-          <p className="mt-3 text-sm text-text-secondary">As mensagens padrão são aplicadas automaticamente; escreva naturalmente para pedir ajuda. A IA interpreta mensagens de voz Ogg/Opus de até 2 minutos e responde por texto. Áudios não compreendidos e imagens são encaminhados à equipe. Conversas sem pedido em andamento encerram após 1 hora sem mensagem; pedidos em andamento ficam abertos até sua conclusão.</p>
+          <p className="mt-3 text-sm text-text-secondary">As mensagens padrão são aplicadas automaticamente; escreva naturalmente para pedir ajuda. Ao receber áudio, o robô pede texto; se o cliente enviar outro áudio consecutivo, encaminha para a equipe. Imagens recebidas são encaminhadas à equipe. Conversas sem pedido em andamento encerram após 1 hora sem mensagem; pedidos em andamento ficam abertos até sua conclusão.</p>
         </Panel>
       </div>
     )}

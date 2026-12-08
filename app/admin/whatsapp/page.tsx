@@ -9,7 +9,7 @@ import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, P
 import { adminAnalyticsQuery, adminCount, chartDate, trailingDates } from '../../../lib/admin-analytics';
 import { API_BASE_URL } from '../../../lib/api';
 
-type Store = {
+type Store = { greetingMenuLimit?:number; greetingMenus?:unknown[];
   restaurantId: string; name: string; connected: boolean; enabled: boolean;
   displayPhone: string; phoneNumberId: string; lastError: string; lastReceivedAt?: string;
 };
@@ -27,6 +27,7 @@ export default function AdminWhatsapp() {
   const [data, setData] = useState<ServerState>();
   const [id, setId] = useState('');
   const [phone, setPhone] = useState('');
+  const [menuLimit,setMenuLimit]=useState('3');
   const [token, setToken] = useState('');
   const [search, setSearch] = useState('');
   const keyword = useDeferredValue(search.trim().toLocaleLowerCase('pt-BR'));
@@ -83,6 +84,8 @@ export default function AdminWhatsapp() {
     }
   }
 
+  async function saveMenuLimit(event:FormEvent){event.preventDefault();if(!id||busy)return;const limit=Number(menuLimit);if(!menuLimit.trim()||!Number.isInteger(limit)||limit<0||limit>10){setError('Informe um limite inteiro entre 0 e 10.');return;}setBusy(true);setError('');setNotice('');try{await request(`/whatsapp/admin/stores/${id}/greeting-menu-limit`,{method:'PATCH',body:JSON.stringify({limit})});await load();setNotice('Limite de arquivos atualizado.');}catch(e){setError(e instanceof Error?e.message:'Não foi possível atualizar o limite.');}finally{setBusy(false);}}
+
   async function disconnect() {
     setDialog(false);
     setBusy(true);
@@ -119,7 +122,7 @@ export default function AdminWhatsapp() {
         {visible.length ? <ul className="mt-3 max-h-72 divide-y divide-border overflow-y-auto">{visible.map(item => (
           <li key={item.restaurantId} className="py-1.5"><button type="button" disabled={busy} aria-pressed={id === item.restaurantId}
             className={`flex min-h-12 w-full flex-wrap items-center justify-between gap-2 rounded-xl border p-2.5 text-left text-sm ${id === item.restaurantId ? 'border-primary bg-success/10' : 'border-transparent hover:bg-background'}`}
-            onClick={() => { setId(item.restaurantId); setPhone(item.phoneNumberId); setToken(''); setNotice(''); setError(''); }}
+            onClick={() => { setId(item.restaurantId); setMenuLimit(String(item.greetingMenuLimit??3)); setPhone(item.phoneNumberId); setToken(''); setNotice(''); setError(''); }}
           ><span className="min-w-0 break-words font-semibold">{item.name}{item.displayPhone && <small className="block font-normal text-text-secondary">{item.displayPhone}</small>}</span><StatusBadge tone={item.connected ? 'success' : 'neutral'}>{item.connected ? 'Conectado' : 'Sem conexão'}</StatusBadge></button></li>
         ))}</ul> : data && <EmptyState title="Nenhuma loja corresponde à busca" />}
       </Panel>
@@ -140,6 +143,7 @@ export default function AdminWhatsapp() {
       </Panel>
     </div>
 
+    {store&&<Panel title="Limite de cardápios na saudação" description="Controle a quantidade de arquivos permitida para este estabelecimento."><form onSubmit={saveMenuLimit} className="space-y-3"><label className="block text-sm font-semibold">Quantidade de arquivos (0 a 10)<input className="field" type="number" min={0} max={10} step={1} required value={menuLimit} onChange={event=>setMenuLimit(event.target.value)}/></label><p className="text-xs text-text-secondary">Atualmente: {store.greetingMenuLimit??3} autorizado(s), {store.greetingMenus?.length??0} cadastrado(s). Zero desativa o envio. Reduzir o limite não exclui arquivos; somente os primeiros dentro do limite serão enviados.</p><button type="submit" className="mf-button mf-button--primary" disabled={busy}>Salvar limite</button></form></Panel>}
     {store&&<AiFeatureAdmin key={store.restaurantId} request={request} id={store.restaurantId}/>}
     <Panel title="Recebimento de mensagens" description="Assine o campo messages no aplicativo da Meta e inscreva a conta WhatsApp Business da loja nesse aplicativo.">
       <code className="flex flex-wrap items-center gap-2 break-all rounded-xl border border-border bg-background p-3 text-xs"><LinkIcon size={16} className="shrink-0" /> {API_BASE_URL}/whatsapp/webhook</code>
