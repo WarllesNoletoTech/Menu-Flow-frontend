@@ -45,13 +45,14 @@ export default function Page() {
   const reset = () => {
     if (!establishment) return;
     const next = Object.fromEntries(editableKeys.map((key) => [key, establishment[key] ?? ''])) as Partial<Establishment>;
+    next.state = String(establishment.state ?? '').trim().toUpperCase();
     next.bannerDesktopUrl = establishment.bannerDesktopUrl || establishment.bannerUrl || '';
     next.bannerMobileUrl = establishment.bannerMobileUrl || '';
     next.bannerUrl = establishment.bannerUrl || establishment.bannerDesktopUrl || '';
     setForm(next);
   };
 
-  useEffect(reset, [establishment]);
+  useEffect(() => { if (!editing) reset(); }, [establishment, editing]);
 
   const displayDesktopBanner = useMemo(
     () => establishment?.bannerDesktopUrl || establishment?.bannerUrl || '',
@@ -214,7 +215,7 @@ export default function Page() {
           <SectionCard title="Endereço e retirada" description="Configure onde sua loja fica e as instruções para retirada.">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="md:col-span-2">{field('address', 'Endereço')}</div>
-              <LocationSelects state={String(form.state ?? '')} city={String(form.city ?? '')} onState={(state) => setForm((current) => ({ ...current, state, city: '' }))} onCity={(city) => set('city', city)} />
+              <LocationSelects state={String(form.state ?? '')} city={String(form.city ?? '')} onState={(state) => setForm((current) => ({ ...current, state, city: state === current.state ? current.city : '' }))} onCity={(city) => set('city', city)} />
               {field('mapUrl', 'Localização no mapa', 'url')}
               <div className="md:col-span-2">{field('pickupInstructions', 'Instruções de retirada')}</div>
             </div>

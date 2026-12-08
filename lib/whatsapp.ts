@@ -18,3 +18,11 @@ export function commercialWhatsAppUrl(number: string | undefined, message = DEMO
   const digits = (number ?? '').replace(/\D/g, '');
   return /^55[1-9]\d{9,10}$/.test(digits) ? buildWhatsAppUrl(digits, message) : undefined;
 }
+
+/** Local DDD 55 must not be mistaken for the Brazil country code. */
+export function customerWhatsAppHref(phone?: string) {
+  let digits = (phone ?? '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
+  return /^55\d{10,11}$/.test(digits) ? `https://wa.me/${digits}` : '';
+}

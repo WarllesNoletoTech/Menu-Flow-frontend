@@ -214,6 +214,7 @@ export default function AdminRestaurantsPage() {
     setForm({
       ...blankRestaurant,
       ...Object.fromEntries(Object.keys(blankRestaurant).map((key) => [key, item[key as keyof Restaurant] ?? blankRestaurant[key as keyof RestaurantForm]])),
+      state: String(item.state ?? '').trim().toUpperCase(),
     } as RestaurantForm);
   }
 
@@ -501,7 +502,7 @@ export default function AdminRestaurantsPage() {
                     {establishmentTypes.map((option) => <option value={option.id} key={option.id}>{option.name}</option>)}
                   </select>
                 </label>
-                <LocationSelects state={form.state} city={form.city} onState={(state) => setForm({ ...form, state, city: '' })} onCity={(city) => setForm({ ...form, city })} />
+                <LocationSelects state={form.state} city={form.city} onState={(state) => setForm(current => ({ ...current, state, city: state === current.state ? current.city : '' }))} onCity={(city) => setForm(current => ({ ...current, city }))} />
                 <label className="font-bold text-text-primary md:col-span-2">Descrição
                   <textarea className="field min-h-28 resize-y" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
                 </label>

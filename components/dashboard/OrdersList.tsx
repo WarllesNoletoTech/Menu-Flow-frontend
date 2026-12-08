@@ -1,4 +1,5 @@
 'use client';
+import { customerWhatsAppHref } from '../../lib/whatsapp';
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -54,13 +55,6 @@ const itemTotalCents = (item:Order['items'][number]) => {
   const unitPriceCents = item.unitPriceCents ?? Math.round((item.unitPrice ?? 0) * 100);
   const addonsCents = (item.addons ?? []).reduce((sum,addon)=>sum+(addon.priceCents ?? Math.round((addon.price ?? 0) * 100)),0);
   return Math.max(0,item.quantity) * (unitPriceCents + addonsCents);
-};
-const customerWhatsAppHref = (phone?:string) => {
-  let digits=(phone??'').replace(/\D/g,'');
-  if(!digits)return '';
-  if(digits.startsWith('0'))digits=digits.slice(1);
-  if(!digits.startsWith('55'))digits=`55${digits}`;
-  return /^55\d{10,11}$/.test(digits)?`https://wa.me/${digits}`:'';
 };
 const rappidexStatusLabel:Record<string,string>={
   AGUARDANDO_LIBERACAO:'Aguardando liberação',PENDENTE:'Aguardando motoboy',
