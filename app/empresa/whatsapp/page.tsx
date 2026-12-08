@@ -8,8 +8,9 @@ import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 type Settings = { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string; sessionClosedAt?:string; sessionClosedReason?:string };
-type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string; mediaKind?:string; transcriptionStatus?:string; audioSeconds?:number };
+type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string; mediaKind?:string; transcriptionStatus?:string; audioSeconds?:number; aiQualityEvents?:string[] };
 type History = { conversation: Conversation; canReply: boolean; messages: Message[] };
+const qualityLabels:Record<string,string>={CLARIFICATION:'Esclarecimento',CART_COMPLAINT:'Correção solicitada',CART_EDIT:'Alteração de carrinho',CONFIRMATION_REVIEW:'Revisão de confirmação',FALLBACK:'Contingência',ADDON_CLARIFICATION:'Dúvida de adicional'};
 const sourceLabels: Record<string,string> = {AI:'IA',RULE:'Robô convencional / regra',FALLBACK:'Resposta de contingência',MANUAL:'Atendimento humano'};
 const statusLabels: Record<string,string> = { pending:'Na fila', sending:'Enviando', sent:'Enviada à Meta', delivered:'Entregue', read:'Lida', failed:'Falhou', unknown:'Envio sem confirmação', cancelled:'Cancelada', received:'Recebida' };
 export default function WhatsappPage() {
@@ -161,11 +162,12 @@ export default function WhatsappPage() {
             const follow=isChatNearBottom(el);scrollState.current.follow=follow;if(follow)setHasNewMessages(false);
           }} className="mf-chat-messages flex min-h-36 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-background p-3 sm:p-4">
             {history.messages.map(message => <article key={message._id} className={(message.direction === 'OUT' ? 'self-end bg-primary/10' : 'border border-border bg-surface') + ' shrink-0 max-w-[90%] rounded-xl p-3 text-sm sm:max-w-[82%]'}>
-              {message.mediaKind==='audio'&&<p className="mb-1 text-xs font-semibold text-text-secondary">🎙️ {message.transcriptionStatus==='TRANSCRIBED'?'Áudio transcrito':message.transcriptionStatus==='UNAVAILABLE'?'Áudio sem transcrição — consultar WhatsApp':'Áudio recebido'}{message.audioSeconds?` · ${Math.ceil(message.audioSeconds)}s`:''}</p>}
+              {message.mediaKind==='audio'&&<p className="mb-1 text-xs font-semibold text-text-secondary">🎙️ {message.transcriptionStatus==='TRANSCRIBED'?'Áudio transcrito':message.transcriptionStatus==='UNAVAILABLE'?'Áudio recebido — atendimento por texto ou equipe':'Áudio recebido'}{message.audioSeconds?` · ${Math.ceil(message.audioSeconds)}s`:''}</p>}
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.text}</p>
               <p className="mt-2 text-xs text-text-secondary">{new Date(message.createdAt).toLocaleString('pt-BR')} · {statusLabels[message.status] || message.status}</p>
+              {!!message.aiQualityEvents?.length&&<p className="mt-1 text-xs text-text-secondary">Qualidade: {message.aiQualityEvents.map(code=>qualityLabels[code]).filter(Boolean).join(' · ')}</p>}
               {message.source && sourceLabels[message.source] && <p className="mt-1 text-xs text-text-secondary">{sourceLabels[message.source]}</p>}
-              {message.error && <p className="mt-1 text-xs text-danger">{message.error}</p>}
+              {message.error && message.error!=='audio_text_only' && <p className="mt-1 text-xs text-danger">{message.error}</p>}
             </article>)}
           </div>
           {hasNewMessages&&<div className="flex justify-center border-t border-border p-2"><button type="button" className="mf-button" onClick={jumpToLatest}>↓ Novas mensagens</button></div>}
