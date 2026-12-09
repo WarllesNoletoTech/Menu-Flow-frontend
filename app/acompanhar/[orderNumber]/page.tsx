@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ArrowUpRight, Check, CircleAlert, CircleCheck, MapPin, MessageCircle, Package, ReceiptText, RefreshCw, Store, Truck, WalletCards } from 'lucide-react';
 import { BrandLogo } from '../../../components/BrandLogo';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DevelopmentFeeRow } from '../../../components/DevelopmentFeeRow';
 import { useOrderSocket } from '../../../lib/order-socket';
 import { apiUrl } from '../../../lib/api';
@@ -100,10 +100,13 @@ export default function Page() {
   const [whatsappUrl, setWhatsappUrl] = useState('');
   const [order, setOrder] = useState<Order>();
   const [error, setError] = useState('');
+  const requestVersion = useRef(0);
+  const appliedVersion = useRef(0);
 
   const load = useCallback(
-    () =>
-      fetch(
+    async () => {
+      const version = ++requestVersion.current;
+      await fetch(
         apiUrl(
           `/track/orders/${encodeURIComponent(orderNumber)}/${encodeURIComponent(token)}`,
         ),
@@ -111,10 +114,14 @@ export default function Page() {
       )
         .then(async (response) => {
           if (!response.ok) throw new Error('Pedido não encontrado.');
-          setOrder(await response.json());
+          const data = await response.json();
+          if (version < appliedVersion.current) return;
+          appliedVersion.current = version;
+          setOrder(data);
           setError('');
         })
-        .catch((loadError) => setError(loadError.message)),
+        .catch((loadError) => { if (version >= appliedVersion.current) { appliedVersion.current = version; setError(loadError.message); } });
+    },
     [orderNumber, token],
   );
 
@@ -128,12 +135,15 @@ export default function Page() {
     useCallback(() => {
       void load();
     }, [load]),
+    'CUSTOMER',
   );
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 10_000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 5_000);
+    const onVisible = () => { if (!document.hidden) void load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); appliedVersion.current = ++requestVersion.current; };
   }, [load]);
 
   if (error || !order) {
@@ -174,9 +184,9 @@ export default function Page() {
       order.rappidexStatus
     : '';
   const showRappidexAsPrimary = Boolean(
-    order.rappidexStatus && visibleRappidexStatuses.has(order.rappidexStatus),
+    order.fulfillment === 'DELIVERY' && order.rappidexStatus && (visibleRappidexStatuses.has(order.rappidexStatus) || (order.rappidexStatus === 'PENDENTE' && order.status === 'READY')),
   );
-  const visibleStatus = showRappidexAsPrimary
+  const visibleStatus = showRappidexAsPrimary && !['REJECTED','CANCELLED','COMPLETED'].includes(order.status)
     ? rappidexLabel
     : label[order.status] || order.status;
   const cancelled = order.status === 'CANCELLED';
@@ -243,7 +253,7 @@ export default function Page() {
                     const date = event ? new Date(event.changedAt) : null;
                     const title = step === 'READY' && order.fulfillment === 'PICKUP'
                       ? 'Pronto para retirada'
-                      : step === 'OUT_FOR_DELIVERY' && showRappidexAsPrimary && rappidexLabel ? rappidexLabel : label[step];
+                      : step === 'OUT_FOR_DELIVERY' && active && order.rappidexStatus && assignedRappidexStatuses.has(order.rappidexStatus) && rappidexLabel ? rappidexLabel : label[step];
                     return (
                       <li key={step} aria-current={active ? 'step' : undefined} className="relative flex items-start gap-3 py-2.5">
                         {index < steps.length - 1 && <span aria-hidden="true" className={`absolute left-4 top-11 h-5 border-l ${past ? 'border-success/60' : 'border-border'}`} />}

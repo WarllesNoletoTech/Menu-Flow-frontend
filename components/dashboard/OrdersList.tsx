@@ -484,7 +484,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
   const rappidexManaged = Boolean(o.rappidexDeliveryId) || Boolean(o.rappidexSyncRequested) || ['SYNCED','PENDING','FAILED','RELEASE_PENDING','CANCEL_PENDING'].includes(o.rappidexSyncStatus || '');
   const rappidexAssigned = Boolean(o.rappidexStatus && rappidexAssignedStatuses.has(o.rappidexStatus));
   const motoboyHref = customerWhatsAppHref(o.rappidexMotoboyPhone);
-  const showRappidexAsPrimary = Boolean(o.rappidexStatus && rappidexVisibleStatuses.has(o.rappidexStatus));
+  const showRappidexAsPrimary = Boolean(o.fulfillment === 'DELIVERY' && o.rappidexStatus && !['REJECTED','CANCELLED','COMPLETED'].includes(o.status) && (rappidexVisibleStatuses.has(o.rappidexStatus) || (o.rappidexStatus === 'PENDENTE' && o.status === 'READY')));
   const visibleStatus = showRappidexAsPrimary
     ? o.rappidexStatusLabel || rappidexStatusLabel[o.rappidexStatus || ''] || o.rappidexStatus
     : o.status === 'READY' && o.fulfillment === 'PICKUP' ? 'Pronto para retirada' : orderStatus[o.status] || o.status;
