@@ -3,6 +3,7 @@ import { WeeklyDevelopmentFee } from '../../../components/finance/WeeklyDevelopm
 
 import { BadgeCheck, ChartNoAxesCombined, Download, Receipt, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { FinanceNavigation } from '../../../components/finance/FinanceNavigation';
 import { ChartCard } from '../../../components/ui/charts';
@@ -47,6 +48,8 @@ function PaymentDetails({ settings }: { settings?: PaymentSettings }) {
 
 export default function Page() {
   const { request } = useEmpresa();
+  const searchParams = useSearchParams();
+  const activeTab = searchParams.get('aba') === 'taxa-desenvolvimento' ? 'development-fee' : 'monthly';
   const [data, setData] = useState<SubscriptionData>();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Invoice>();
@@ -54,6 +57,7 @@ export default function Page() {
   const [period] = useState(currentBillingMonth);
 
   useEffect(() => {
+    if (activeTab !== 'monthly') return;
     let controller: AbortController | undefined;
     function refresh() {
       controller?.abort();
@@ -61,7 +65,7 @@ export default function Page() {
       controller = current;
       request<SubscriptionData>(`/billing/me?period=${period}`, { cache: 'no-store', signal: current.signal })
         .then(value => { if (!current.signal.aborted) { setData(value); setError(''); } })
-        .catch(cause => { if (!current.signal.aborted) setError(cause instanceof Error ? cause.message : 'Não foi possível carregar sua assinatura.'); });
+        .catch(cause => { if (!current.signal.aborted) setError(cause instanceof Error ? cause.message : 'Não foi possível carregar a mensalidade.'); });
     }
     function refreshVisible() { if (document.visibilityState === 'visible') refresh(); }
     refresh();
@@ -73,7 +77,7 @@ export default function Page() {
       window.removeEventListener('focus', refreshVisible);
       document.removeEventListener('visibilitychange', refreshVisible);
     };
-  }, [period, request]);
+  }, [activeTab, period, request]);
 
   async function downloadInvoice(invoice: Invoice) {
     setPdfLoading(invoice._id);
@@ -95,11 +99,17 @@ export default function Page() {
 
   return (
     <section className="mx-auto max-w-7xl space-y-6">
-      <PageHeader title="Minha assinatura" description="Veja as faixas vigentes e as mensalidades emitidas. Os valores históricos não são recalculados." />
-      <FinanceNavigation scope="merchant" current="/empresa/assinatura" />
-      <WeeklyDevelopmentFee request={request} />
+      <PageHeader
+        title={activeTab === 'monthly' ? 'Mensalidade' : 'Taxa de desenvolvimento'}
+        description={activeTab === 'monthly' ? 'Veja as faixas vigentes e as mensalidades emitidas. Os valores históricos não são recalculados.' : 'Acompanhe as taxas semanais geradas pelos pedidos concluídos. O histórico preserva o valor apurado em cada semana.'}
+      />
+      <FinanceNavigation scope="merchant" current={activeTab === 'monthly' ? '/empresa/assinatura?aba=mensalidade' : '/empresa/assinatura?aba=taxa-desenvolvimento'} />
+      {activeTab === 'development-fee' ? (
+        <WeeklyDevelopmentFee request={request} />
+      ) : (
+        <>
       {error && <p role="alert" className="rounded-xl border border-danger/30 px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
-      {!data && !error && <p role="status" className="mf-card p-5 text-sm text-text-secondary">Carregando assinatura…</p>}
+      {!data && !error && <p role="status" className="mf-card p-5 text-sm text-text-secondary">Carregando mensalidade…</p>}
 
       {data && estimate && <>
         <div className="grid gap-3 mf-metric-grid">
@@ -167,6 +177,8 @@ export default function Page() {
         {isPending(selected) && <PaymentDetails settings={selected.paymentSnapshot ?? data?.paymentSettings} />}
         <button type="button" className="mf-button mt-4" disabled={pdfLoading === selected._id} onClick={() => void downloadInvoice(selected)}><Download size={16} aria-hidden="true" /> {pdfLoading === selected._id ? 'Gerando…' : 'Baixar PDF da cobrança'}</button>
       </Dialog>}
+        </>
+      )}
     </section>
   );
 }

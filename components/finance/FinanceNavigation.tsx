@@ -9,7 +9,8 @@ const adminLinks = [
 
 const merchantLinks = [
   { href: '/empresa/faturamento', label: 'Faturamento e relatórios', icon: ChartNoAxesCombined },
-  { href: '/empresa/assinatura', label: 'Minha assinatura', icon: WalletCards },
+  { href: '/empresa/assinatura?aba=mensalidade', label: 'Mensalidade', icon: WalletCards },
+  { href: '/empresa/assinatura?aba=taxa-desenvolvimento', label: 'Taxa de desenvolvimento', icon: BadgePercent },
 ];
 
 export function FinanceNavigation({ scope, current }: { scope: 'admin' | 'merchant'; current: string }) {
