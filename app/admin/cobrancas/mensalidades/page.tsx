@@ -96,13 +96,18 @@ export default function Page() {
     setNotice('');
     setError('');
     try {
-      const result = await request<{ results: Array<{ created?: boolean; alreadyExists?: boolean }> }>('/billing/invoices/generate', {
+      const result = await request<{ results: Array<{ created?: boolean; alreadyExists?: boolean; awaitingPeriodClose?: boolean }> }>('/billing/invoices/generate', {
         method: 'POST',
         body: JSON.stringify({ period: reference }),
       });
       const created = result.results.filter((item) => item.created).length;
       const existing = result.results.filter((item) => item.alreadyExists).length;
-      setNotice(`${created} mensalidade(s) gerada(s). ${existing ? `${existing} já cadastrada(s).` : ''}`.trim());
+      const pendingClose = result.results.filter((item) => item.awaitingPeriodClose).length;
+      setNotice([
+        `${created} mensalidade(s) gerada(s).`,
+        existing ? `${existing} já cadastrada(s).` : '',
+        pendingClose ? `${pendingClose} loja(s) aguardando o fechamento do mês no fuso local.` : '',
+      ].filter(Boolean).join(' '));
       await loadInvoices();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível gerar as mensalidades.');
@@ -177,9 +182,9 @@ export default function Page() {
 
       <Panel title="Ciclo de cobrança" description="O ciclo mensal usa o faturamento do mês anterior. Novas cobranças usam as faixas vigentes; mensalidades já emitidas mantêm o valor original.">
         <div className="flex flex-wrap items-end gap-4">
-          <label className="w-full text-sm font-semibold sm:w-48">Mês da cobrança<input type="month" disabled={busy} className="field" value={cycle} onChange={(event) => { if (event.target.value) { setCycle(event.target.value); setPage(1); setList(undefined); } }} /></label>
+          <label className="w-full text-sm font-semibold sm:w-48">Mês da cobrança<input type="month" max={currentBillingMonth()} disabled={busy} className="field" value={cycle} onChange={(event) => { if (event.target.value) { setCycle(event.target.value); setPage(1); setList(undefined); } }} /></label>
           <div className="min-w-40 pb-2 text-sm text-text-secondary"><CalendarDays size={16} className="mr-1.5 inline" aria-hidden="true" /> Referência <strong className="ml-1 text-text-primary">{monthLabel(reference)}</strong></div>
-          <button type="button" disabled={busy} onClick={() => void generate()} className="mf-button mf-button--primary sm:ml-auto">{busy ? 'Processando…' : 'Gerar / conferir mensalidades'}</button>
+          <button type="button" disabled={busy || cycle > currentBillingMonth()} onClick={() => void generate()} className="mf-button mf-button--primary sm:ml-auto">{busy ? 'Processando…' : 'Gerar / conferir mensalidades'}</button>
         </div>
       </Panel>
 
