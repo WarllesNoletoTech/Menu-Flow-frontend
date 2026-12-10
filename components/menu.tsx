@@ -15,15 +15,16 @@ import { DevelopmentFeeRow } from './DevelopmentFeeRow';
 import { isCheckoutQuote, parseCashTenderedCents, updatedCheckoutQuote, type CheckoutQuote } from '../lib/checkout-pricing';
 import { formatDevelopmentFee as moneyCents } from '../lib/development-fee';
 import { RequestSequencer } from '../lib/request-sequencer';
+import { isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt, type CheckoutAttempt } from '../lib/checkout-attempt';
+import { addonAmount, menuAddonKey, menuAddonLabels, menuAddonPrice as addonPrice, restoreMenuAddons, type MenuAddonGroup as AddonGroup, type MenuAddonSelection } from '../lib/menu-addons';
 
 type Category = { _id: string; name: string };
-type Addon = { _id: string; name: string; price: number; priceCents?: number };
-type AddonGroup = { _id: string; name: string; required: boolean; min: number; max: number; pricingMode?: 'SUM' | 'MAX'; addons: Addon[] };
 type Product = { _id: string; name: string; description?: string; imageUrl?: string; price: number; promotionalPrice?: number; categoryId?: string | { _id?: string }; available?: boolean; featured?: boolean; addonGroups?: AddonGroup[] };
 type Restaurant = { _id:string;name:string;tradeName?:string;description?:string;bannerUrl?:string;bannerDesktopUrl?:string;bannerMobileUrl?:string;logoUrl?:string;establishmentType?:string;establishmentTypeName?:string;city?:string;state?:string;timezone:string;address?:string;mapUrl?:string;orderWhatsapp?:string;pickupInstructions?:string;pickupEnabled:boolean;deliveryEnabled:boolean;deliveryAvailable:boolean;deliveryUnavailableReason?:string;minimumOrderCents:number;customerServiceFeeCents:number;developmentFeeCents?:number;businessHours:Array<{dayOfWeek:number;isOpen:boolean;periods:Array<{openTime:string;closeTime:string}>}>;openingStatus:{status:'OPEN'|'CLOSED'|'UNCONFIGURED';isOpen:boolean|null};acceptingOrders:boolean;canAcceptOrdersNow:boolean;deliveryZones:Array<{_id:string;name:string;coverageType?:'ALL'|'SPECIFIC';fee:number;feeCents?:number;active?:boolean}>;paymentMethods:Array<{_id:string;name:string;method:string;active?:boolean}> };
-type CartItem = Product & { quantity: number; addonNames: string[]; observation: string };
-type StoredCartItem = { productId: string; quantity: number; addonNames: string[]; observation?: string };
-type CheckoutItem = { productId: string; quantity: number; observation?: string; addons: { groupId: string; addonId: string }[] };
+type CartItem = Product & { quantity: number; addons: MenuAddonSelection[]; observation: string };
+type StoredCartItem = { productId: string; quantity: number; addons?: MenuAddonSelection[]; addonNames?: string[]; observation?: string };
+type CheckoutItem = { productId: string; quantity: number; observation?: string; addons: MenuAddonSelection[] };
+type TableQrContext = { tableName: string; sessionId: string | null; requiresApproval: boolean };
 type QuoteInput = { fulfillment: 'PICKUP' | 'DELIVERY'; deliveryZoneId?: string; couponCode?: string; items: CheckoutItem[] };
 type QuoteState = { input: QuoteInput; quote: CheckoutQuote; changed?: boolean } | { input: QuoteInput; error: string };
 type CashChangeDraft = { needsChange: boolean; tendered: string };
@@ -91,24 +92,28 @@ function nextOpeningText(restaurant: Restaurant, now = new Date()) {
 }
 
 
-export function Menu({ slug }: { slug: string }) {
+export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: string }) {
   const { customerUser: user, logoutCustomer: logout } = useAuth();
   const [restaurant, setRestaurant] = useState<Restaurant>();
+  const [tableQr, setTableQr] = useState<TableQrContext>();
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [checkout, setCheckout] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product>();
-  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+  const [selectedAddons, setSelectedAddons] = useState<MenuAddonSelection[]>([]);
   const [selectedObservation, setSelectedObservation] = useState('');
   const [hydratedCartKey, setHydratedCartKey] = useState('');
   const [message, setMessage] = useState<string>();
   const [fulfillment, setFulfillment] = useState<'PICKUP' | 'DELIVERY'>('PICKUP');
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
-  const orderAttempt = useRef<{ restaurantId: string; details: string; key: string } | undefined>(undefined);
+  const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt>();
   const [menuQuery, setMenuQuery] = useState('');
-  const cartKey = `menu-flow-cart:${slug}`;
+  const menuScope = tableQrToken ? `${slug}:mesa:${tableQrToken}` : slug;
+  const cartPrefix = `menu-flow-cart:${menuScope}`;
+  const cartKey = tableQrToken ? `${cartPrefix}:${tableQr?.sessionId ?? 'fechada'}` : cartPrefix;
+  const attemptKey = `menu-flow-checkout-attempt:${menuScope}`;
 
   useEffect(() => {
     void (async () => {
@@ -116,7 +121,17 @@ export function Menu({ slug }: { slug: string }) {
         const response = await fetch(apiUrl(`/restaurants/${slug}`), { cache: 'no-store' });
         if (!response.ok) throw new Error('Estabelecimento não encontrado');
         const data = await response.json() as Restaurant;
+        let storedCartKey = cartPrefix;
+        if (tableQrToken) {
+          const qrResponse = await fetch(apiUrl(`/restaurants/${data._id}/table-qr/${encodeURIComponent(tableQrToken)}`), { cache: 'no-store' });
+          if (!qrResponse.ok) throw new Error('O cardápio por QR não está disponível para esta mesa.');
+          const context = await qrResponse.json() as TableQrContext;
+          setTableQr(context);
+          storedCartKey = `${cartPrefix}:${context.sessionId ?? 'fechada'}`;
+        }
         setRestaurant(data);
+        const attempt = readCheckoutAttempt(attemptKey);
+        if (attempt?.restaurantId === data._id) setPendingAttempt(attempt);
         setFulfillment(canOfferDelivery(data) ? 'DELIVERY' : 'PICKUP');
         const menuResponse = await fetch(apiUrl(`/restaurants/${data._id}/menu`), { cache: 'no-store' });
         if (!menuResponse.ok) throw new Error('Não foi possível carregar o cardápio');
@@ -124,38 +139,43 @@ export function Menu({ slug }: { slug: string }) {
         setCategories(result.categories);
         setProducts(result.products);
         try {
-          const stored = JSON.parse(sessionStorage.getItem(cartKey) ?? '[]') as StoredCartItem[];
-          setCart(stored.flatMap((item) => {
+          const stored = JSON.parse(sessionStorage.getItem(storedCartKey) ?? '[]') as StoredCartItem[];
+          const restored = stored.flatMap((item) => {
             const product = result.products.find((candidate) => candidate._id === item.productId);
-            return product && Number.isInteger(item.quantity) && item.quantity > 0 && Array.isArray(item.addonNames)
-              ? [{ ...product, quantity: item.quantity, addonNames: item.addonNames.filter((name): name is string => typeof name === 'string'), observation: typeof item.observation === 'string' ? item.observation.slice(0, 500) : '' }]
-              : [];
-          }));
+            if (!product || !Number.isInteger(item.quantity) || item.quantity < 1) return [];
+            const addons = restoreMenuAddons(product.addonGroups ?? [], item.addons ?? item.addonNames ?? []);
+            return addons ? [{ ...product, quantity: item.quantity, addons, observation: typeof item.observation === 'string' ? item.observation.slice(0, 500) : '' }] : [];
+          });
+          setCart(restored);
+          if (restored.length < stored.length) setMessage('Alguns itens do carrinho mudaram. Selecione esses itens e seus adicionais novamente.');
         } catch {
-          sessionStorage.removeItem(cartKey);
+          try { sessionStorage.removeItem(storedCartKey); } catch {}
           setCart([]);
         } finally {
-          setHydratedCartKey(cartKey);
+          setHydratedCartKey(storedCartKey);
         }
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Erro ao carregar cardápio');
       }
     })();
-  }, [slug, cartKey]);
+  }, [slug, cartPrefix, attemptKey, tableQrToken]);
 
   useEffect(() => {
+    if (tableQrToken) return;
     const timer = window.setInterval(() => {
       void fetch(apiUrl(`/restaurants/${slug}`), { cache: 'no-store' })
         .then(async (response) => { if (response.ok) setRestaurant(await response.json() as Restaurant); })
         .catch(() => undefined);
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [slug]);
+  }, [slug, tableQrToken]);
 
   useEffect(() => {
     if (hydratedCartKey !== cartKey) return;
-    if (cart.length === 0) sessionStorage.removeItem(cartKey);
-    else sessionStorage.setItem(cartKey, JSON.stringify(cart.map(({ _id, quantity, addonNames, observation }) => ({ productId: _id, quantity, addonNames, observation }))));
+    try {
+      if (cart.length === 0) sessionStorage.removeItem(cartKey);
+      else sessionStorage.setItem(cartKey, JSON.stringify(cart.map(({ _id, quantity, addons, observation }) => ({ productId: _id, quantity, addons, observation }))));
+    } catch { /* O carrinho ainda pode ser usado durante a visita. */ }
   }, [cart, cartKey, hydratedCartKey]);
 
   useEffect(() => {
@@ -174,31 +194,18 @@ export function Menu({ slug }: { slug: string }) {
 
   const openCheckout = () => {
     setMessage(undefined);
-    if (restaurant) setFulfillment(canOfferDelivery(restaurant) ? 'DELIVERY' : 'PICKUP');
+    if (pendingAttempt) {
+      void sendAttempt(pendingAttempt);
+      return;
+    }
+    if (tableQrToken && !tableQr?.sessionId) return;
+    if (!tableQrToken && restaurant) setFulfillment(canOfferDelivery(restaurant) ? 'DELIVERY' : 'PICKUP');
     setCheckout(true);
   };
 
-  const addonPrice = (product: Product, names: string[]) => (product.addonGroups ?? []).reduce((total, group) => {
-    const selected = group.addons.filter((addon) => names.includes(addon.name));
-    if (!selected.length) return total;
-    if (group.pricingMode === 'MAX') return total + Math.max(...selected.map((addon) => addon.price));
-    return total + selected.reduce((sum, addon) => sum + addon.price, 0);
-  }, 0);
-  const subtotal = useMemo(() => cart.reduce((total, item) => total + ((item.promotionalPrice ?? item.price) + addonPrice(item, item.addonNames)) * item.quantity, 0), [cart]);
-  const checkoutItems = useMemo(() => {
-    const items: CheckoutItem[] = [];
-    for (const item of cart) {
-      const addons = [];
-      for (const name of item.addonNames) {
-        const group = item.addonGroups?.find((candidate) => candidate.addons.some((addon) => addon.name === name));
-        const addon = group?.addons.find((candidate) => candidate.name === name);
-        if (!group || !addon) return null;
-        addons.push({ groupId: group._id, addonId: addon._id });
-      }
-      items.push({ productId: item._id, quantity: item.quantity, observation: item.observation || undefined, addons });
-    }
-    return items;
-  }, [cart]);
+  const subtotal = useMemo(() => cart.reduce((total, item) => total + ((item.promotionalPrice ?? item.price) + addonPrice(item, item.addons)) * item.quantity, 0), [cart]);
+  const checkoutItems = useMemo(() => cart.map(({ _id, quantity, addons, observation }) =>
+    ({ productId: _id, quantity, addons, observation: observation || undefined })), [cart]);
   const visibleCategories = useMemo(() => {
     const categoryIds = new Set(categories.map((category) => category._id));
     const sections = categories.flatMap((category) => {
@@ -220,29 +227,33 @@ export function Menu({ slug }: { slug: string }) {
     });
   }, [menuQuery, visibleCategories]);
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
-  const add = (product: Product, addonNames: string[] = [], observation = '') => setCart((items) => {
+  const add = (product: Product, addons: MenuAddonSelection[] = [], observation = '') => setCart((items) => {
     const normalizedObservation = observation.trim().slice(0, 500);
-    const found = items.find((item) => item._id === product._id && item.addonNames.join('|') === addonNames.join('|') && item.observation === normalizedObservation);
-    return found ? items.map((item) => item === found ? { ...item, quantity: item.quantity + 1 } : item) : [...items, { ...product, addonNames, observation: normalizedObservation, quantity: 1 }];
+    const addonKey = menuAddonKey(addons);
+    const found = items.find((item) => item._id === product._id && menuAddonKey(item.addons) === addonKey && item.observation === normalizedObservation);
+    return found ? items.map((item) => item === found ? { ...item, quantity: item.quantity + 1 } : item) : [...items, { ...product, addons, observation: normalizedObservation, quantity: 1 }];
   });
   const setQuantity = (item: CartItem, quantity: number) => setCart((items) => quantity < 1 ? items.filter((current) => current !== item) : items.map((current) => current === item ? { ...current, quantity } : current));
-  const toggleAddon = (group: AddonGroup, name: string) => setSelectedAddons((names) => {
-    const inGroup = names.filter((selected) => group.addons.some((addon) => addon.name === selected));
-    if (names.includes(name)) return names.filter((selected) => selected !== name);
-    if (inGroup.length >= group.max) return [...names.filter((selected) => !inGroup.includes(selected)), name];
-    return [...names, name];
+  const toggleAddon = (group: AddonGroup, addonId: string) => setSelectedAddons((selections) => {
+    const selected = selections.find((addon) => addon.groupId === group._id && addon.addonId === addonId);
+    if (selected) return selections.filter(addon => addon !== selected);
+    const max = group.max ?? 1;
+    if (max <= 0) return selections;
+    const inGroup = selections.filter(addon => addon.groupId === group._id);
+    const newSelection = { groupId: group._id, addonId };
+    if (inGroup.length >= max) return [...selections.filter((addon) => addon.groupId !== group._id), newSelection];
+    return [...selections, newSelection];
   });
-  const canAddSelectedProduct = !selectedProduct || (selectedProduct.addonGroups ?? []).every((group) => selectedAddons.filter((name) => group.addons.some((addon) => addon.name === name)).length >= (group.min ?? (group.required ? 1 : 0)));
+  const canAddSelectedProduct = !selectedProduct || (selectedProduct.addonGroups ?? []).every((group) => {
+    const count = selectedAddons.filter(addon => addon.groupId === group._id).length;
+    return count >= Math.max(group.required ? 1 : 0, group.min ?? 0) && count <= (group.max ?? 1);
+  });
 
   async function submit(event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) {
     event.preventDefault();
     if (!restaurant || !checkoutItems?.length || submittingRef.current) return;
-    submittingRef.current = true;
+    if (pendingAttempt) return sendAttempt(pendingAttempt);
     const customerSession = getCustomerSession();
-    setMessage(undefined);
-    setSubmitting(true);
-    // Reserve a user-initiated tab before the asynchronous POST; navigate it only after the order is saved.
-    const whatsappWindow = restaurant.orderWhatsapp ? window.open('about:blank', '_blank') : null;
     const form = new FormData(event.currentTarget);
     const payload = {
       customerName: form.get('name'), phone: form.get('phone'), fulfillment,
@@ -254,57 +265,147 @@ export function Menu({ slug }: { slug: string }) {
       couponCode: String(form.get('couponCode') || '') || undefined,
       items: checkoutItems,
     };
-    try {
-      const details = JSON.stringify(payload);
-      const body = JSON.stringify({
+    const attempt: CheckoutAttempt = {
+      key: crypto.randomUUID(),
+      restaurantId: restaurant._id,
+      customerId: customerSession?.user.id,
+      body: JSON.stringify({
         ...payload,
         confirmedPricing: { developmentFeeCents: quote.developmentFeeCents, totalCents: quote.totalCents },
-      });
-      const previous = orderAttempt.current;
-      const idempotencyKey = previous?.details === details && previous.restaurantId === restaurant._id ? previous.key : crypto.randomUUID();
-      orderAttempt.current = { restaurantId: restaurant._id, details, key: idempotencyKey };
-      const sendOrder = (withCustomerSession: boolean) => {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey };
-        if (withCustomerSession && customerSession?.user.role === 'CUSTOMER') headers.Authorization = `Bearer ${customerSession.accessToken}`;
-        return fetch(apiUrl(`/restaurants/${restaurant._id}/orders`), { method: 'POST', headers, body });
+      }),
+    };
+    return sendAttempt(attempt, true);
+  }
+
+  async function sendAttempt(attempt: CheckoutAttempt, firstSubmission = false) {
+    if (!restaurant || restaurant._id !== attempt.restaurantId || submittingRef.current) return;
+    const customerSession = getCustomerSession();
+    if (attempt.customerId && customerSession?.user.id !== attempt.customerId) {
+      setMessage('Entre na mesma conta para retomar a confirmação do pedido.');
+      return;
+    }
+    submittingRef.current = true;
+    setMessage(undefined);
+    setSubmitting(true);
+    setPendingAttempt(attempt);
+    writeCheckoutAttempt(attemptKey, attempt);
+    // Reserve the tab during the click and navigate it only after confirmation.
+    const whatsappWindow = !tableQrToken && restaurant.orderWhatsapp ? window.open('about:blank', '_blank') : null;
+    try {
+      const sendOrder = (saved: CheckoutAttempt) => {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': saved.key };
+        if (saved.customerId && customerSession) headers.Authorization = `Bearer ${customerSession.accessToken}`;
+        const restaurantPath = `/restaurants/${saved.restaurantId}`;
+        const path = tableQrToken ? `${restaurantPath}/table-qr/${encodeURIComponent(tableQrToken)}/orders` : `${restaurantPath}/orders`;
+        return fetch(apiUrl(path), { method: 'POST', headers, body: saved.body });
       };
-      let response = await sendOrder(Boolean(customerSession?.accessToken && customerSession.user.role === 'CUSTOMER'));
-      // Uma sessão antiga nunca deve impedir o pedido: se o token expirou,
-      // remove somente a sessão de cliente e repete o checkout como visitante.
-      if (response.status === 401 && customerSession?.user.role === 'CUSTOMER') {
+      let response = await sendOrder(attempt);
+      if (response.status === 401 && attempt.customerId) {
         clearCustomerSession();
         logout();
-        response = await sendOrder(false);
+        if (!firstSubmission) {
+          whatsappWindow?.close();
+          setMessage('Entre na mesma conta para retomar a confirmação do pedido.');
+          return;
+        }
+        // The first request was rejected by the authentication guard before creating an order.
+        const guestAttempt = { ...attempt, customerId: undefined };
+        setPendingAttempt(guestAttempt);
+        writeCheckoutAttempt(attemptKey, guestAttempt);
+        response = await sendOrder(guestAttempt);
       }
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { message?: string | string[] } | null;
         whatsappWindow?.close();
+        if (isCheckoutRejection(response.status)) {
+          setPendingAttempt(undefined);
+          writeCheckoutAttempt(attemptKey);
+          if (tableQrToken) setCheckout(false);
+        } else {
+          setCheckout(false);
+          setMessage('A confirmação ainda está pendente. Retome o pedido para verificar o resultado.');
+          return;
+        }
         const latest = updatedCheckoutQuote(response.status, data);
-        if (latest) return latest;
+        if (latest) {
+          if (!checkout) {
+            setCheckout(true);
+            setMessage('O total mudou. Confira o resumo e confirme o pedido novamente.');
+          }
+          return latest;
+        }
         setMessage(Array.isArray(data?.message) ? data.message[0] : data?.message ?? 'Não foi possível enviar o pedido');
         return;
       }
-      const order = await response.json() as { orderNumber: string; publicToken: string; trackingUrl: string; whatsappUrl?: string }; setCart([]); setCheckout(false);
-      orderAttempt.current = undefined;
-      if (order.whatsappUrl) { sessionStorage.setItem(`menu-flow-whatsapp:${order.orderNumber}`, order.whatsappUrl); if (whatsappWindow) whatsappWindow.location.href = order.whatsappUrl; else window.open(order.whatsappUrl, '_blank', 'noopener,noreferrer'); } else whatsappWindow?.close();
+      const order = await response.json() as { orderNumber?: string; status?: string; trackingUrl?: string; whatsappUrl?: string };
+      if (!order.orderNumber || (tableQrToken ? !order.status : !order.trackingUrl?.startsWith('/acompanhar/')))
+        throw new Error('Confirmação inválida.');
+      setCart([]);
+      setCheckout(false);
+      try {
+        sessionStorage.removeItem(cartKey);
+        if (order.whatsappUrl) sessionStorage.setItem(`menu-flow-whatsapp:${order.orderNumber}`, order.whatsappUrl);
+      } catch { /* A confirmação independe do armazenamento do navegador. */ }
+      writeCheckoutAttempt(attemptKey);
+      setPendingAttempt(undefined);
+      if (tableQrToken) {
+        setMessage(order.status === 'PENDING_TABLE_APPROVAL'
+          ? `Pedido ${order.orderNumber} enviado para aprovação da equipe.`
+          : ['CANCELLED', 'REJECTED'].includes(order.status ?? '')
+            ? `Pedido ${order.orderNumber} cancelado pela equipe.`
+            : `Pedido ${order.orderNumber} confirmado na sua comanda.`);
+        return;
+      }
+      if (order.whatsappUrl) { if (whatsappWindow) whatsappWindow.location.href = order.whatsappUrl; else window.open(order.whatsappUrl, '_blank', 'noopener,noreferrer'); } else whatsappWindow?.close();
       window.location.assign(`${order.trackingUrl}&confirmed=1`);
-    } catch { whatsappWindow?.close(); setMessage('Não foi possível conectar ao servidor. Tente novamente.'); } finally {
+    } catch {
+      whatsappWindow?.close();
+      setCheckout(false);
+      setMessage('A confirmação ainda está pendente. Retome o pedido para verificar o resultado.');
+    } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   }
 
+  function submitTableOrder() {
+    if (!restaurant || !tableQr?.sessionId || !checkoutItems.length || submittingRef.current) return;
+    if (pendingAttempt) return void sendAttempt(pendingAttempt);
+    void sendAttempt({
+      key: crypto.randomUUID(),
+      restaurantId: restaurant._id,
+      body: JSON.stringify({
+        sessionId: tableQr.sessionId,
+        items: checkoutItems,
+        confirmedSubtotalCents: Math.round(subtotal * 100),
+      }),
+    });
+  }
+
   if (message && !restaurant) return <StatePage error message={message} />;
   if (!restaurant) return <StatePage message="Carregando cardápio…" />;
-  const developmentFeeCents = restaurant.developmentFeeCents ?? 0;
+  const developmentFeeCents = tableQrToken ? 0 : restaurant.developmentFeeCents ?? 0;
   const menuLoading = hydratedCartKey !== cartKey && !message;
 
   return (
     <main className={`mf-public-menu min-h-screen bg-background text-text-primary ${cart.length ? 'pb-0 lg:pb-14' : 'pb-12'}`}>
       {message && <div role="status" className="fixed inset-x-4 top-4 z-[80] mx-auto max-w-md rounded-xl border border-danger/25 bg-surface px-4 py-3 text-sm font-semibold text-danger shadow-soft sm:left-auto sm:right-6">{message}</div>}
-      <MenuHeader restaurant={restaurant} slug={slug} />
+      <MenuHeader restaurant={restaurant} slug={slug} tableQr={tableQr} />
 
       <div className="mx-auto w-full max-w-[1440px] px-4 pb-6 pt-5 sm:px-6 lg:px-8 lg:pt-8">
+        {tableQr && <div className="mb-4 rounded-xl border border-border bg-surface p-4">
+          <h2 className="font-bold">{tableQr.tableName}</h2>
+          <p className="text-sm text-text-secondary">{tableQr.sessionId
+            ? tableQr.requiresApproval ? 'A equipe aprova o pedido antes de iniciar o preparo.' : 'O pedido será lançado na comanda da mesa.'
+            : 'Chame a equipe para abrir a comanda e atualize esta página.'}</p>
+          {!tableQr.sessionId && <button type="button" className="mt-2 text-sm font-semibold underline" onClick={() => window.location.reload()}>Atualizar comanda</button>}
+        </div>}
+        {pendingAttempt && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">Você tem um pedido com confirmação pendente.</p>
+          <button type="button" className="mf-primary-button" disabled={submitting} onClick={() => void sendAttempt(pendingAttempt)}>
+            {submitting ? 'Verificando…' : 'Retomar confirmação'}
+          </button>
+        </div>}
         <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -356,7 +457,7 @@ export function Menu({ slug }: { slug: string }) {
                     </header>
                     <div className="grid gap-3 xl:grid-cols-2">
                       {category.products.map((product) => (
-                        <ProductCard key={product._id} product={product} open={restaurant.canAcceptOrdersNow} add={() => { setSelectedProduct(product); setSelectedAddons([]); setSelectedObservation(''); }} />
+                        <ProductCard key={product._id} product={product} open={tableQr ? Boolean(tableQr.sessionId) : restaurant.canAcceptOrdersNow} add={() => { setSelectedProduct(product); setSelectedAddons([]); setSelectedObservation(''); }} />
                       ))}
                     </div>
                   </section>
@@ -375,18 +476,31 @@ export function Menu({ slug }: { slug: string }) {
 
       {selectedProduct && <ProductModal product={selectedProduct} selected={selectedAddons} observation={selectedObservation} setObservation={setSelectedObservation} toggle={toggleAddon} close={() => { setSelectedProduct(undefined); setSelectedObservation(''); }} canAdd={canAddSelectedProduct} total={(selectedProduct.promotionalPrice ?? selectedProduct.price) + addonPrice(selectedProduct, selectedAddons)} confirm={() => { add(selectedProduct, selectedAddons, selectedObservation); setSelectedProduct(undefined); setSelectedObservation(''); }} />}
       {cart.length > 0 && <MobileCartBar count={itemCount} subtotal={subtotal} developmentFeeCents={developmentFeeCents} open={openCheckout} />}
-      {checkout && <CheckoutModal restaurant={restaurant} cart={cart} checkoutItems={checkoutItems} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} close={() => { if (!submittingRef.current) setCheckout(false); }} submit={submit} fulfillment={fulfillment} setFulfillment={setFulfillment} customer={user?.role === 'CUSTOMER' ? user : undefined} submitting={submitting} />}
+      {checkout && tableQr && <ModalFrame label={`Pedido de ${tableQr.tableName}`} close={() => { if (!submittingRef.current) setCheckout(false); }}>
+        <div className="space-y-3 p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-extrabold">Pedido de {tableQr.tableName}</h2>
+            <button type="button" onClick={() => setCheckout(false)} disabled={submitting} aria-label="Fechar pedido"><X className="h-5 w-5" /></button>
+          </div>
+          {cart.map(item => <CartRow key={`${item._id}-${menuAddonKey(item.addons)}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}
+          <p className="flex justify-between gap-3 text-sm font-bold"><span>Subtotal dos itens</span><span>{money(subtotal)}</span></p>
+          <button type="button" className="w-full rounded-xl bg-lime px-4 py-3 font-extrabold text-[#0F141A] disabled:opacity-45" disabled={submitting || !cart.length} onClick={submitTableOrder}>
+            {submitting ? 'Enviando…' : tableQr.requiresApproval ? 'Enviar para aprovação' : 'Enviar pedido'}
+          </button>
+        </div>
+      </ModalFrame>}
+      {checkout && !tableQrToken && <CheckoutModal restaurant={restaurant} cart={cart} checkoutItems={checkoutItems} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} close={() => { if (!submittingRef.current) setCheckout(false); }} submit={submit} fulfillment={fulfillment} setFulfillment={setFulfillment} customer={user?.role === 'CUSTOMER' ? user : undefined} submitting={submitting} />}
     </main>
   );
 }
 
-function MenuHeader({ restaurant, slug }: { restaurant: Restaurant; slug: string }) {
+function MenuHeader({ restaurant, slug, tableQr }: { restaurant: Restaurant; slug: string; tableQr?: TableQrContext }) {
   const name = restaurant.tradeName || restaurant.name;
   const location = [restaurant.city, restaurant.state].filter(Boolean).join(' - ');
   const establishmentLabel = restaurant.establishmentTypeName ?? legacyEstablishmentLabel(restaurant.establishmentType);
   const availability = restaurant.canAcceptOrdersNow ? 'Aberto agora' : restaurant.openingStatus.status === 'UNCONFIGURED' ? 'Horário não informado' : restaurant.openingStatus.status === 'OPEN' && !restaurant.acceptingOrders ? 'Pedidos pausados' : 'Fechado';
   const nextOpening = nextOpeningText(restaurant);
-  const serviceLabel = restaurant.deliveryEnabled && restaurant.pickupEnabled ? 'Entrega e retirada' : restaurant.deliveryEnabled ? 'Entrega disponível' : 'Retirada no local';
+  const serviceLabel = tableQr ? 'Pedido na mesa' : restaurant.deliveryEnabled && restaurant.pickupEnabled ? 'Entrega e retirada' : restaurant.deliveryEnabled ? 'Entrega disponível' : 'Retirada no local';
   const desktopBanner = restaurant.bannerDesktopUrl || restaurant.bannerUrl || restaurant.bannerMobileUrl;
   const mobileBanner = restaurant.bannerMobileUrl || desktopBanner;
 
@@ -509,7 +623,7 @@ function ProductCard({ product, open, add }: { product: Product; open: boolean; 
 }
 
 type CartRowsProps = {
-  addonPrice: (product: Product, addons: string[]) => number;
+  addonPrice: (product: Product, addons: MenuAddonSelection[]) => number;
   setQuantity: (item: CartItem, quantity: number) => void;
 };
 
@@ -530,7 +644,7 @@ function CartPanel({ cart, subtotal, developmentFeeCents, addonPrice, setQuantit
       ) : (
         <div className="p-4">
           <div className="divide-y divide-border">
-            {cart.map((item) => <CartRow key={`${item._id}-${item.addonNames.join()}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}
+            {cart.map((item) => <CartRow key={`${item._id}-${menuAddonKey(item.addons)}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}
           </div>
           <div className="mt-4 space-y-2 rounded-xl border border-border bg-background p-3 text-sm">
             <p className="flex justify-between gap-2"><span className="text-text-secondary">Subtotal dos produtos</span><b className="whitespace-nowrap tabular-nums">{money(subtotal)}</b></p>
@@ -545,7 +659,7 @@ function CartPanel({ cart, subtotal, developmentFeeCents, addonPrice, setQuantit
 }
 
 function CartRow({ item, addonPrice, setQuantity }: CartRowsProps & { item: CartItem }) {
-  const unitPrice = (item.promotionalPrice ?? item.price) + addonPrice(item, item.addonNames);
+  const unitPrice = (item.promotionalPrice ?? item.price) + addonPrice(item, item.addons);
   return (
     <div className="flex min-w-0 gap-3 py-3 first:pt-0 last:pb-0">
       {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" /> : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-background text-text-secondary"><ImageIcon aria-hidden="true" className="h-4 w-4" /></span>}
@@ -554,7 +668,7 @@ function CartRow({ item, addonPrice, setQuantity }: CartRowsProps & { item: Cart
           <b className="break-words">{item.name}</b>
           <b className="whitespace-nowrap tabular-nums">{money(unitPrice * item.quantity)}</b>
         </div>
-        {item.addonNames.length > 0 && <p className="mt-0.5 break-words text-xs leading-5 text-text-secondary">{item.addonNames.join(', ')}</p>}
+        {item.addons.length > 0 && <p className="mt-0.5 break-words text-xs leading-5 text-text-secondary">{menuAddonLabels(item.addonGroups ?? [], item.addons).join(', ')}</p>}
         {item.observation && <p className="mt-1 break-words text-xs leading-5 text-text-secondary">Obs.: {item.observation}</p>}
         <div className="mt-2 inline-flex items-center overflow-hidden rounded-lg border border-border bg-surface">
           <button type="button" aria-label={`Diminuir ${item.name}`} className="grid h-9 w-9 place-items-center hover:bg-background" onClick={() => setQuantity(item, item.quantity - 1)}><Minus aria-hidden="true" className="h-4 w-4" /></button>
@@ -621,7 +735,7 @@ function ModalFrame({ label, close, children, wide = false }: { label: string; c
   );
 }
 
-function ProductModal({ product, selected, observation, setObservation, toggle, close, canAdd, total, confirm }: { product: Product; selected: string[]; observation: string; setObservation: (value: string) => void; toggle: (group: AddonGroup, name: string) => void; close: () => void; canAdd: boolean; total: number; confirm: () => void }) {
+function ProductModal({ product, selected, observation, setObservation, toggle, close, canAdd, total, confirm }: { product: Product; selected: MenuAddonSelection[]; observation: string; setObservation: (value: string) => void; toggle: (group: AddonGroup, addonId: string) => void; close: () => void; canAdd: boolean; total: number; confirm: () => void }) {
   return (
     <ModalFrame label={`Personalizar ${product.name}`} close={close}>
       <div className="flex min-w-0 items-start justify-between gap-3 border-b border-border p-4 sm:p-5">
@@ -636,7 +750,7 @@ function ProductModal({ product, selected, observation, setObservation, toggle, 
         {product.imageUrl && <img src={product.imageUrl} alt="" className="h-36 w-full rounded-xl object-cover sm:h-48" />}
 
         {(product.addonGroups ?? []).map((group) => (
-          <fieldset key={group.name} className="rounded-xl border border-border p-3 sm:p-4">
+          <fieldset key={group._id} className="rounded-xl border border-border p-3 sm:p-4">
             <legend className="px-1 text-sm font-bold">
               {group.name}{group.required && <span className="ml-2 text-xs text-danger">Obrigatório</span>}
             </legend>
@@ -646,11 +760,11 @@ function ProductModal({ product, selected, observation, setObservation, toggle, 
             </p>
             <div className="space-y-2">
               {group.addons.map((addon) => {
-                const active = selected.includes(addon.name);
+                const active = selected.some(selection => selection.groupId === group._id && selection.addonId === addon._id);
                 return (
-                  <label key={addon.name} className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${active ? 'border-success/40 bg-success/10' : 'border-border bg-surface'}`}>
-                    <span className="flex min-w-0 items-center gap-2"><input type="checkbox" checked={active} onChange={() => toggle(group, addon.name)} className="h-4 w-4 shrink-0" /><span className="break-words font-semibold">{addon.name}</span></span>
-                    <b className="shrink-0 whitespace-nowrap tabular-nums">{addon.price > 0 ? `+ ${money(addon.price)}` : 'Grátis'}</b>
+                  <label key={addon._id} className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${active ? 'border-success/40 bg-success/10' : 'border-border bg-surface'}`}>
+                    <span className="flex min-w-0 items-center gap-2"><input type="checkbox" checked={active} onChange={() => toggle(group, addon._id)} className="h-4 w-4 shrink-0" /><span className="break-words font-semibold">{addon.name}</span></span>
+                    <b className="shrink-0 whitespace-nowrap tabular-nums">{addonAmount(addon) > 0 ? `+ ${money(addonAmount(addon))}` : 'Grátis'}</b>
                   </label>
                 );
               })}
@@ -674,7 +788,7 @@ function ProductModal({ product, selected, observation, setObservation, toggle, 
   );
 }
 
-function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, setQuantity, close, submit, fulfillment, setFulfillment, customer, submitting }: { restaurant: Restaurant; cart: CartItem[]; checkoutItems: CheckoutItem[] | null; subtotal: number; addonPrice: (p: Product, n: string[]) => number; setQuantity: (item: CartItem, quantity: number) => void; close: () => void; submit: (event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) => Promise<CheckoutQuote | undefined>; fulfillment: 'PICKUP' | 'DELIVERY'; setFulfillment: (value: 'PICKUP' | 'DELIVERY') => void; customer?: { name: string; phone?: string }; submitting: boolean }) {
+function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, setQuantity, close, submit, fulfillment, setFulfillment, customer, submitting }: { restaurant: Restaurant; cart: CartItem[]; checkoutItems: CheckoutItem[] | null; subtotal: number; addonPrice: (product: Product, addons: MenuAddonSelection[]) => number; setQuantity: (item: CartItem, quantity: number) => void; close: () => void; submit: (event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) => Promise<CheckoutQuote | undefined>; fulfillment: 'PICKUP' | 'DELIVERY'; setFulfillment: (value: 'PICKUP' | 'DELIVERY') => void; customer?: { name: string; phone?: string }; submitting: boolean }) {
   const methods = useMemo(() => restaurant.paymentMethods.filter(method => method.active !== false), [restaurant.paymentMethods]);
   const zones = useMemo(() => restaurant.deliveryZones.filter(zone => zone.active !== false), [restaurant.deliveryZones]);
   const deliveryOffered = canOfferDelivery(restaurant);
@@ -901,7 +1015,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
           <div className="min-w-0 space-y-4 lg:sticky lg:top-3">
             <CheckoutSection title="Seu pedido">
               <div className="divide-y divide-border">
-                {cart.map((item) => <CartRow key={`${item._id}-${item.addonNames.join()}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}
+                {cart.map((item) => <CartRow key={`${item._id}-${menuAddonKey(item.addons)}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}
               </div>
             </CheckoutSection>
 

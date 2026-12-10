@@ -6,18 +6,20 @@
     "build": "next build",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "rm -rf .test-dist && tsc lib/chat-scroll.ts lib/request-sequencer.ts lib/payment-methods.ts lib/fulfillment.ts lib/whatsapp.ts lib/whatsapp-signup.ts lib/customer-auth.ts lib/auth.ts lib/development-fee.ts lib/checkout-pricing.ts lib/merchant-insights.ts lib/billing-plan-form.ts lib/onesignal.ts lib/authenticated-request.ts lib/location-options.ts lib/para-cities.ts --module commonjs --target es2020 --outDir .test-dist --skipLibCheck && node --test test/*.test.js"
+    "test": "rm -rf .test-dist && tsc lib/chat-scroll.ts lib/request-sequencer.ts lib/payment-methods.ts lib/fulfillment.ts lib/whatsapp.ts lib/whatsapp-signup.ts lib/customer-auth.ts lib/auth.ts lib/development-fee.ts lib/checkout-pricing.ts lib/checkout-attempt.ts lib/menu-addons.ts lib/merchant-insights.ts lib/billing-plan-form.ts lib/onesignal.ts lib/authenticated-request.ts lib/location-options.ts lib/para-cities.ts --module commonjs --target es2020 --outDir .test-dist --skipLibCheck && node --test test/*.test.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
     "@fontsource-variable/montserrat": "^5.3.1",
     "lucide-react": "^1.88.0",
     "next": "^15.1.0",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.1",
     "autoprefixer": "^10.4.20",

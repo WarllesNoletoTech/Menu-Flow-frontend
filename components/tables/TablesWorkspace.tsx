@@ -1,6 +1,6 @@
 'use client';
 
-import { Armchair, Banknote, ChefHat, Clock3, CreditCard, ListChecks, Printer, RefreshCw, Settings2, Wallet } from 'lucide-react';
+import { Armchair, Banknote, ChefHat, Clock3, CreditCard, ListChecks, Printer, QrCode, RefreshCw, Settings2, Wallet } from 'lucide-react';
 import { FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../AuthProvider';
 import { authenticatedRequest } from '../../lib/authenticated-request';
@@ -23,7 +23,7 @@ type Session = {
   payments?: Array<{ amountCents: number; receivedCents?: number; changeCents?: number; method: string; recordedAt: string; note?: string }>;
   orders: Order[];
 };
-type Context = { settings: { tableServiceEnabled: boolean; waiterAppEnabled: boolean; serviceFeePercent: number; qrOrderingEnabled: boolean }; tables: TableItem[]; sessions: Session[] };
+type Context = { restaurantSlug?: string; settings: { tableServiceEnabled: boolean; waiterAppEnabled: boolean; serviceFeePercent: number; qrOrderingEnabled: boolean }; tables: TableItem[]; sessions: Session[] };
 type Workspace = 'TABLES'|'KITCHEN'|'CASHIER';
 type PrinterSettings = { printerEnabled: boolean; printerAutoKitchen: boolean; printerAutoBar: boolean; printerAutoBill: boolean; printerAutoWeb: boolean; printerAutoWhatsApp: boolean; printerAutoCashOpen: boolean; printerAutoCashSupply: boolean; printerAutoCashWithdrawal: boolean; printerAutoCashClose: boolean; printerPaperWidth: 58|80; printerTokenLast4?: string|null; printerLastSeenAt?: string|null; printerDeviceName?: string|null; connected: boolean };
 type PrintJobSummary = { _id?: string; printerRole: 'KITCHEN'|'BAR'|'CASHIER'; type: string; status: 'PENDING'|'CLAIMED'|'PRINTED'|'FAILED'; attempts?: number; error?: string; createdAt: string; printedAt?: string };
@@ -37,7 +37,7 @@ type CashAction = 'OPEN'|'SUPPLY'|'WITHDRAWAL'|'CLOSE'|'HISTORY';
 const money = (cents = 0) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const statusLabel: Record<string, string> = { PENDING: 'Para aceitar', ACCEPTED: 'Aceito', PREPARING: 'Em preparo', READY: 'Pronto', DELIVERED_TO_TABLE: 'Entregue na mesa', COMPLETED: 'Concluído', REJECTED: 'Recusado', CANCELLED: 'Cancelado' };
 const paymentLabel: Record<string, string> = { PIX: 'Pix', CASH: 'Dinheiro', CREDIT_CARD: 'Cartão de crédito', DEBIT_CARD: 'Cartão de débito' };
-const eventLabel: Record<string, string> = { TABLE_OPENED: 'Mesa aberta', ORDER_ADDED: 'Pedido adicionado', ORDER_SECTOR_READY: 'Setor finalizou o pedido', ORDER_READY: 'Pedido pronto', ORDER_DELIVERED: 'Pedido entregue na mesa', ORDER_CANCELLED: 'Pedido cancelado', BILL_REQUESTED: 'Conta solicitada', PAYMENT_ADDED: 'Pagamento registrado', DISCOUNT_CHANGED: 'Desconto alterado', WAITER_CHANGED: 'Garçom alterado', TABLE_TRANSFERRED: 'Mesa transferida', TABLES_MERGED: 'Mesas agrupadas', TABLE_CLOSED: 'Mesa fechada', SERVICE_FEE_CHANGED: 'Taxa de serviço alterada' };
+const eventLabel: Record<string, string> = { TABLE_OPENED: 'Mesa aberta', ORDER_ADDED: 'Pedido adicionado', QR_ORDER_APPROVED: 'Pedido por QR aprovado', ORDER_SECTOR_READY: 'Setor finalizou o pedido', ORDER_READY: 'Pedido pronto', ORDER_DELIVERED: 'Pedido entregue na mesa', ORDER_CANCELLED: 'Pedido cancelado', BILL_REQUESTED: 'Conta solicitada', PAYMENT_ADDED: 'Pagamento registrado', DISCOUNT_CHANGED: 'Desconto alterado', WAITER_CHANGED: 'Garçom alterado', TABLE_TRANSFERRED: 'Mesa transferida', TABLES_MERGED: 'Mesas agrupadas', TABLE_CLOSED: 'Mesa fechada', SERVICE_FEE_CHANGED: 'Taxa de serviço alterada' };
 
 export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) {
   const { user } = useAuth();
@@ -51,6 +51,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   const [filter, setFilter] = useState<'ALL'|'FREE'|'OCCUPIED'|'READY'|'PAYMENT'>('ALL');
   const [bulk, setBulk] = useState({ from: '1', to: '20', prefix: 'Mesa', capacity: '4' });
   const [openTable, setOpenTable] = useState<TableItem>();
+  const [qrTable, setQrTable] = useState<TableItem>();
   const [openForm, setOpenForm] = useState({ customerName: '', peopleCount: '2', waiterId: '' });
   const [waiters, setWaiters] = useState<Waiter[]>([]);
   const [catalog, setCatalog] = useState<{ categories: Category[]; products: Product[] }>({ categories: [], products: [] });
@@ -411,7 +412,8 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   const menuSlice = menuProducts.slice((visibleMenuPage-1)*6, visibleMenuPage*6);
   const paymentAmountCents = Math.round(Number(String(payment.amount).replace(',', '.')) * 100) || 0;
   const cashChangeCents = payment.method === 'CASH' ? Math.max(0, paymentAmountCents - (detail?.balanceCents ?? 0)) : 0;
-  const billableOrders = (detail?.orders ?? []).filter((order) => !['REJECTED','CANCELLED'].includes(order.status));
+  const pendingQrOrders = (detail?.orders ?? []).filter(order => order.status === 'PENDING_TABLE_APPROVAL');
+  const billableOrders = (detail?.orders ?? []).filter((order) => !['REJECTED','CANCELLED','PENDING_TABLE_APPROVAL'].includes(order.status));
   const hasBillableOrders = billableOrders.length > 0 && (detail?.subtotalCents ?? 0) > 0;
   const hasModalOpen = Boolean(openTable || detail || ownerSetupOpen || printerSetupOpen);
   const activeTables = (data?.tables ?? []).filter((table) => table.active);
@@ -456,7 +458,8 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
         {tableSlice.map((table) => {
           const session = sessionByTable.get(table._id);
           const state = stateFor(session);
-          return <button type="button" key={table._id} onClick={() => void selectTable(table)} className={`mf-card min-h-[142px] p-4 text-left hover:border-primary/40 ${!table.active ? 'opacity-60' : ''}`}>
+          return <article key={table._id} className={`mf-card overflow-hidden hover:border-primary/40 ${!table.active ? 'opacity-60' : ''}`}>
+            <button type="button" onClick={() => void selectTable(table)} className="min-h-[142px] w-full p-4 text-left">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="mf-icon-box"><Armchair size={19} aria-hidden /></div>
               <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${state.className}`}>{table.active ? state.label : 'Inativa'}</span>
@@ -467,7 +470,16 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
               <strong className="text-base tabular-nums">{money(session.totalCents)}</strong>
               {typeof session.waiterId === 'object' && session.waiterId?.name && <span className="text-xs text-text-secondary">{session.waiterId.name}</span>}
             </div>}
-          </button>;
+            {session?.orders.some(order => order.status === 'PENDING_TABLE_APPROVAL') && (
+              <p className="mt-2 text-xs font-bold text-primary">Pedido por QR aguardando aprovação</p>
+            )}
+            </button>
+            {table.active && table.qrToken && data.restaurantSlug && (
+              <button type="button" onClick={() => setQrTable(table)} className="flex w-full items-center justify-center gap-2 border-t border-border px-4 py-2 text-sm font-semibold">
+                <QrCode size={16} aria-hidden /> QR da mesa
+              </button>
+            )}
+          </article>;
         })}
         {!tableSlice.length && <div className="mf-card sm:col-span-2 lg:col-span-3 xl:col-span-4"><EmptyState title="Nenhuma mesa neste filtro" /></div>}
       </div>
@@ -529,6 +541,8 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
       <Pager page={visibleCashierPage} pages={cashierPages} setPage={setCashierPage}/>
     </>}
 
+    {qrTable?.qrToken && data.restaurantSlug && <TableQrDialog table={qrTable} token={qrTable.qrToken} slug={data.restaurantSlug} close={() => setQrTable(undefined)} />}
+
     {openTable&&<Modal title={`Abrir ${openTable.name}`} close={()=>setOpenTable(undefined)}>{message&&<InlineNotice compact message={message} onClose={()=>setMessage('')} />}<form onSubmit={openSession} className="grid gap-3"><div><label className="font-bold">Pessoas<input min="1" max="100" type="number" className="field" value={openForm.peopleCount} onChange={(e)=>setOpenForm({...openForm,peopleCount:e.target.value})}/></label><div className="mt-2 flex flex-wrap gap-2">{['1','2','4','6','8'].map((value)=><button key={value} type="button" onClick={()=>setOpenForm({...openForm,peopleCount:value})} className={`rounded-full px-3 py-1.5 text-xs font-black ${openForm.peopleCount===value?'bg-ink text-white':'border bg-white text-stone-600'}`}>{value} pessoa(s)</button>)}</div></div><label className="font-bold">Cliente (opcional)<input className="field" value={openForm.customerName} onChange={(e)=>setOpenForm({...openForm,customerName:e.target.value})} placeholder="Ex.: Mesa varanda"/></label>{waiters.length>0&&<label className="font-bold">Garçom<select className="field" value={openForm.waiterId} onChange={(e)=>setOpenForm({...openForm,waiterId:e.target.value})}><option value="">Eu / automático</option>{waiters.map((waiter)=><option key={waiter.id} value={waiter.id}>{waiter.name}</option>)}</select></label>}<button disabled={busy} className="rounded-xl bg-ink px-4 py-3 font-black text-white">Abrir mesa</button></form></Modal>}
 
     {detail&&<Modal wide title={addingProduct?addingProduct.name:tableTitle(detail)} close={closeDetailModal}>
@@ -549,10 +563,30 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
           <aside className="rounded-[22px] border border-stone-200/80 bg-background p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold text-stone-500">{detail.peopleCount} pessoa(s)</p><strong>{typeof detail.waiterId==='object'&&detail.waiterId?.name?detail.waiterId.name:'Sem garçom'}</strong></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-black ${detail.status==='AWAITING_PAYMENT'?'bg-gold/20 text-ink':'bg-white text-stone-600'}`}>{detail.status==='AWAITING_PAYMENT'?'Conta solicitada':'Mesa aberta'}</span></div>
             <div className="mt-3 rounded-2xl bg-white p-3"><p className="text-[10px] font-black uppercase tracking-wide text-stone-400">Total atual</p><div className="mt-1 flex items-end justify-between gap-3"><strong className="text-2xl font-black text-ink">{money(detail.totalCents)}</strong><span className="text-xs font-bold text-stone-500">{billableOrders.length} pedido(s)</span></div></div>
-            {!hasBillableOrders&&detail.status==='OPEN'&&<div className="mt-3 rounded-2xl border border-dashed border-stone-300 bg-white p-4 text-center"><span className="text-2xl">🍽️</span><strong className="mt-1 block text-sm">Comece pelo primeiro pedido</strong><p className="mt-1 text-xs text-stone-500">A opção de solicitar a conta só aparece depois que houver consumo na mesa.</p></div>}
-            {hasBillableOrders&&detail.status==='OPEN'&&can('TABLES_REQUEST_BILL')&&<button type="button" disabled={busy} onClick={()=>{setDetailTab('ACCOUNT');void run(async()=>{const updated=await authenticatedRequest<Session>(`/table-service/sessions/${detail._id}/request-bill`,{method:'PATCH'});setDetail(updated)},'Conta enviada ao caixa.')}} className="mt-3 w-full rounded-2xl border border-gold/40 bg-gold/15 px-4 py-3 text-left transition hover:bg-gold/20"><div className="flex items-center justify-between gap-3"><div><span className="text-xs font-black uppercase tracking-wide text-stone-500">Fechamento</span><strong className="mt-0.5 block text-sm text-ink">Solicitar conta ao caixa</strong><small className="block text-[11px] text-stone-500">Bloqueia novos itens e avisa o caixa.</small></div><strong className="whitespace-nowrap text-sm text-ink">{money(detail.balanceCents)}</strong></div></button>}
+            {!hasBillableOrders&&!pendingQrOrders.length&&detail.status==='OPEN'&&<div className="mt-3 rounded-2xl border border-dashed border-stone-300 bg-white p-4 text-center"><span className="text-2xl">🍽️</span><strong className="mt-1 block text-sm">Comece pelo primeiro pedido</strong><p className="mt-1 text-xs text-stone-500">A opção de solicitar a conta só aparece depois que houver consumo na mesa.</p></div>}
+            {hasBillableOrders&&!pendingQrOrders.length&&detail.status==='OPEN'&&can('TABLES_REQUEST_BILL')&&<button type="button" disabled={busy} onClick={()=>{setDetailTab('ACCOUNT');void run(async()=>{const updated=await authenticatedRequest<Session>(`/table-service/sessions/${detail._id}/request-bill`,{method:'PATCH'});setDetail(updated)},'Conta enviada ao caixa.')}} className="mt-3 w-full rounded-2xl border border-gold/40 bg-gold/15 px-4 py-3 text-left transition hover:bg-gold/20"><div className="flex items-center justify-between gap-3"><div><span className="text-xs font-black uppercase tracking-wide text-stone-500">Fechamento</span><strong className="mt-0.5 block text-sm text-ink">Solicitar conta ao caixa</strong><small className="block text-[11px] text-stone-500">Bloqueia novos itens e avisa o caixa.</small></div><strong className="whitespace-nowrap text-sm text-ink">{money(detail.balanceCents)}</strong></div></button>}
             {detail.status==='AWAITING_PAYMENT'&&<div className="mt-3 rounded-2xl border border-gold/30 bg-gold/10 p-3"><strong className="text-sm">Conta enviada ao caixa</strong><p className="mt-1 text-xs text-stone-600">Aguarde o recebimento. Novos pedidos estão bloqueados.</p></div>}
-            <div className="mt-4 space-y-2">{detail.orders.slice(-6).reverse().map((order)=><div key={order._id} className="rounded-xl bg-white p-3"><div className="flex items-center justify-between gap-2"><b className="text-xs">{order.orderNumber}</b><span className="text-[10px] font-black text-stone-500">{statusLabel[order.status]??order.status}</span></div><p className="mt-1 text-xs text-stone-500">{order.items.reduce((sum,item)=>sum+item.quantity,0)} item(ns) · {money(order.totalCents)}</p>{order.status==='READY'&&can('TABLES_DELIVER')&&<button type="button" disabled={busy} onClick={()=>void markDelivered(order)} className="mt-2 w-full rounded-lg bg-success px-3 py-2 text-xs font-black text-white">✓ Entregue na mesa</button>}{can('TABLES_CANCEL')&&!['COMPLETED','REJECTED','CANCELLED'].includes(order.status)&&detail.paidCents===0&&<button type="button" disabled={busy} onClick={()=>void cancelTableOrder(order)} className="mt-1 w-full rounded-lg px-3 py-1.5 text-[11px] font-bold text-danger">Cancelar pedido</button>}</div>)}</div>
+            {pendingQrOrders.length > 0 && <section className="mt-4 space-y-2">
+              <h3 className="text-sm font-bold">Pedidos por QR aguardando aprovação</h3>
+              {pendingQrOrders.map(order => <article key={order._id} className="rounded-xl bg-white p-3 text-sm">
+                <div className="flex justify-between gap-2 font-bold"><span>{order.orderNumber}</span><span>{money(order.totalCents)}</span></div>
+                <ul className="my-2 space-y-1">
+                  {order.items.map((item, index) => <li key={index}>
+                    {item.quantity} × {item.productName}
+                    {item.addons?.length ? <div className="text-xs text-stone-600">{item.addons.map(addon => addon.name).join(', ')}</div> : null}
+                    {item.observation && <div className="text-xs text-stone-600">{item.observation}</div>}
+                  </li>)}
+                </ul>
+                <div className="flex flex-wrap gap-2">
+                  {detail.status === 'OPEN' && can('TABLES_ORDER') && <button type="button" disabled={busy} className="rounded-lg bg-success px-3 py-2 text-xs font-bold text-white" onClick={() => void run(async () => {
+                    const updated = await authenticatedRequest<Session>(`/table-service/sessions/${detail._id}/orders/${order._id}/approve-qr`, { method: 'PATCH' });
+                    setDetail(updated);
+                  }, 'Pedido aprovado e enviado para produção.')}>Aprovar pedido</button>}
+                  {can('TABLES_CANCEL') && detail.paidCents === 0 && <button type="button" disabled={busy} className="rounded-lg px-3 py-2 text-xs font-bold text-danger" onClick={() => void cancelTableOrder(order)}>Cancelar pedido</button>}
+                </div>
+              </article>)}
+            </section>}
+            <div className="mt-4 space-y-2">{detail.orders.filter(order => order.status !== 'PENDING_TABLE_APPROVAL').slice(-6).reverse().map((order)=><div key={order._id} className="rounded-xl bg-white p-3"><div className="flex items-center justify-between gap-2"><b className="text-xs">{order.orderNumber}</b><span className="text-[10px] font-black text-stone-500">{statusLabel[order.status]??order.status}</span></div><p className="mt-1 text-xs text-stone-500">{order.items.reduce((sum,item)=>sum+item.quantity,0)} item(ns) · {money(order.totalCents)}</p>{order.status==='READY'&&can('TABLES_DELIVER')&&<button type="button" disabled={busy} onClick={()=>void markDelivered(order)} className="mt-2 w-full rounded-lg bg-success px-3 py-2 text-xs font-black text-white">✓ Entregue na mesa</button>}{can('TABLES_CANCEL')&&!['COMPLETED','REJECTED','CANCELLED'].includes(order.status)&&detail.paidCents===0&&<button type="button" disabled={busy} onClick={()=>void cancelTableOrder(order)} className="mt-1 w-full rounded-lg px-3 py-1.5 text-[11px] font-bold text-danger">Cancelar pedido</button>}</div>)}</div>
           </aside>
         </div>}
 
@@ -611,6 +645,30 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     </Modal>}
 
   </section>;
+}
+
+function TableQrDialog({ table, token, slug, close }: { table: TableItem; token: string; slug: string; close: () => void }) {
+  const [image, setImage] = useState<string>();
+  const [error, setError] = useState(false);
+  const url = new URL(`/${encodeURIComponent(slug)}/mesa/${encodeURIComponent(token)}`, window.location.origin).toString();
+  useEffect(() => {
+    let active = true;
+    void import('qrcode')
+      .then(qr => qr.toDataURL(url, { width: 640, margin: 4, errorCorrectionLevel: 'M' }))
+      .then(data => { if (active) setImage(data); })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [url]);
+  return <Modal title={`QR da ${table.name}`} close={close}>
+    <div className="space-y-3 text-center">
+      {image && <img src={image} alt={`QR do cardápio da ${table.name}`} className="mx-auto size-56 max-w-full" />}
+      {error && <p className="text-sm text-danger">Não foi possível gerar a imagem do QR.</p>}
+      <div className="flex flex-wrap justify-center gap-2">
+        {image && <a href={image} download={`menu-flow-mesa-${table.number}.png`} className="rounded-xl bg-ink px-4 py-2 text-sm font-bold text-white">Baixar QR</a>}
+        <a href={url} target="_blank" rel="noreferrer" className="rounded-xl border px-4 py-2 text-sm font-bold">Abrir cardápio da mesa</a>
+      </div>
+    </div>
+  </Modal>;
 }
 
 function printTypeLabel(type:string) { return ({KITCHEN_ORDER:'Pedido',BAR_ORDER:'Pedido',ORDER_RECEIPT:'Comprovante',PRE_BILL:'Pré-conta',CASH_OPENING:'Abertura',CASH_SUPPLY:'Suprimento',CASH_WITHDRAWAL:'Sangria',CASH_CLOSE:'Fechamento',CASH_SUMMARY:'Resumo'} as Record<string,string>)[type] || type.replaceAll('_',' '); }

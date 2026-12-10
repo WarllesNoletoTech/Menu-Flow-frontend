@@ -374,7 +374,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
                   })} />
                   <SwitchRow title="Aplicativo do garçom" checked={config.waiterAppEnabled} disabled={!config.tableServiceEnabled} change={waiterAppEnabled => setConfig({ ...config, waiterAppEnabled })} />
                   <label className="text-sm font-semibold">Taxa de serviço do salão (%)<input type="number" min="0" max="100" step="0.01" className="field" value={config.serviceFeePercent} onChange={event => setConfig({ ...config, serviceFeePercent: event.target.value })} /></label>
-                  <SwitchRow title="Preparar QR por mesa" checked={config.qrOrderingEnabled} disabled={!config.tableServiceEnabled} change={qrOrderingEnabled => setConfig({ ...config, qrOrderingEnabled })} />
+                  <SwitchRow title="Pedidos pelo QR da mesa" checked={config.qrOrderingEnabled} disabled={!config.tableServiceEnabled} change={qrOrderingEnabled => setConfig({ ...config, qrOrderingEnabled })} />
                 </div>
                 {config.qrOrderingEnabled && <div className="mt-3"><SwitchRow title="Pedir aprovação do garçom" checked={config.qrRequireWaiterApproval} change={qrRequireWaiterApproval => setConfig({ ...config, qrRequireWaiterApproval })} /></div>}
               </fieldset>
