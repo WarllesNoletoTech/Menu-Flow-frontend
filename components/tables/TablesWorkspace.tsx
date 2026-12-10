@@ -4,7 +4,7 @@ import { Armchair, Banknote, ChefHat, Clock3, CreditCard, ListChecks, Printer, Q
 import { FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../AuthProvider';
 import { authenticatedRequest } from '../../lib/authenticated-request';
-import { submitFinancialOperation } from '../../lib/financial-operation';
+import { pendingOperations, resumeFinancialOperation, submitFinancialOperation } from '../../lib/financial-operation';
 import { browserPrint } from '../../lib/browser-print';
 import { ChartCard } from '../ui/charts';
 import { Dialog, EmptyState, LoadingState, MetricCard, PageHeader } from '../ui/dashboard';
@@ -86,6 +86,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   const [cashDeclared, setCashDeclared] = useState('');
   const selectedIdRef = useRef<string | undefined>(undefined);
   const refreshIdRef = useRef(0);
+  const busyRef = useRef(false);
 
   const can = useCallback((permission: string) => {
     if (ownerMode || user?.role === 'RESTAURANT_ADMIN' || user?.permissions?.includes(permission)) return true;
@@ -218,11 +219,29 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   const cashierQueue = useMemo(() => (data?.sessions ?? []).filter((session) => session.status === 'AWAITING_PAYMENT').sort((a,b)=>new Date(a.openedAt).getTime()-new Date(b.openedAt).getTime()), [data?.sessions]);
 
   async function run(action: () => Promise<unknown>, success?: string) {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setMessage('');
     try { await action(); if (success) setMessage(success); await Promise.all([load(true), loadCash(true)]); }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível concluir a ação.'); }
-    finally { setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); }
+  }
+
+  function pendingPanel(kind: 'orders' | 'cash', sessionId?: string) {
+    if (!user) return null;
+    const rows = pendingOperations(user.id).filter(({ path }) => {
+      if (sessionId && !path.startsWith(`/table-service/sessions/${sessionId}/`)) return false;
+      return kind === 'orders' ? path.endsWith('/orders') && can('TABLES_ORDER') :
+        !path.endsWith('/orders') && can('TABLES_PAYMENT');
+    });
+    if (!rows.length) return null;
+    return <section className="rounded-2xl border border-amber-200 bg-amber-50 p-3"><strong className="text-sm text-amber-900">Operações aguardando confirmação</strong><p className="mt-1 text-xs text-stone-600">Retome com os dados originais. A mesma chave evita duplicar pedidos ou valores.</p><div className="mt-2 grid gap-2">{rows.map(({ path, input }) => {
+      const isOrder = path.endsWith('/orders');
+      const label = isOrder ? 'Pedido do salão' : path.endsWith('/supply') ? 'Suprimento' : path.endsWith('/withdrawal') ? 'Sangria' : 'Pagamento de comanda';
+      const reference = path.includes('/sessions/') ? path.split('/')[3].slice(-6).toUpperCase() : '';
+      const quantity = Array.isArray(input.items) ? input.items.reduce((sum, item) => sum + Number(item?.quantity || 0), 0) : 0;
+      return <div key={path} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3"><div className="text-xs"><b>{label}{reference ? ` · Comanda ${reference}` : ''}</b><p>{isOrder ? `${quantity} item(ns)` : money(Number(input.amountCents ?? 0))}{typeof input.method === 'string' ? ` · ${paymentLabel[input.method] ?? input.method}` : ''}</p>{typeof input.note === 'string' && <p className="text-stone-500">{input.note}</p>}</div><button type="button" disabled={busy} onClick={()=>void resumePendingOperation(path)} className="rounded-lg bg-ink px-3 py-2 text-xs font-black text-white">Retomar {isOrder ? 'pedido' : 'lançamento'}</button></div>;
+    })}</div></section>;
   }
 
   const parseMoneyToCents = (value: string) => Math.round((Number(value.replace(',', '.')) || 0) * 100);
@@ -321,12 +340,28 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     setAddingProduct(undefined); setMessage('');
   }
   async function sendOrder() {
-    if (!detail || !cart.length) return;
+    if (!detail || !cart.length || !user) return;
+    const sessionId = detail._id;
+    const input = { items: cart.map((item) => ({ productId: item.product._id, quantity: item.quantity, observation: item.observation || undefined, addons: item.addons.map(({ groupId, addonId }) => ({ groupId, addonId })) })) };
     await run(async () => {
-      const updated = await authenticatedRequest<Session>(`/table-service/sessions/${detail._id}/orders`, { method: 'POST', body: JSON.stringify({ items: cart.map((item) => ({ productId: item.product._id, quantity: item.quantity, observation: item.observation || undefined, addons: item.addons.map(({ groupId, addonId }) => ({ groupId, addonId })) })) }) });
-      setDetail(updated); setCart([]);
+      const updated = await submitFinancialOperation<Session>(user.id, `/table-service/sessions/${sessionId}/orders`, input);
+      if (selectedIdRef.current === sessionId) { setDetail(updated); setCart([]); }
     }, 'Pedido enviado para a produção.');
   }
+  async function resumePendingOperation(path: string) {
+    if (!user) return;
+    await run(async () => {
+      const updated = await resumeFinancialOperation<Session | CashContext>(user.id, path);
+      const match = /^\/table-service\/sessions\/([^/]+)\/(orders|payments)$/.exec(path);
+      if (match && selectedIdRef.current === match[1]) {
+        setDetail(updated as Session);
+        if (match[2] === 'orders') setCart([]);
+        else setPayment(current => ({ ...current, amount: '', note: '' }));
+      }
+      if (!match) { setCashAction(undefined); setCashForm({ amount: '', note: '' }); }
+    }, 'Operação pendente confirmada com os dados originais.');
+  }
+
   async function toggleServiceFee(enabled: boolean) {
     if (!detail) return;
     const label = enabled ? 'Taxa de serviço reativada.' : 'Taxa de serviço removida da conta.';
@@ -464,6 +499,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     {!data.settings.tableServiceEnabled && <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4"><strong>Controle de mesas desativado.</strong><p className="mt-1 text-sm text-stone-600">O administrador precisa liberar o recurso para este estabelecimento.</p></div>}
 
     {workspace==='TABLES'&&<>
+      {pendingPanel('orders')}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/80 bg-white/80 p-3 shadow-sm backdrop-blur">
         <div className="flex flex-wrap gap-2">{([['ALL','Todas'],['FREE','Livres'],['OCCUPIED','Ocupadas'],['READY','Prontas'],['PAYMENT','Conta']] as const).map(([value,label])=><button key={value} type="button" onClick={()=>{setFilter(value);setTablePage(1)}} className={`rounded-full px-3 py-2 text-xs font-black ${filter===value?'bg-ink text-white':'border bg-white text-stone-600'}`}>{label}</button>)}</div>
         <span className={`rounded-full px-3 py-2 text-xs font-black ${printerSettings?.connected?'bg-success/10 text-success':'bg-stone-100 text-stone-500'}`}>{printerSettings?.connected?'Printer online':'Impressora offline'}</span>
@@ -513,6 +549,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     </>}
 
     {workspace==='CASHIER'&&<>
+      {pendingPanel('cash')}
       <section className="rounded-[24px] border border-stone-200/80 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="text-[10px] font-black uppercase tracking-[.18em] text-primary">Controle de caixa</p><h2 className="mt-1 text-lg font-black">{cash?.shift ? 'Caixa aberto' : 'Caixa fechado'}</h2><p className="mt-1 text-xs text-stone-500">Abertura, suprimento, sangria, conferência, fechamento e impressão sem sair da operação.</p></div>
@@ -572,6 +609,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
 
         {detailTab==='ORDER'&&<div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,.75fr)]">
           <main className="min-w-0 space-y-3">
+            {pendingPanel('orders', detail._id)}
             {detail.status==='OPEN'&&can('TABLES_ORDER')?<><div className="flex gap-2 overflow-x-auto pb-1">{orderedCategories.map((category)=><button type="button" key={category._id} onClick={()=>{setMenuCategory(category._id);setMenuPage(1)}} className={`shrink-0 rounded-full px-3 py-2 text-xs font-black ${(activeMenuCategory===category._id)?'bg-ink text-white':'border bg-white'}`}>{category.name}</button>)}</div><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{menuSlice.map((product)=><button type="button" key={product._id} onClick={()=>beginProduct(product)} className="rounded-xl border bg-white p-3 text-left"><strong className="line-clamp-2 text-sm">{product.name}</strong><span className="mt-1 block text-xs text-stone-500">{money(productPriceCents(product))}</span></button>)}{!menuSlice.length&&<p className="col-span-full rounded-xl border border-dashed p-5 text-center text-sm text-stone-500">Nenhum produto nesta categoria.</p>}</div><Pager page={visibleMenuPage} pages={menuPages} setPage={setMenuPage} compact/>{cart.length>0&&<div className="rounded-xl bg-background p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{cart.reduce((sum,item)=>sum+item.quantity,0)} item(ns)</strong><p className="text-xs text-stone-500">Ao enviar, vai direto para produção e impressão automática.</p></div><button disabled={busy} type="button" onClick={()=>void sendOrder()} className="rounded-xl bg-ink px-4 py-3 font-black text-white">Enviar pedido</button></div><div className="mt-2 flex flex-wrap gap-2">{cart.map((item)=><button type="button" key={item.key} onClick={()=>setCart(cart.filter((current)=>current.key!==item.key))} className="rounded-full border bg-white px-2.5 py-1 text-xs font-bold">{item.quantity}x {item.product.name} ×</button>)}</div></div>}</>:<div className="rounded-xl bg-gold/10 p-4 text-sm font-bold">A conta já foi solicitada. Novos itens estão bloqueados.</div>}
           </main>
           <aside className="rounded-[22px] border border-stone-200/80 bg-background p-4 shadow-sm">
@@ -607,7 +645,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
         {detailTab==='ACCOUNT'&&<div className="grid gap-3 xl:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)_minmax(0,.9fr)]">
           <section className="rounded-2xl bg-background p-4"><h3 className="font-black">Resumo da conta</h3><dl className="mt-3 space-y-2 text-sm"><Row label="Pedidos" value={money(detail.subtotalCents)}/><Row label={detail.serviceFeePercent > 0 ? `Serviço (${detail.serviceFeePercent}%)` : 'Serviço'} value={detail.serviceFeePercent > 0 ? money(detail.serviceFeeCents) : 'Removido'}/><Row label="Desconto" value={`- ${money(detail.discountCents)}`}/><Row label="Pago" value={money(detail.paidCents)}/><div className="border-t pt-2"><Row strong label="Total" value={money(detail.totalCents)}/><Row strong label="Saldo pendente" value={money(detail.balanceCents)}/></div></dl>{detail.status==='AWAITING_PAYMENT'&&can('TABLES_PAYMENT')&&<div className={`mt-4 rounded-2xl border p-3 ${detail.serviceFeePercent>0?'border-amber-200 bg-amber-50':'border-emerald-200 bg-emerald-50'}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><strong className={detail.serviceFeePercent>0?'text-amber-900':'text-emerald-900'}>{detail.serviceFeePercent>0?`Taxa de serviço ${detail.serviceFeePercent}% ativa`:'Taxa de serviço removida'}</strong><p className="mt-0.5 text-xs text-stone-600">O valor é recalculado imediatamente e fica registrado no histórico da mesa.</p></div><button type="button" disabled={busy} onClick={()=>void toggleServiceFee(detail.serviceFeePercent<=0)} className={`rounded-xl px-3 py-2 text-xs font-black ${detail.serviceFeePercent>0?'bg-white text-amber-900 ring-1 ring-amber-300':'bg-emerald-700 text-white'}`}>{detail.serviceFeePercent>0?'Remover taxa de serviço':'Reativar taxa de serviço'}</button></div></div>}<div className="mt-4 grid gap-2"><button type="button" disabled={busy} onClick={()=>void printBill(detail)} className="rounded-xl border bg-white px-4 py-3 font-black">Imprimir pré-conta</button>{detail.status==='OPEN'&&hasBillableOrders&&can('TABLES_REQUEST_BILL')&&<button type="button" disabled={busy} onClick={()=>void run(async()=>{const updated=await authenticatedRequest<Session>(`/table-service/sessions/${detail._id}/request-bill`,{method:'PATCH'});setDetail(updated)},'Conta enviada ao caixa.')} className="rounded-xl bg-gold px-4 py-3 font-black text-ink">Solicitar conta ao caixa</button>}{detail.balanceCents===0&&detail.status==='AWAITING_PAYMENT'&&can('TABLES_CLOSE')&&<button disabled={busy} onClick={()=>void run(()=>authenticatedRequest(`/table-service/sessions/${detail._id}/close`,{method:'PATCH'}),'Mesa fechada.').then(()=>{closeDetailModal()})} className="rounded-xl bg-success px-4 py-3 font-black text-white">Fechar mesa</button>}</div></section>
 
-          <section className="rounded-2xl border p-4"><h3 className="font-black">Recebimento</h3>{detail.status==='AWAITING_PAYMENT'&&can('TABLES_PAYMENT')?<form onSubmit={(e) => {
+          <section className="rounded-2xl border p-4"><h3 className="font-black">Recebimento</h3>{pendingPanel('cash', detail._id)}{detail.status==='AWAITING_PAYMENT'&&can('TABLES_PAYMENT')?<form onSubmit={(e) => {
               e.preventDefault();
               if (!user) return;
               void run(async () => {
