@@ -82,6 +82,10 @@ export default function AdminIntegracoesPage() {
 
   return <section className="space-y-6">
     <PageHeader title="Integrações de entrega" description="Acompanhe a sincronização com a Rappidex e localize o identificador de cada loja." />
+    <div className="mf-card flex flex-wrap items-center justify-between gap-3 p-4">
+      <span><strong className="block">iFood · Chat oficial</strong><small className="text-text-secondary">Configure o widget de atendimento por estabelecimento, sem alterar o Logistics do Rappidex.</small></span>
+      <Link href="/admin/integracoes/ifood" className="mf-button mf-button--primary">Configurar iFood</Link>
+    </div>
     <Panel title="Rappidex" description="Cadastre o ID do Menu Flow na empresa correspondente na Rappidex para vincular pedidos elegíveis de entrega.">
       <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4" onSubmit={applyRange}>
         <label className="text-sm font-semibold">Cidade<select className="field" value={city} onChange={event => { setCity(event.target.value); setPage(1); }}>
