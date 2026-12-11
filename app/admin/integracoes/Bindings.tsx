@@ -92,7 +92,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
               </td>
               <td className="space-y-1 text-xs text-text-secondary xl:p-3">
                 <div><BindingStatus store={store} config={config} /></div>
-                <p>PDV · Não configurado</p>
+                <p>PDV · {store.pdvEnabled ? store.pdvConfigured ? 'Em homologação' : 'Servidor pendente' : 'Desativado'}</p>
                 <p>Rappidex · {local === undefined ? 'Indisponível' : local ? 'Habilitada localmente' : 'Desativada localmente'}</p>
                 <p>Alteração · {store.updatedAt ? dateTime.format(new Date(store.updatedAt)) : 'Sem registro'}</p>
               </td>
@@ -148,6 +148,7 @@ function BindingDialog({ action, available, saved, close, reload }: {
   const [id, setId] = useState('');
   const [storeName, setStoreName] = useState(initial?.storeName ?? '');
   const [merchantId, setMerchantId] = useState(initial?.merchantId ?? '');
+  const [pdvEnabled, setPdvEnabled] = useState(initial?.pdvEnabled ?? false);
   const [enabled, setEnabled] = useState(initial?.enabled ?? false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -162,7 +163,7 @@ function BindingDialog({ action, available, saved, close, reload }: {
     setBusy(true);
     setError('');
     try {
-      const change = unlink ? { enabled: false, unlink: true } : { enabled, merchantId: merchantId.trim(), storeName: storeName.trim() };
+      const change = unlink ? { enabled: false, unlink: true } : { enabled, pdvEnabled, merchantId: merchantId.trim(), storeName: storeName.trim() };
       const result = await request<Binding>('/restaurants/' + selected.restaurantId + '/integrations/ifood-widget', {
         method: 'PATCH', body: JSON.stringify({ ...change, revision: selected.revision }),
       });
@@ -196,12 +197,17 @@ function BindingDialog({ action, available, saved, close, reload }: {
           </label>
           <label className="block font-semibold">Merchant ID iFood
             <input className="field font-mono font-normal" required value={merchantId} autoComplete="off" spellCheck={false}
-              placeholder="UUID da loja no iFood" onChange={e => setMerchantId(e.target.value)} />
+              placeholder="UUID da loja no iFood" onChange={e => { setMerchantId(e.target.value); setPdvEnabled(false); }} />
           </label>
           {merchantId && !valid && <p role="alert" className="text-danger">Informe um Merchant ID no formato UUID.</p>}
           <label className="flex min-h-11 items-center gap-2 font-semibold">
             <input type="checkbox" className="size-5" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Widget habilitado nesta loja
           </label>
+          <label className="flex min-h-11 items-center gap-2 font-semibold">
+            <input type="checkbox" className="size-5 shrink-0" checked={pdvEnabled} onChange={e => setPdvEnabled(e.target.checked)} />
+            Permitir consulta de pedidos iFood em homologação
+          </label>
+          <p className="text-xs text-text-secondary">Requer autorização do PDV e configuração no servidor. Não aceita pedidos nem gera entregas.</p>
           <p className="leading-relaxed text-text-secondary">Confira o ID em Minha loja → Loja no Portal do Parceiro. Este vínculo usa uma loja existente. O lojista autoriza o acesso no widget oficial do iFood.</p>
         </>}
         {error && <div role="alert" className="space-y-2 text-danger"><p>{error}</p>

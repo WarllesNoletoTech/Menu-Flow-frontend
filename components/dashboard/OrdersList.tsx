@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDown, Bike, CalendarRange, CheckCircle2, CircleSlash, Clock3, CreditCard, History, MapPin, MessageCircle, Package, Printer, Search, Store, Timer, UsersRound } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { BackgroundRefresh } from '../../lib/background-refresh';
 import { ApiError } from '../../lib/authenticated-request';
 import { browserPrint } from '../../lib/browser-print';
 import { currentTuesdayMondayRange, type DateRange } from '../../lib/date-range';
@@ -94,7 +95,7 @@ function actionErrorMessage(error: unknown) {
 
 export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean}) {
   if(props.admin)return <AdminOrders/>;
-  if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders restaurantId={props.restaurantId}/>;
+  if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders key={props.restaurantId} restaurantId={props.restaurantId}/>;
   if (!props.customer) return <EmployeeOrders/>;
   return <LegacyOrders {...props}/>;
 }
@@ -105,8 +106,7 @@ function MerchantOrders({restaurantId}:{restaurantId:string}) {
   const router=useRouter();
   const search=useSearchParams();
   const requested=search.get('status');
-  const urlGroup=(requested&&requested in groups?requested:undefined) as Group|undefined;
-  const [active,setActive]=useState<Group>(urlGroup||'pending');
+  const active:Group = requested && Object.hasOwn(groups, requested) ? requested as Group : 'pending';
   const [tabs,setTabs]=useState<Record<Group,TabState>>(()=>blankTabs());
   const [counts,setCounts]=useState<Counts>({pending:0,inProgress:0,completed:0,cancelled:0});
   const [range,setRange]=useState<DateRange>(()=>currentTuesdayMondayRange());
@@ -120,92 +120,83 @@ function MerchantOrders({restaurantId}:{restaurantId:string}) {
   const [reject,setReject]=useState<Order>();
   const [updatingOrderId,setUpdatingOrderId]=useState<string>();
   const [updatingStatus,setUpdatingStatus]=useState<string>();
-  const tabsRef=useRef(tabs);
-  useEffect(()=>{tabsRef.current=tabs},[tabs]);
+  const refresh = useRef(new BackgroundRefresh());
+  const [limit, setLimit] = useState(10);
+  const scope = [restaurantId, active, range.start, range.end, limit].join('/');
+  const fetchCurrent = useCallback((afterCurrent = false) => refresh.current.run(scope, async ({ signal, isCurrent }) => {
+    const items: Order[] = [];
+    const size = Math.min(limit, 50);
+    try {
+      // Rebuild the visible window from authoritative pages. A cancelled or
+      // moved order must disappear even if its socket event was missed.
+      for (let page = 1; ; page++) {
+        const params = new URLSearchParams({ group: groups[active].api, page: String(page), limit: String(size), ...range });
+        const result = await request<PageResponse>(`/restaurants/${restaurantId}/orders?${params}`, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), cache: 'no-store',
+        });
+        if (!isCurrent()) return;
+        items.push(...result.items);
+        if (page * size < limit && result.hasMore) continue;
+        const rows = dedupeSort(items);
+        setCounts(result.counts);
+        setTabs(current => ({ ...current, [active]: {
+          items: rows.slice(0, limit), page, hasMore: rows.length > limit || result.hasMore, loaded: true,
+        }}));
+        setError('');
+        break;
+      }
+    } catch (e) {
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'Não foi possível carregar os pedidos.');
+    } finally {
+      if (isCurrent()) { setLoading(false); setLoadingMore(false); }
+    }
+  }, afterCurrent), [scope, limit, range, request, restaurantId, active]);
 
-  const fetchPage=useCallback(async(group:Group,page:number,append=false,quiet=false,rangeOverride?:DateRange)=>{
-    quiet||page>1?setLoadingMore(page>1):setLoading(true);
-    const selectedRange=rangeOverride??range;
-    try{
-      const params=new URLSearchParams({group:groups[group].api,page:String(page),limit:'10',start:selectedRange.start,end:selectedRange.end});
-      const result=await request<PageResponse>(`/restaurants/${restaurantId}/orders?${params.toString()}`);
-      setCounts(result.counts);
-      setTabs(current=>({...current,[group]:{
-        items:dedupeSort(append||quiet?[...result.items,...current[group].items]:result.items),
-        page:quiet?Math.max(current[group].page,result.page):result.page,
-        hasMore:quiet?current[group].hasMore||result.hasMore:result.hasMore,
-        loaded:true,
-      }}));
-      setError('');
-      return result;
-    }catch(e){setError(e instanceof Error?e.message:'Não foi possível carregar os pedidos.');}
-    finally{setLoading(false);setLoadingMore(false);}
-  },[request,restaurantId,range]);
+  useEffect(() => {
+    const task = refresh.current;
+    const changed = () => { if (!document.hidden) void fetchCurrent(true); };
+    const tick = () => { if (!document.hidden) void fetchCurrent(); };
+    setLoading(true);
+    void fetchCurrent();
+    const timer = window.setInterval(tick, 15000);
+    window.addEventListener('menu-flow:orders-updated', changed);
+    window.addEventListener('online', changed);
+    window.addEventListener('focus', changed);
+    document.addEventListener('visibilitychange', changed);
+    return () => {
+      task.cancel();
+      window.clearInterval(timer);
+      window.removeEventListener('menu-flow:orders-updated', changed);
+      window.removeEventListener('online', changed);
+      window.removeEventListener('focus', changed);
+      document.removeEventListener('visibilitychange', changed);
+    };
+  }, [fetchCurrent]);
 
-  useEffect(()=>{
-    // Ao entrar em Pedidos pelo menu do lojista, a fila "Para aceitar" deve ser
-    // sempre a primeira visão, mesmo quando estiver vazia. Não redirecionamos
-    // automaticamente para Em andamento/Finalizados com base nas contagens.
-    void fetchPage(active,1);
-    // Initial tenant load only. Date changes are applied explicitly by the filter button.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[restaurantId]);
-
-  useEffect(()=>{
-    if(urlGroup&&urlGroup!==active){setActive(urlGroup);if(!tabsRef.current[urlGroup].loaded)void fetchPage(urlGroup,1);}
-  },[urlGroup,active,fetchPage]);
-
-  const select=(group:Group)=>{
-    setActive(group);
-    router.replace(`/empresa/pedidos?status=${group}`,{scroll:false});
-    if(!tabsRef.current[group].loaded)void fetchPage(group,1);
+  const select = (group:Group) => {
+    if (group === active) { void fetchCurrent(true); return; }
+    setLimit(10);
+    router.replace(`/empresa/pedidos?status=${group}`, { scroll:false });
   };
-
-  const applyOrder=useCallback((updated:Order,previousStatus?:string)=>{
-    const destination=groupFor(updated.status);
-    const previous=previousStatus?groupFor(previousStatus):undefined;
-    setTabs(current=>{
-      const next={...current} as Record<Group,TabState>;
-      for(const key of Object.keys(groups) as Group[])next[key]={...current[key],items:current[key].items.filter(item=>item._id!==updated._id)};
-      if(destination&&next[destination].loaded)next[destination]={...next[destination],items:dedupeSort([updated,...next[destination].items])};
-      return next;
-    });
-    if(previous&&destination&&previous!==destination)setCounts(current=>({
-      ...current,
-      [previous==='in-progress'?'inProgress':previous]:Math.max(0,countFor(current,previous)-1),
-      [destination==='in-progress'?'inProgress':destination]:countFor(current,destination)+1,
-    }));
-  },[]);
-
-  useOrderSocket(useCallback((_event,value)=>{
-    const updated=value as Order;
-    if(!updated?._id)return;
-    const known=Object.values(tabsRef.current).flatMap(tab=>tab.items).find(item=>item._id===updated._id);
-    applyOrder(updated,known?.status);
-    void fetchPage(active,1,false,true);
-  },[active,applyOrder,fetchPage]));
-  useEffect(()=>{const timer=setInterval(()=>void fetchPage(active,1,false,true),30000);return()=>clearInterval(timer)},[active,fetchPage]);
 
   function applyPeriod(){
     if(!draftRange.start||!draftRange.end){setPeriodError('Informe a data inicial e a data final.');return;}
     if(draftRange.start>draftRange.end){setPeriodError('A data inicial não pode ser maior que a data final.');return;}
     setPeriodError('');
-    setRange(draftRange);
+    setLimit(10);
+    setRange({ ...draftRange });
     setTabs(current=>({...current,completed:blankTab(),cancelled:blankTab()}));
-    void fetchPage(active,1,false,false,draftRange);
   }
 
   async function change(order:Order,status:string,reason?:string){
     if(updatingOrderId)return;
     setUpdatingOrderId(order._id);setUpdatingStatus(status);setActionError(undefined);
     try{
-      const updated=await request<Order>(`/restaurants/${restaurantId}/orders/${order._id}/status`,{method:'PATCH',body:JSON.stringify({status,...(reason?{reason}:{})})});
-      applyOrder(updated,order.status);
+      await request<Order>(`/restaurants/${restaurantId}/orders/${order._id}/status`,{method:'PATCH',body:JSON.stringify({status,...(reason?{reason}:{})})});
       setReject(undefined);
       setSuccess(status==='ACCEPTED'?'Pedido aceito.':status==='REJECTED'?'Pedido recusado.':'Status do pedido atualizado.');
       window.dispatchEvent(new CustomEvent('menu-flow:orders-updated'));
-      void fetchPage(active,1,false,true);
-    }catch(e){setActionError({orderId:order._id,message:actionErrorMessage(e)});throw e;}
+    }catch(e){if(e instanceof ApiError && e.status === 409) window.dispatchEvent(new Event('menu-flow:orders-updated'));setActionError({orderId:order._id,message:actionErrorMessage(e)});throw e;}
     finally{setUpdatingOrderId(undefined);setUpdatingStatus(undefined);}
   }
 
@@ -215,10 +206,10 @@ function MerchantOrders({restaurantId}:{restaurantId:string}) {
       <OrderTabs active={active} counts={counts} ready={Object.values(tabs).some(value=>value.loaded)} select={select} />
       {isHistoryGroup(active)&&<DateFilter draft={draftRange} setDraft={setDraftRange} apply={applyPeriod} error={periodError} />}
       {success&&<OrderSuccess>{success}</OrderSuccess>}
-      {error&&<ErrorState description={error} retry={()=>void fetchPage(active,1)} />}
+      {error&&<ErrorState description={error} retry={()=>void fetchCurrent(true)} />}
       <OrderResults
         title={groups[active].label} orders={tab.items} loading={loading&&!tab.loaded} empty={groups[active].empty}
-        loadingMore={loadingMore} loadMore={tab.hasMore?()=>void fetchPage(active,tab.page+1,true):undefined}
+        loadingMore={loadingMore} loadMore={tab.hasMore?()=>{ setLoadingMore(true); setLimit(n=>n+10); }:undefined}
         render={(order, now)=><OrderCard key={order._id} order={order} now={now} showContactDetails canPrintReceipt preparationMinutes={settings?.preparationMinutes} updatingOrderId={updatingOrderId} updatingStatus={updatingStatus} actionError={actionError} onReject={setReject} onChange={change} />}
       />
       {reject&&<RejectModal close={()=>setReject(undefined)} error={actionError?.orderId===reject._id?actionError.message:undefined} submit={reason=>change(reject,'REJECTED',reason)} />}

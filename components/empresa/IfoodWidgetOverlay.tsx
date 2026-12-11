@@ -7,6 +7,7 @@ import { mountIfoodWidget } from '../../lib/ifood-runtime';
 import { type MerchantWidget, resolveWidget, validUuid, widgetParameters } from '../../lib/ifood-widget';
 import { useAuth } from '../AuthProvider';
 import { Panel, StatusBadge } from '../ui/dashboard';
+import { IfoodLauncherMark } from './IfoodLauncherMark';
 import { useEmpresa } from './EmpresaContext';
 
 type State = { data?: MerchantWidget; error?: string; retry: () => void };
@@ -91,8 +92,14 @@ export function IfoodWidgetOverlay({ children }: { children: ReactNode }) {
   return <Context.Provider value={state}>
     {runtimeError && pathname !== '/empresa/configuracoes' &&
       <p role="alert" className="mf-card mb-3 p-3 text-sm">{runtimeError} <a className="font-bold underline" href="/empresa/configuracoes">Ver configuração</a></p>}
+    {params && !runtimeError && <IfoodLauncherMark />}
     {children}
   </Context.Provider>;
+}
+
+export function useIfoodOrdersMerchant() {
+  const data = useContext(Context)?.data;
+  return data?.pdvEnabled && validUuid(data.merchantId) ? data.merchantId : undefined;
 }
 
 export function IfoodSettings() {
@@ -111,7 +118,7 @@ export function IfoodSettings() {
       </>}
       {error && <p role="alert" className="text-danger">{error}</p>}
       <p>Abra o widget oficial e autorize o acesso no Portal do Parceiro com a conta desta loja. Use uma aba por vez e um perfil de navegador separado para cada loja.</p>
-      <p>Consulte os pedidos no iFood. O recebimento em Pedidos do Menu Flow depende da homologação do PDV.</p>
+      <p>{data?.pdvEnabled ? 'Em Pedidos, consulte os registros do iFood recebidos em homologação. Gerencie os pedidos no iFood.' : 'Consulte os pedidos no iFood. O recebimento no Menu Flow depende da ativação e homologação do PDV.'}</p>
       <button type="button" className="mf-button" onClick={retry}>Atualizar situação</button>
       {error && <button type="button" className="mf-button ml-1" onClick={() => window.location.reload()}>Recarregar painel</button>}
     </div>

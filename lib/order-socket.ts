@@ -8,7 +8,7 @@ declare global {
 }
 type Socket = { on: (event: string, callback: (value: unknown) => void) => void; disconnect: () => void };
 
-export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: unknown) => void, scope: AuthScope = 'STAFF') {
+export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: unknown) => void, scope: AuthScope = 'STAFF', onConnect?: () => void) {
   useEffect(() => {
     const readToken = () => (scope === 'CUSTOMER' ? getCustomerSession() : getSession())?.accessToken;
     const token = readToken();
@@ -26,6 +26,9 @@ export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: un
         if (cancelled || readToken() !== token) { socket?.disconnect(); return; }
         onEvent(event, value);
       };
+      socket.on('connect', () => {
+        if (!cancelled && readToken() === token) onConnect?.();
+      });
       socket.on('order.created', value => receive('created', value));
       socket.on('order.updated', value => receive('updated', value));
     };
@@ -38,5 +41,5 @@ export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: un
       document.head.appendChild(script);
     }
     return () => { cancelled = true; socket?.disconnect(); };
-  }, [onEvent, scope]);
+  }, [onEvent, scope, onConnect]);
 }

@@ -73,7 +73,10 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
     };
   }, [loadPending, loadUnreadBillingReports]);
 
-  useOrderSocket(useCallback(() => { void loadPending(); }, [loadPending]));
+  const ordersChanged = useCallback(() => {
+    window.dispatchEvent(new Event('menu-flow:orders-updated'));
+  }, []);
+  useOrderSocket(ordersChanged, 'STAFF', ordersChanged);
 
   const extra = establishment?.slug ? [{ icon: '↗', label: 'Ver loja', href: `/${establishment.slug}` }] : [];
 

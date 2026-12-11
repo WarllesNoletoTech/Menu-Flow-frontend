@@ -20,8 +20,8 @@ export function IfoodPanel({ data }: { data: Integrations }) {
     {stores.error ? <ErrorState description={stores.error} retry={stores.retry} /> : stores.data
       ? <Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config} />
       : <LoadingState label="Carregando estabelecimentos" />}
-    <Panel title="Pedidos via API do iFood" actions={<StatusBadge tone="warning">PDV não configurado</StatusBadge>}>
-      <p className="text-sm leading-relaxed text-text-secondary">A aplicação do Menu Flow será do tipo Centralizado (SaaS), categoria PDV. O recebimento de pedidos depende de credenciais próprias, autorização e homologação. O widget não envia pedidos nem cria entregas na Rappidex.</p>
+    <Panel title="Pedidos via API do iFood" actions={<StatusBadge tone="warning">{stores.data?.some(s => s.pdvConfigured) ? 'PDV em homologação' : 'PDV não configurado'}</StatusBadge>}>
+      <p className="text-sm leading-relaxed text-text-secondary">A consulta em homologação usa uma aplicação própria do tipo Centralizado (SaaS), categoria PDV. Autorize cada loja no iFood e habilite a consulta no vínculo. O gerenciamento continua no iFood. O widget não envia pedidos nem cria entregas na Rappidex.</p>
     </Panel>
   </div>;
 }

@@ -1,6 +1,6 @@
 export type WidgetConfig = { widgetId: string; name: string; enabled: boolean; revision: number };
 export type MerchantWidget = {
-  restaurantId: string; merchantId: string; enabled: boolean; config: WidgetConfig | null;
+  pdvEnabled?: boolean; restaurantId: string; merchantId: string; enabled: boolean; config: WidgetConfig | null;
 };
 
 export const validUuid = (value: unknown): value is string =>
