@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { useEmpresa } from './EmpresaContext';
 
 // Registered in the iFood Developer Portal -> Widgets -> Embed Code.
-// A public widget ID is an identifier, never a client secret.
-const widgetId = process.env.NEXT_PUBLIC_IFOOD_WIDGET_ID?.trim() || '';
+// A widget ID is public and can be used as a default; environments can override it.
+// Never place an iFood clientSecret in frontend source or NEXT_PUBLIC variables.
+const widgetId = process.env.NEXT_PUBLIC_IFOOD_WIDGET_ID?.trim() || 'e319f326-d9b7-44d8-85b3-432be95e73df';
 const widgetScript = 'https://widgets.ifood.com.br/widget.js';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
