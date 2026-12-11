@@ -9,6 +9,7 @@ import { DevelopmentFeeRow } from '../../../components/DevelopmentFeeRow';
 import { useOrderSocket } from '../../../lib/order-socket';
 import { apiUrl } from '../../../lib/api';
 import { paymentMethodLabel } from '../../../lib/payment-methods';
+import { BackgroundRefresh } from '../../../lib/background-refresh';
 
 type Order = {
   orderNumber: string;
@@ -100,47 +101,49 @@ export default function Page() {
   const confirmed = search.get('confirmed') === '1';
   const [order, setOrder] = useState<Order>();
   const [error, setError] = useState('');
-  const requestVersion = useRef(0);
-  const appliedVersion = useRef(0);
+  const refresh = useRef(new BackgroundRefresh());
 
   const load = useCallback(
-    async () => {
-      const version = ++requestVersion.current;
-      await fetch(
-        apiUrl(
-          `/track/orders/${encodeURIComponent(orderNumber)}/${encodeURIComponent(token)}`,
-        ),
-        { cache: 'no-store' },
-      )
-        .then(async (response) => {
-          if (!response.ok) throw new Error('Pedido não encontrado.');
-          const data = await response.json();
-          if (version < appliedVersion.current) return;
-          appliedVersion.current = version;
-          setOrder(data);
-          setError('');
-        })
-        .catch((loadError) => { if (version >= appliedVersion.current) { appliedVersion.current = version; setError(loadError.message); } });
-    },
+    (afterCurrent = false) => refresh.current.run(`${orderNumber}:${token}`, async ({ signal, isCurrent }) => {
+      try {
+        const response = await fetch(apiUrl(`/track/orders/${encodeURIComponent(orderNumber)}/${encodeURIComponent(token)}`), { cache: 'no-store', signal });
+        if (!isCurrent()) return;
+        if (!response.ok) {
+          if ([401, 403, 404].includes(response.status)) {
+            setOrder(undefined);
+            throw new Error('Pedido não encontrado ou link de acompanhamento indisponível.');
+          }
+          throw new Error('Não foi possível atualizar o pedido agora.');
+        }
+        const data: Order = await response.json();
+        if (!isCurrent()) return;
+        setOrder(data);
+        setError('');
+      } catch (loadError) {
+        if (isCurrent()) setError(loadError instanceof Error ? loadError.message : 'Não foi possível atualizar o pedido agora.');
+      }
+    }, afterCurrent),
     [orderNumber, token],
   );
 
   useOrderSocket(
     useCallback(() => {
-      void load();
+      void load(true);
     }, [load]),
     'CUSTOMER',
   );
 
   useEffect(() => {
+    setOrder(undefined);
+    setError('');
     void load();
     const timer = setInterval(() => { if (!document.hidden) void load(); }, 5_000);
     const onVisible = () => { if (!document.hidden) void load(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); appliedVersion.current = ++requestVersion.current; };
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); refresh.current.cancel(); };
   }, [load]);
 
-  if (error || !order) {
+  if (!order) {
     return (
       <main className="min-h-screen bg-background text-text-primary">
         <TrackingHeader />
@@ -151,7 +154,7 @@ export default function Page() {
                 <CircleAlert aria-hidden="true" className="mx-auto h-8 w-8 text-danger" />
                 <h1 className="mt-4 text-xl font-extrabold">Não foi possível acompanhar</h1>
                 <p role="alert" className="mt-2 text-sm text-danger">{error}</p>
-                <button type="button" onClick={() => void load()} className="mt-4 min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">Tentar novamente</button>
+                <button type="button" onClick={() => void load(true)} className="mt-4 min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">Tentar novamente</button>
               </>
             ) : (
               <div role="status" aria-label="Carregando pedido" className="space-y-3">
@@ -193,6 +196,10 @@ export default function Page() {
     <main className="min-h-screen bg-background text-text-primary">
       <TrackingHeader />
       <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
+        {error && <section role="status" className="mf-card flex flex-wrap items-center justify-between gap-3 border-warning/40 p-4 text-sm">
+          <p className="min-w-0 flex-1">A atualização está indisponível. Exibindo o último status recebido. {error}</p>
+          <button type="button" className="mf-button" onClick={() => void load(true)}>Atualizar pedido</button>
+        </section>}
         {confirmed && (
           <section className="mf-card flex flex-wrap items-start justify-between gap-4 border-success/30 p-4 sm:p-5">
             <div className="flex min-w-0 items-start gap-3">
@@ -333,7 +340,7 @@ export default function Page() {
 function TrackingHeader() {
   return (
     <div className="border-b border-border bg-surface">
-      <nav className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+      <nav className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
         <Link href="/#explorar" aria-label="Explorar estabelecimentos no Menu Flow"><BrandLogo variant="wordmark" className="h-8 w-auto sm:h-9 [&_img]:h-full [&_img]:w-auto" /></Link>
         <Link href="/cliente/pedidos" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold hover:border-success"><Package aria-hidden="true" className="h-4 w-4 text-success" />Meus pedidos</Link>
       </nav>

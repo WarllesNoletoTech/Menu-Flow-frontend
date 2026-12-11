@@ -186,14 +186,28 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     };
   }, [load]);
   useEffect(() => {
-    const timer = window.setInterval(() => void refreshPrinter(), 3500);
-    return () => window.clearInterval(timer);
+    let inProgress = false;
+    const refreshVisible = () => {
+      if (document.hidden || inProgress) return;
+      inProgress = true;
+      void refreshPrinter().finally(() => { inProgress = false; });
+    };
+    const timer = window.setInterval(refreshVisible, 3500);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refreshVisible); };
   }, [refreshPrinter]);
 
   useEffect(() => {
     if (!canCashAccess) return;
-    const timer = window.setInterval(() => void loadCash(true), workspace === 'CASHIER' ? 2200 : 5000);
-    return () => window.clearInterval(timer);
+    let inProgress = false;
+    const refreshVisible = () => {
+      if (document.hidden || inProgress) return;
+      inProgress = true;
+      void loadCash(true).finally(() => { inProgress = false; });
+    };
+    const timer = window.setInterval(refreshVisible, workspace === 'CASHIER' ? 2200 : 5000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refreshVisible); };
   }, [canCashAccess, loadCash, workspace]);
 
   const sessionByTable = useMemo(() => {
@@ -704,7 +718,7 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
           <PrinterSwitch title="Sangria" description="Imprime o comprovante de retirada de dinheiro." checked={Boolean(printerSettings?.printerAutoCashWithdrawal)} onChange={(checked)=>void savePrinterSettings({printerAutoCashWithdrawal:checked})}/>
           <PrinterSwitch title="Fechamento do caixa" description="Imprime o resumo completo no fechamento do turno." checked={Boolean(printerSettings?.printerAutoCashClose)} onChange={(checked)=>void savePrinterSettings({printerAutoCashClose:checked})}/>
         </div><div className="mt-3 rounded-xl bg-background p-3 text-xs text-stone-600"><b>Uma impressora?</b> No Menu Flow Printer, use “mesma impressora para cozinha e bar”. O sistema continuará gerando duas comandas separadas, na ordem correta.</div>
-        <div className="mt-4 border-t pt-4"><div className="flex items-center justify-between gap-2"><div><h4 className="text-sm font-black">Últimas impressões</h4><p className="text-[11px] text-stone-500">Use esta lista para identificar rapidamente fila, impressão concluída ou erro.</p></div><button type="button" onClick={()=>void refreshPrinter()} className="rounded-lg border px-2.5 py-1.5 text-xs font-black">Atualizar</button></div><div className="mt-2 space-y-2">{recentPrintJobs.slice(0,6).map((job,index)=><div key={job._id??`${job.createdAt}-${index}`} className="flex items-start justify-between gap-3 rounded-xl bg-background p-2.5 text-xs"><div className="min-w-0"><b>{job.printerRole==='KITCHEN'?'Cozinha':job.printerRole==='BAR'?'Bar':'Caixa'} · {printTypeLabel(job.type)}</b><p className="truncate text-[10px] text-stone-500">{job.error||new Date(job.createdAt).toLocaleString('pt-BR')}</p></div><span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-black ${job.status==='PRINTED'?'bg-success/10 text-success':job.status==='FAILED'?'bg-danger/10 text-danger':job.status==='CLAIMED'?'bg-gold/20 text-ink':'bg-stone-100 text-stone-600'}`}>{job.status==='PRINTED'?'Enviado ao spooler':job.status==='FAILED'?'Erro':job.status==='CLAIMED'?'Imprimindo':'Na fila'}</span>{ownerMode&&job.status==='FAILED'&&job._id&&<button className="mf-button" onClick={async()=>{if(!window.confirm('Confira a impressora e o pedido antes de reenviar. Pode sair uma segunda via. Continuar?'))return;try{await authenticatedRequest(`/printer/jobs/${job._id}/reprint`,{method:'POST'});await refreshPrinter();}catch(e){setMessage(e instanceof Error?e.message:'Falha ao reenviar.');}}}>Reimprimir</button>}</div>)}{!recentPrintJobs.length&&<p className="rounded-xl border border-dashed p-3 text-center text-xs text-stone-500">Nenhum trabalho de impressão registrado ainda.</p>}</div></div></section>
+        <div className="mt-4 border-t pt-4"><div className="flex items-center justify-between gap-2"><div><h4 className="text-sm font-black">Últimas impressões</h4><p className="text-[11px] text-stone-500">Use esta lista para identificar rapidamente fila, impressão concluída ou erro.</p></div><button type="button" onClick={()=>void refreshPrinter()} className="rounded-lg border px-2.5 py-1.5 text-xs font-black">Atualizar</button></div><div className="mt-2 space-y-2">{recentPrintJobs.slice(0,6).map((job,index)=><div key={job._id??`${job.createdAt}-${index}`} className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-background p-2.5 text-xs"><div className="min-w-0"><b>{job.printerRole==='KITCHEN'?'Cozinha':job.printerRole==='BAR'?'Bar':'Caixa'} · {printTypeLabel(job.type)}</b><p className="truncate text-[10px] text-stone-500">{job.error||new Date(job.createdAt).toLocaleString('pt-BR')}</p></div><span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-black ${job.status==='PRINTED'?'bg-success/10 text-success':job.status==='FAILED'?'bg-danger/10 text-danger':job.status==='CLAIMED'?'bg-gold/20 text-ink':'bg-stone-100 text-stone-600'}`}>{job.status==='PRINTED'?'Enviado ao spooler':job.status==='FAILED'?'Erro':job.status==='CLAIMED'?'Imprimindo':'Na fila'}</span>{ownerMode&&job.status==='FAILED'&&job._id&&<button className="mf-button" onClick={async()=>{if(!window.confirm('Confira a impressora e o pedido antes de reenviar. Pode sair uma segunda via. Continuar?'))return;try{await authenticatedRequest(`/printer/jobs/${job._id}/reprint`,{method:'POST'});await refreshPrinter();}catch(e){setMessage(e instanceof Error?e.message:'Falha ao reenviar.');}}}>Reimprimir</button>}</div>)}{!recentPrintJobs.length&&<p className="rounded-xl border border-dashed p-3 text-center text-xs text-stone-500">Nenhum trabalho de impressão registrado ainda.</p>}</div></div></section>
       </div>
     </Modal>}
 
@@ -725,7 +739,7 @@ function TableQrDialog({ table, token, slug, close }: { table: TableItem; token:
   }, [url]);
   return <Modal title={`QR da ${table.name}`} close={close}>
     <div className="space-y-3 text-center">
-      {image && <img src={image} alt={`QR do cardápio da ${table.name}`} className="mx-auto size-56 max-w-full" />}
+      {image && <img src={image} alt={`QR do cardápio da ${table.name}`} className="mx-auto aspect-square h-auto w-56 max-w-full" />}
       {error && <p className="text-sm text-danger">Não foi possível gerar a imagem do QR.</p>}
       <div className="flex flex-wrap justify-center gap-2">
         {image && <a href={image} download={`menu-flow-mesa-${table.number}.png`} className="rounded-xl bg-ink px-4 py-2 text-sm font-bold text-white">Baixar QR</a>}

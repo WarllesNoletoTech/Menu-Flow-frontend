@@ -15,6 +15,7 @@ import { BrandLogo } from '../BrandLogo';
 import { DashboardNotifications } from '../notifications/DashboardNotifications';
 import { DashboardProvider } from './DashboardContext';
 import { dashboardMenus, panelNames, type DashboardItem } from './config';
+import { acquireScrollLock } from '../../lib/modal-lifecycle';
 
 type Establishment = { name: string; slug?: string; open?: boolean; acceptingOrders?: boolean };
 type Theme = 'light' | 'dark';
@@ -120,9 +121,10 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
   useEffect(() => {
     if (!mobileOpen) return;
     const request = requestAnimationFrame(() => drawer.current?.querySelector<HTMLButtonElement>('[data-drawer-close]')?.focus());
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScroll = acquireScrollLock(document);
     const onKey = (event: KeyboardEvent) => {
+      // The native dialog owns focus and Escape while displayed above the drawer.
+      if (document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') closeDrawer();
       if (event.key !== 'Tab') return;
       const controls = Array.from(drawer.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? []).filter((control) => control.getClientRects().length > 0);
@@ -137,7 +139,7 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
     desktop.addEventListener('change', onDesktop);
     return () => {
       cancelAnimationFrame(request);
-      document.body.style.overflow = previousOverflow;
+      releaseScroll();
       document.removeEventListener('keydown', onKey);
       desktop.removeEventListener('change', onDesktop);
     };

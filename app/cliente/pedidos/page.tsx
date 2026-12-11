@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { ArrowUpRight, CalendarDays, CircleCheck, Clock3, Search, ShoppingBag, Truck } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
 import { EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { useOrderSocket } from '../../../lib/order-socket';
+import { BackgroundRefresh } from '../../../lib/background-refresh';
 
 type Order = {
   _id: string;
@@ -55,22 +56,31 @@ export default function Page() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
+  const refresh = useRef(new BackgroundRefresh());
 
-  const load = useCallback(async () => {
+  const load = useCallback((afterCurrent = false) => refresh.current.run('customer-orders', async ({ signal, isCurrent }) => {
     try {
-      setOrders(await request<Order[]>('/customer/orders'));
+      const result = await request<Order[]>('/customer/orders', { signal });
+      if (!isCurrent()) return;
+      setOrders(result);
+      setLoaded(true);
       setError('');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Não foi possível carregar seus pedidos.');
+      if (isCurrent()) setError(failure instanceof Error ? failure.message : 'Não foi possível carregar seus pedidos.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [request]);
+  }, afterCurrent), [request]);
 
-  useEffect(() => { void load(); }, [load]);
-  useOrderSocket(useCallback(() => { void load(); }, [load]), 'CUSTOMER');
+  useEffect(() => {
+    setLoading(true); setLoaded(false); setOrders([]); setError('');
+    void load();
+    return () => refresh.current.cancel();
+  }, [load]);
+  useOrderSocket(useCallback(() => { void load(true); }, [load]), 'CUSTOMER');
 
   const counts = {
     all: orders.length,
@@ -88,7 +98,12 @@ export default function Page() {
     <section className="mx-auto max-w-6xl space-y-6">
       <PageHeader title="Meus pedidos" description="Acompanhe o andamento e consulte seu histórico de compras." />
 
-      {!loading && !error && (
+      {error && loaded && <div role="status" className="mf-card flex flex-wrap items-center justify-between gap-3 border-warning/40 p-4 text-sm">
+        <p className="min-w-0 flex-1">Não foi possível atualizar seus pedidos. Exibindo os últimos dados recebidos.</p>
+        <button type="button" className="mf-button" onClick={() => void load(true)}>Atualizar pedidos</button>
+      </div>}
+
+      {!loading && loaded && (
         <div className="grid gap-3 mf-metric-grid">
           <MetricCard label="Pedidos no histórico" value={counts.all} icon={<ShoppingBag size={19} />} />
           <MetricCard label="Em andamento" value={counts.active} icon={<Clock3 size={19} />} />
@@ -113,8 +128,8 @@ export default function Page() {
 
       {loading ? (
         <LoadingState label="Carregando pedidos" />
-      ) : error ? (
-        <ErrorState description={error} retry={() => void load()} />
+      ) : error && !loaded ? (
+        <ErrorState description={error} retry={() => void load(true)} />
       ) : displayed.length ? (
         <div className="grid gap-4 md:grid-cols-2">
           {displayed.map((order) => <OrderCard key={order._id} order={order} />)}

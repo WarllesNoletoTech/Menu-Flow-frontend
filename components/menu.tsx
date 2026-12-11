@@ -8,7 +8,7 @@ import { getCustomerSession } from '../lib/auth';
 import { useAuth } from './AuthProvider';
 import { UserMenu } from './auth/UserMenu';
 import { CustomerAuthForm } from './auth/CustomerAuthForm';
-import { canOfferDelivery, selectDeliveryAddress, type CheckoutAddressDraft, type SavedDeliveryAddress } from '../lib/fulfillment';
+import { canOfferDelivery, CheckoutAddressDefaults, selectDeliveryAddress, type CheckoutAddressDraft, type SavedDeliveryAddress } from '../lib/fulfillment';
 import { legacyEstablishmentLabel } from '../lib/public-restaurants';
 import Link from 'next/link';
 import { BrandLogo } from './BrandLogo';
@@ -16,6 +16,7 @@ import { DevelopmentFeeRow } from './DevelopmentFeeRow';
 import { isCheckoutQuote, parseCashTenderedCents, updatedCheckoutQuote, type CheckoutQuote } from '../lib/checkout-pricing';
 import { formatDevelopmentFee as moneyCents } from '../lib/development-fee';
 import { RequestSequencer } from '../lib/request-sequencer';
+import { isOutsideDialog, openModal } from '../lib/modal-lifecycle';
 import { authenticatedCheckoutRequest, checkoutAccountIssue, confirmedTrackingUrl, isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt, type CheckoutAccountIssue, type CheckoutAttempt } from '../lib/checkout-attempt';
 import { addonAmount, menuAddonKey, menuAddonLabels, menuAddonPrice as addonPrice, restoreMenuAddons, type MenuAddonGroup as AddonGroup, type MenuAddonSelection } from '../lib/menu-addons';
 
@@ -182,20 +183,6 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
       else sessionStorage.setItem(cartKey, JSON.stringify(cart.map(({ _id, quantity, addons, observation }) => ({ productId: _id, quantity, addons, observation }))));
     } catch { /* O carrinho ainda pode ser usado durante a visita. */ }
   }, [cart, cartKey, hydratedCartKey]);
-
-  useEffect(() => {
-    if (!selectedProduct && !checkout) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !submittingRef.current) {
-        setSelectedProduct(undefined);
-        setCheckout(false);
-      }
-    };
-    document.addEventListener('keydown', close);
-    return () => { document.body.style.overflow = previous; document.removeEventListener('keydown', close); };
-  }, [selectedProduct, checkout]);
 
   const openCheckout = () => {
     setMessage(undefined);
@@ -734,7 +721,7 @@ function CartPanel({ cart, subtotal, developmentFeeCents, addonPrice, setQuantit
             <DevelopmentFeeRow amountCents={developmentFeeCents} />
           </div>
           <button type="button" onClick={checkout} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-lime px-3 text-sm font-extrabold text-[#0F141A] hover:brightness-95">Finalizar pedido <ArrowRight aria-hidden="true" className="h-4 w-4" /></button>
-          <p className="mt-3 text-xs leading-5 text-text-secondary">Você pode pedir sem criar uma conta.</p>
+          <p className="mt-3 text-xs leading-5 text-text-secondary">Entre ou crie sua conta para finalizar o pedido.</p>
         </div>
       )}
     </section>
@@ -791,17 +778,14 @@ function MobileCartBar({ count, subtotal, developmentFeeCents, open }: { count: 
 
 function ModalFrame({ label, close, children, wide = false }: { label: string; close: () => void; children: React.ReactNode; wide?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeCurrent = useRef(close);
+  closeCurrent.current = close;
+  const pressedBackdrop = useRef(false);
 
   useEffect(() => {
     const current = dialog.current;
     if (!current) return;
-    current.showModal();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      current.close();
-      document.body.style.overflow = overflow;
-    };
+    return openModal(current, () => closeCurrent.current());
   }, []);
 
   return (
@@ -810,8 +794,16 @@ function ModalFrame({ label, close, children, wide = false }: { label: string; c
       role="dialog"
       aria-label={label}
       onCancel={(event) => { event.preventDefault(); close(); }}
-      onClick={(event) => { if (event.currentTarget === event.target) close(); }}
-      className={`mf-menu-dialog fixed inset-x-0 bottom-0 top-auto m-0 max-h-[94dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-surface p-0 text-text-primary shadow-soft backdrop:bg-black/55 sm:inset-0 sm:m-auto sm:rounded-2xl ${wide ? 'sm:w-[calc(100%-2rem)] sm:max-w-4xl' : 'sm:w-[calc(100%-2rem)] sm:max-w-xl'}`}
+      onPointerDown={(event) => {
+        pressedBackdrop.current = event.target === event.currentTarget && isOutsideDialog(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
+      }}
+      onPointerCancel={() => { pressedBackdrop.current = false; }}
+      onClick={(event) => {
+        const outside = pressedBackdrop.current && event.target === event.currentTarget && isOutsideDialog(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
+        pressedBackdrop.current = false;
+        if (outside) close();
+      }}
+      className={`mf-menu-dialog fixed inset-x-0 bottom-0 top-auto m-0 min-w-0 max-h-[94dvh] w-full overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-surface p-0 text-text-primary shadow-soft backdrop:bg-black/55 sm:inset-0 sm:m-auto sm:rounded-2xl ${wide ? 'sm:w-[calc(100%-2rem)] sm:max-w-4xl' : 'sm:w-[calc(100%-2rem)] sm:max-w-xl'}`}
     >
       <div>{children}</div>
     </dialog>
@@ -886,27 +878,32 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
   const postalLookup = useRef<AbortController | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<SavedDeliveryAddress[]>([]);
   const [selectedSavedAddressId, setSelectedSavedAddressId] = useState('');
+  const [savedAddressNotice, setSavedAddressNotice] = useState('');
+  const addressDefaults = useRef(new CheckoutAddressDefaults(customer?.id)).current;
+  const currentDeliveryArea = useRef(restaurant);
+  currentDeliveryArea.current = restaurant;
+  const customerSession = customer ? getCustomerSession() : null;
+  const customerSessionToken = customerSession?.user.id === customer?.id ? customerSession?.accessToken : undefined;
   const [cashChange, setCashChange] = useState(noCashChange);
   const quoteRequests = useRef(new RequestSequencer()).current;
   const [quoteState, setQuoteState] = useState<QuoteState>();
   const [quoteRetry, setQuoteRetry] = useState(0);
   const [couponDraft, setCouponDraft] = useState('');
   const [couponCode, setCouponCode] = useState('');
-  const lastCustomerId = useRef(customer?.id);
   useEffect(() => {
     if (!customer) return;
-    const changedAccount = Boolean(lastCustomerId.current && lastCustomerId.current !== customer.id);
+    const changedAccount = addressDefaults.useCustomer(customer.id);
     setName(current => changedAccount ? customer.name : current || customer.name);
     setPhone(current => changedAccount ? customer.phone ?? '' : current || customer.phone || '');
     if (changedAccount) {
       cancelPostalLookup();
       setAddress({ zipCode: '', street: '', number: '', neighborhood: '', complement: '', reference: '' });
       setSelectedSavedAddressId('');
+      setSavedAddressNotice('');
       setZoneId(zones.find(zone => zone.coverageType === 'ALL')?._id ?? '');
       setPostalError('');
     }
-    lastCustomerId.current = customer.id;
-  }, [customer]);
+  }, [customer, addressDefaults]);
   useEffect(() => {
     if (!methods.some((item) => item.method === payment)) {
       setPayment(methods[0]?.method ?? '');
@@ -927,10 +924,23 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
       .then(async response => {
         if (!response.ok) return;
         const profile = await response.json() as { addresses?: typeof savedAddresses };
-        if (!controller.signal.aborted && getCustomerSession()?.accessToken === session.accessToken) setSavedAddresses(profile.addresses ?? []);
+        if (controller.signal.aborted || getCustomerSession()?.accessToken !== session.accessToken) return;
+        const addresses = Array.isArray(profile.addresses) ? profile.addresses : [];
+        setSavedAddresses(addresses);
+        const selection = addressDefaults.resolve(customer.id, addresses, currentDeliveryArea.current);
+        if (selection.kind === 'selected') {
+          cancelPostalLookup();
+          setSelectedSavedAddressId(selection.id);
+          setAddress(selection.address);
+          setZoneId(selection.zoneId);
+          setPostalError('');
+          setSavedAddressNotice(selection.primary ? 'Seu endereço principal já está preenchido.' : 'Seu endereço salvo já está preenchido.');
+        } else if (selection.kind === 'unavailable') {
+          setSavedAddressNotice(`${selection.primary ? 'Seu endereço principal' : 'Seu endereço salvo'} não é atendido por esta loja. Escolha outro endereço salvo ou informe um endereço na área de entrega.`);
+        }
       }).catch(() => undefined);
     return () => controller.abort();
-  }, [customer?.id]); // Addresses are scoped to the signed-in account and checked for delivery eligibility when selected.
+  }, [customer?.id, customerSessionToken, addressDefaults]);
   useEffect(() => () => postalLookup.current?.abort(), []);
   const universalZone = zones.find(zone => zone.coverageType === 'ALL');
   const selectedZone = universalZone ?? zones.find(zone => zone._id === zoneId);
@@ -985,12 +995,15 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
     setLookingUpPostalCode(false);
   }
   function editAddress(field: keyof CheckoutAddressDraft, value: string) {
+    addressDefaults.keepChoice();
     cancelPostalLookup();
     setSelectedSavedAddressId('');
+    setSavedAddressNotice('');
     setAddress(current => ({ ...current, [field]: value }));
     if (field === 'zipCode') setPostalError('');
   }
   function chooseSavedAddress(id: string) {
+    addressDefaults.keepChoice();
     cancelPostalLookup();
     const saved = id ? savedAddresses.find(item => item._id === id) : undefined;
     if (id && !saved) return;
@@ -1000,6 +1013,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
     setAddress(selection.address);
     setZoneId(selection.zoneId);
     setPostalError('');
+    setSavedAddressNotice('');
   }
   async function lookupPostalCode() {
     const digits = address.zipCode.replace(/\D/g, '');
@@ -1099,11 +1113,12 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
                         <option value="">Usar outro endereço</option>
                         {savedAddresses.map(item => {
                           const eligible = selectDeliveryAddress(item, restaurant).ok;
-                          return <option key={item._id} value={item._id} disabled={!eligible}>{item.label} · {item.street}, {item.number}{item.complement ? ` · ${item.complement}` : ''} · {item.neighborhood}, {item.city}/{item.state}{eligible ? '' : ' — Fora da área de entrega'}</option>;
+                          return <option key={item._id} value={item._id} disabled={!eligible}>{item.label}{item.primary ? ' · Principal' : ''} · {item.street}, {item.number}{item.complement ? ` · ${item.complement}` : ''} · {item.neighborhood}, {item.city}/{item.state}{eligible ? '' : ' — Fora da área de entrega'}</option>;
                         })}
                       </select>
                     </label>
                   )}
+                  {savedAddressNotice && <p role="status" className="text-sm text-text-secondary sm:col-span-2">{savedAddressNotice}</p>}
 
                   <label className="text-sm font-semibold">
                     CEP

@@ -2,6 +2,7 @@
 
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Circle, Info, Inbox, X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { isOutsideDialog, openModal } from '../../lib/modal-lifecycle';
 
 export function PageHeader({ title, description, actions, className = '' }: {
   title: string; description?: string; actions?: ReactNode; className?: string;
@@ -92,11 +93,21 @@ export function Dialog({ title, description, onClose, children, wide }: {
   title: string; description?: string; onClose: () => void; children: ReactNode; wide?: boolean;
 }) {
   const target = useRef<HTMLDialogElement>(null);
+  const closeCurrent = useRef(onClose);
+  closeCurrent.current = onClose;
+  const pressedBackdrop = useRef(false);
   const titleId = useId();
   useEffect(() => {
     const dialog = target.current;
-    dialog?.showModal();
-    return () => dialog?.close();
+    if (dialog) return openModal(dialog, () => closeCurrent.current());
   }, []);
-  return <dialog ref={target} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} className={`mf-dialog mf-panel max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto p-0 text-text-primary backdrop:bg-black/55 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}><div className="p-4 sm:p-6"><header className="mf-dialog-heading mb-4 flex items-start justify-between gap-4"><div className="min-w-0"><h2 id={titleId} className="text-lg font-extrabold">{title}</h2>{description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}</div><button type="button" className="mf-button shrink-0" aria-label="Fechar" onClick={onClose}><X size={18} aria-hidden /></button></header>{children}</div></dialog>;
+  return <dialog ref={target} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onPointerDown={(event) => { pressedBackdrop.current = event.target === event.currentTarget && isOutsideDialog(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY); }}
+    onPointerCancel={() => { pressedBackdrop.current = false; }}
+    onClick={(event) => {
+      const outside = pressedBackdrop.current && event.target === event.currentTarget && isOutsideDialog(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
+      pressedBackdrop.current = false;
+      if (outside) onClose();
+    }}
+    className={`mf-dialog mf-panel min-w-0 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-x-hidden overflow-y-auto p-0 text-text-primary backdrop:bg-black/55 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}><div className="p-4 sm:p-6"><header className="mf-dialog-heading mb-4 flex items-start justify-between gap-4"><div className="min-w-0"><h2 id={titleId} className="text-lg font-extrabold">{title}</h2>{description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}</div><button type="button" className="mf-button shrink-0" aria-label="Fechar" onClick={onClose}><X size={18} aria-hidden /></button></header>{children}</div></dialog>;
 }
