@@ -95,6 +95,7 @@ function actionErrorMessage(error: unknown) {
 export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean}) {
   if(props.admin)return <AdminOrders/>;
   if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders restaurantId={props.restaurantId}/>;
+  if (!props.customer) return <EmployeeOrders/>;
   return <LegacyOrders {...props}/>;
 }
 
@@ -677,6 +678,72 @@ function OrderReceiptPrint({ order }: { order: Order }) {
         </p>
       )}
       {state.phase === 'error' && <p role="alert" className="mt-2 text-sm text-danger">{state.message}</p>}
+    </div>
+  );
+}
+
+function EmployeeOrders() {
+  const { request } = useDashboard();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [counts, setCounts] = useState<Counts>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [group, setGroup] = useState<Group | ''>('');
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const generation = useRef(0);
+  const load = useCallback(async (quiet = false) => {
+    const id = ++generation.current;
+    if (!quiet) { setLoading(true); setError(''); }
+    try {
+      if (group) {
+        const params = new URLSearchParams({ group: groups[group].api, page: String(page), limit: '25' });
+        const result = await request<PageResponse>(`/employee/orders?${params}`);
+        if (id !== generation.current) return;
+        if (!result.items.length && page > 1) { setPage(page - 1); return; }
+        setOrders(result.items);
+        setCounts(result.counts);
+        setHasMore(result.hasMore);
+      } else {
+        const result = await request<Order[]>('/employee/orders');
+        if (id !== generation.current) return;
+        setOrders(result);
+        setCounts(undefined);
+        setHasMore(false);
+      }
+      setError('');
+    } catch (cause) {
+      if (id === generation.current) setError(cause instanceof Error ? cause.message : 'Não foi possível carregar os pedidos.');
+    } finally {
+      if (id === generation.current) setLoading(false);
+    }
+  }, [group, page, request]);
+  useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
+  useOrderSocket(useCallback(() => { void load(true); }, [load]), 'STAFF');
+  const metrics = (Object.keys(groups) as Group[]).map(key => [key, counts ? countFor(counts, key) : orders.filter(order => groupFor(order.status) === key).length] as const);
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 mf-metric-grid">
+        {metrics.map(([key, count]) => {
+          const Icon = groupIcons[key];
+          return <MetricCard key={key} label={groups[key].label} value={loading || error ? '—' : count} icon={<Icon size={18} />} detail={counts ? 'Total do estabelecimento' : 'Nos pedidos carregados'} />;
+        })}
+      </div>
+      {error && <ErrorState description={error} retry={() => void load()} />}
+      <div className="mf-card p-4">
+        <label className="block max-w-72 text-sm font-semibold">Situação
+          <select value={group} onChange={event => { generation.current++; setGroup(event.target.value as Group | ''); setPage(1); setHasMore(false); setLoading(true); }} className="field !mt-1.5">
+            <option value="">Todos os ativos e histórico recente</option>
+            {(Object.keys(groups) as Group[]).map(key => <option value={key} key={key}>{groups[key].label}</option>)}
+          </select>
+        </label>
+      </div>
+      <OrderResults title={group ? groups[group].label : 'Pedidos do estabelecimento'} orders={orders} empty={group ? groups[group].empty : 'Nenhum pedido disponível'} loading={loading} render={(order, now) => <OrderCard key={order._id} order={order} now={now} />} />
+      {group && <nav aria-label="Paginação dos pedidos" className="flex flex-wrap items-center justify-center gap-3">
+        <button type="button" className="mf-button" disabled={loading || page <= 1} onClick={() => { generation.current++; setLoading(true); setPage(value => Math.max(1, value - 1)); }}>Anterior</button>
+        <span className="text-sm text-text-secondary">Página {page}</span>
+        <button type="button" className="mf-button" disabled={loading || !hasMore} onClick={() => { generation.current++; setLoading(true); setPage(value => value + 1); }}>Próxima</button>
+      </nav>}
     </div>
   );
 }

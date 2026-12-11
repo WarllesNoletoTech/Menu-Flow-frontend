@@ -109,6 +109,7 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt>();
+  const [checkoutKeyConflict, setCheckoutKeyConflict] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const menuScope = tableQrToken ? `${slug}:mesa:${tableQrToken}` : slug;
   const cartPrefix = `menu-flow-cart:${menuScope}`;
@@ -288,6 +289,7 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
     setMessage(undefined);
     setSubmitting(true);
     setPendingAttempt(attempt);
+    setCheckoutKeyConflict(false);
     writeCheckoutAttempt(attemptKey, attempt);
     // Reserve the tab during the click and navigate it only after confirmation.
     const whatsappWindow = !tableQrToken && restaurant.orderWhatsapp ? window.open('about:blank', '_blank') : null;
@@ -315,8 +317,14 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
         response = await sendOrder(guestAttempt);
       }
       if (!response.ok) {
-        const data = await response.json().catch(() => null) as { message?: string | string[] } | null;
+        const data = await response.json().catch(() => null) as { message?: string | string[]; code?: string } | null;
         whatsappWindow?.close();
+        if (response.status === 409 && data?.code === 'CHECKOUT_KEY_CONFLICT') {
+          setCheckoutKeyConflict(true);
+          setCheckout(false);
+          setMessage('Esta confirmação já foi usada. Consulte os seus pedidos ou fale com o estabelecimento antes de tentar novamente.');
+          return;
+        }
         if (isCheckoutRejection(response.status)) {
           setPendingAttempt(undefined);
           writeCheckoutAttempt(attemptKey);
@@ -401,10 +409,15 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
           {!tableQr.sessionId && <button type="button" className="mt-2 text-sm font-semibold underline" onClick={() => window.location.reload()}>Atualizar comanda</button>}
         </div>}
         {pendingAttempt && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
-          <p className="text-sm font-semibold">Você tem um pedido com confirmação pendente.</p>
+          <p className="text-sm font-semibold">{checkoutKeyConflict ? 'Confirmação anterior: verifique com o estabelecimento se o pedido já foi registrado.' : 'Você tem um pedido com confirmação pendente.'}</p>
           <button type="button" className="mf-primary-button" disabled={submitting} onClick={() => void sendAttempt(pendingAttempt)}>
             {submitting ? 'Verificando…' : 'Retomar confirmação'}
           </button>
+          {checkoutKeyConflict && <button type="button" className="mf-button" disabled={submitting} onClick={() => {
+            if (!window.confirm('Confirme que verificou a situação do pedido anterior com o estabelecimento e que deseja iniciar uma nova confirmação.')) return;
+            setPendingAttempt(undefined); setCheckoutKeyConflict(false); writeCheckoutAttempt(attemptKey);
+            setMessage(undefined);
+          }}>Liberar nova confirmação</button>}
         </div>}
         <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
