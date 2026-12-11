@@ -14,12 +14,13 @@ type AddressForm = {
   state: string;
   zipCode: string;
   complement: string;
+  reference: string;
   primary: boolean;
 };
-type Address = Omit<AddressForm, 'complement' | 'primary'> & { _id: string; complement?: string; primary?: boolean };
+type Address = Omit<AddressForm, 'complement' | 'reference' | 'primary'> & { _id: string; complement?: string; reference?: string; primary?: boolean };
 type Profile = { addresses: Address[] };
 
-const blank: AddressForm = { label: '', street: '', number: '', neighborhood: '', city: '', state: '', zipCode: '', complement: '', primary: false };
+const blank: AddressForm = { label: '', street: '', number: '', neighborhood: '', city: '', state: '', zipCode: '', complement: '', reference: '', primary: false };
 const fields = [
   ['label', 'Identificação', 'Ex.: Casa'],
   ['zipCode', 'CEP', '00000-000'],
@@ -27,6 +28,7 @@ const fields = [
   ['number', 'Número', 'Número do imóvel'],
   ['neighborhood', 'Bairro', 'Seu bairro'],
   ['complement', 'Complemento', 'Ex.: bloco ou apartamento'],
+  ['reference', 'Referência', 'Ex.: próximo à praça'],
   ['city', 'Cidade', 'Sua cidade'],
   ['state', 'Estado', 'UF'],
 ] as const;
@@ -62,8 +64,8 @@ export default function Page() {
   function openForm(address?: Address) {
     setEditing(address?._id);
     if (address) {
-      const { label, street, number, neighborhood, city, state, zipCode, complement = '', primary = false } = address;
-      setForm({ label, street, number, neighborhood, city, state, zipCode, complement, primary });
+      const { label, street, number, neighborhood, city, state, zipCode, complement = '', reference = '', primary = false } = address;
+      setForm({ label, street, number, neighborhood, city, state, zipCode, complement, reference, primary });
     } else {
       setForm(blank);
     }
@@ -109,7 +111,7 @@ export default function Page() {
 
   return (
     <section className="mx-auto max-w-6xl space-y-6">
-      <PageHeader title="Meus endereços" description="Cadastre os locais que você usa para receber seus pedidos." actions={
+      <PageHeader title="Meus endereços" description="Gerencie os endereços salvos nos seus pedidos ou cadastre outro local de entrega." actions={
         !showForm && <button type="button" className="mf-button mf-button--primary" onClick={() => openForm()}><Plus aria-hidden="true" className="h-4 w-4" /> Cadastrar endereço</button>
       } />
 
@@ -125,8 +127,8 @@ export default function Page() {
           <fieldset disabled={busy} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {fields.map(([name, label, placeholder]) => (
               <label key={name} className={`text-sm font-semibold text-text-primary ${name === 'street' ? 'lg:col-span-2' : ''}`}>
-                {label}{name !== 'complement' && ' *'}
-                <input className="field" name={name} required={name !== 'complement'} inputMode={name === 'zipCode' ? 'numeric' : 'text'} value={form[name]} placeholder={placeholder} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />
+                {label}{name !== 'complement' && name !== 'reference' && ' *'}
+                <input className="field" name={name} required={name !== 'complement' && name !== 'reference'} inputMode={name === 'zipCode' ? 'numeric' : 'text'} value={form[name]} placeholder={placeholder} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />
               </label>
             ))}
             <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-text-primary sm:col-span-2 lg:col-span-3">
@@ -162,6 +164,7 @@ export default function Page() {
                 <p>{address.street}, {address.number}{address.complement && ` · ${address.complement}`}</p>
                 <p>{address.neighborhood} · {address.city}/{address.state}</p>
                 <p>CEP {address.zipCode}</p>
+                {address.reference && <p>Referência: {address.reference}</p>}
               </address>
               <footer className="mt-auto flex flex-wrap gap-2 border-t border-border pt-4">
                 <button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-text-primary" onClick={() => openForm(address)}><Pencil aria-hidden="true" className="h-4 w-4" />Editar</button>

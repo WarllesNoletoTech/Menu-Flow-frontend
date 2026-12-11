@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowUpRight, Check, CircleAlert, CircleCheck, MapPin, MessageCircle, Package, ReceiptText, RefreshCw, Store, Truck, WalletCards } from 'lucide-react';
+import { ArrowUpRight, Check, CircleAlert, CircleCheck, MapPin, Package, ReceiptText, RefreshCw, Store, Truck, WalletCards } from 'lucide-react';
 import { BrandLogo } from '../../../components/BrandLogo';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -48,6 +48,7 @@ type Order = {
 };
 
 const label: Record<string, string> = {
+  PENDING_TABLE_APPROVAL: 'Aguardando aprovação da equipe',
   PENDING: 'Aguardando aceitação',
   ACCEPTED: 'Aceito',
   PREPARING: 'Em preparo',
@@ -97,7 +98,6 @@ export default function Page() {
   const search = useSearchParams();
   const token = search.get('token') || '';
   const confirmed = search.get('confirmed') === '1';
-  const [whatsappUrl, setWhatsappUrl] = useState('');
   const [order, setOrder] = useState<Order>();
   const [error, setError] = useState('');
   const requestVersion = useRef(0);
@@ -124,12 +124,6 @@ export default function Page() {
     },
     [orderNumber, token],
   );
-
-  useEffect(() => {
-    setWhatsappUrl(
-      sessionStorage.getItem(`menu-flow-whatsapp:${orderNumber}`) ?? '',
-    );
-  }, [orderNumber]);
 
   useOrderSocket(
     useCallback(() => {
@@ -175,7 +169,7 @@ export default function Page() {
     order.fulfillment === 'DELIVERY'
       ? ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED']
       : order.fulfillment === 'TABLE'
-        ? ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'DELIVERED_TO_TABLE', 'COMPLETED']
+        ? [...(order.status === 'PENDING_TABLE_APPROVAL' || order.statusHistory?.some(entry => entry.status === 'PENDING_TABLE_APPROVAL') ? ['PENDING_TABLE_APPROVAL'] : []), 'PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'DELIVERED_TO_TABLE', 'COMPLETED']
         : ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED'];
   const current = steps.indexOf(order.status);
   const rappidexLabel = order.rappidexStatus
@@ -204,17 +198,13 @@ export default function Page() {
             <div className="flex min-w-0 items-start gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-success/10 text-success"><CircleCheck aria-hidden="true" className="h-5 w-5" /></span>
               <div className="min-w-0">
-                <h2 className="font-bold">Pedido enviado ao estabelecimento</h2>
-                <p className="mt-1 text-sm leading-5 text-text-secondary">Acompanhe a aceitação e as próximas etapas por aqui.</p>
+                <h2 className="font-bold">Pedido #{order.orderNumber} registrado</h2>
+                <p className="mt-1 text-sm leading-5 text-text-secondary">O estabelecimento recebeu seu pedido pelo cardápio. Acompanhe a aceitação e as próximas etapas nesta página ou em Meus pedidos.</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <a href="#status" className="mf-button mf-button--primary">Acompanhar pedido</a>
-              {whatsappUrl && (
-                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mf-button hover:border-success">
-                  <MessageCircle aria-hidden="true" className="h-4 w-4 text-success" /> Enviar no WhatsApp
-                </a>
-              )}
+              <Link href="/cliente/pedidos" className="mf-button hover:border-success"><Package aria-hidden="true" className="h-4 w-4 text-success" />Meus pedidos</Link>
             </div>
           </section>
         )}

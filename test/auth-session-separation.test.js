@@ -74,3 +74,38 @@ test('login unificado redireciona os quatro perfis e impede retorno a outro pain
   assert.equal(auth.loginDestination('CUSTOMER','/cliente/login'),'/cliente');
   for(const bad of ['//evil.test','/cliente/../admin','/cliente/%2e%2e/admin','/cliente\\evil'])assert.equal(auth.loginDestination('CUSTOMER',bad),'/cliente');
 });
+
+test('retorno do login rejeita controles removidos pelo navegador antes da navegação', () => {
+  for (const code of [...Array(32).keys(), 127]) {
+    const character = String.fromCharCode(code);
+    assert.equal(auth.safeReturnTo(`/${character}/hostile.invalid`), '/', `control ${code}`);
+    assert.equal(auth.safeReturnTo(`/loja?next=${character}`), '/', `query control ${code}`);
+  }
+  // URLSearchParams decodes the hostile returnTo before the login consumes it.
+  const decoded = new URLSearchParams('returnTo=%2F%0A%2Fhostile.invalid').get('returnTo');
+  assert.equal(new URL(decoded, 'https://menuflowapps.com').origin, 'https://hostile.invalid');
+  assert.equal(auth.safeReturnTo(decoded), '/');
+});
+
+test('retorno do login rejeita origem externa, barras invertidas e caminhos sem raiz local', () => {
+  for (const value of [null, '', 'https://hostile.invalid', 'javascript:alert(1)',
+    '//hostile.invalid', '///hostile.invalid', '//customer@hostile.invalid',
+    '/\\hostile.invalid', '/loja\\..\\hostile.invalid', 'loja', '?next=/loja']) {
+    assert.equal(auth.safeReturnTo(value), '/', String(value));
+  }
+});
+
+test('retorno do login rejeita caminho que vira duas barras depois da normalização', () => {
+  for (const value of ['/loja/..//hostile.invalid', '/loja/%2e%2e//hostile.invalid']) {
+    assert.equal(new URL(value, 'https://menuflowapps.com').pathname, '//hostile.invalid');
+    assert.equal(auth.safeReturnTo(value), '/');
+  }
+});
+
+test('retorno do login preserva cardápio, QR, consulta e fragmento locais válidos', () => {
+  for (const value of ['/', '/forno-da-praca', '/loja/mesa/qr-token?checkout=1#carrinho',
+    '/cliente/pedidos?status=active#pedido', '/caf%C3%A9?nome=Jo%C3%A3o&next=%2Floja#resumo']) {
+    assert.equal(auth.safeReturnTo(value), value);
+    assert.equal(new URL(auth.safeReturnTo(value), 'https://menuflowapps.com').origin, 'https://menuflowapps.com');
+  }
+});

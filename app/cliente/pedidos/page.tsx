@@ -22,6 +22,7 @@ type Order = {
 
 const labels: Record<string, string> = {
   PENDING: 'Aguardando aceitação',
+  PENDING_TABLE_APPROVAL: 'Aguardando aprovação da equipe',
   ACCEPTED: 'Aceito',
   PREPARING: 'Em preparo',
   READY: 'Pronto',

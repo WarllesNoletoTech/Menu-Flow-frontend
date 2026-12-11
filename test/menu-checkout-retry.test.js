@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt } = require('../.test-dist/checkout-attempt');
+const { authenticatedCheckoutRequest, checkoutAccountIssue, confirmedTrackingUrl, isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt } = require('../.test-dist/checkout-attempt');
 const { menuAddonKey, menuAddonLabels, menuAddonPrice, restoreMenuAddons } = require('../.test-dist/menu-addons');
 
 test('checkout recovery retains the same request and account after a page reload', t => {
@@ -26,6 +26,48 @@ test('checkout recovery retains the same request and account after a page reload
 test('an unknown checkout outcome keeps the confirmation pending', () => {
   for (const status of [401, 408, 429, 500, 503]) assert.equal(isCheckoutRejection(status), false);
   for (const status of [400, 403, 404, 409, 422]) assert.equal(isCheckoutRejection(status), true);
+});
+
+test('checkout requires a customer account and cannot reuse another customer or guest attempt', () => {
+  const attempt = { key: 'same-key', restaurantId: 'shop', customerId: 'customer-a', body: '{"items":[{"productId":"pizza","quantity":1}]}' };
+  const session = { accessToken: 'token-a', user: { id: 'customer-a', name: 'Maria', role: 'CUSTOMER' } };
+  assert.equal(checkoutAccountIssue(undefined, null), 'SIGN_IN');
+  assert.equal(checkoutAccountIssue(attempt, null), 'SIGN_IN');
+  assert.throws(() => authenticatedCheckoutRequest(attempt, null));
+  const staff = { ...session, user: { ...session.user, role: 'RESTAURANT_ADMIN' } };
+  assert.equal(checkoutAccountIssue(attempt, staff), 'SIGN_IN');
+  assert.throws(() => authenticatedCheckoutRequest(attempt, staff));
+  const other = { ...session, user: { ...session.user, id: 'customer-b' } };
+  assert.equal(checkoutAccountIssue(attempt, other), 'DIFFERENT_ACCOUNT');
+  assert.throws(() => authenticatedCheckoutRequest(attempt, other));
+  const legacy = { ...attempt, customerId: undefined };
+  assert.equal(checkoutAccountIssue(legacy, session), 'LEGACY_ATTEMPT');
+  assert.throws(() => authenticatedCheckoutRequest(legacy, session));
+  assert.equal(checkoutAccountIssue(attempt, session), undefined);
+});
+
+test('reauthentication changes only the bearer token and preserves the confirmed payload and idempotency key', () => {
+  const body = JSON.stringify({ fulfillment: 'DELIVERY', address: { street: 'Rua Teste', number: '10' }, paymentMethod: 'CASH', needsChange: true, changeForCents: 10000, items: [{ productId: 'pizza', quantity: 1 }] });
+  const attempt = Object.freeze({ key: 'same-key', restaurantId: 'shop', customerId: 'customer-a', body });
+  const user = Object.freeze({ id: 'customer-a', name: 'Maria', role: 'CUSTOMER' });
+  const first = authenticatedCheckoutRequest(attempt, { accessToken: 'expired-token', user });
+  const resumed = authenticatedCheckoutRequest(attempt, { accessToken: 'renewed-token', user });
+  assert.equal(first.method, 'POST');
+  assert.equal(resumed.body, first.body);
+  assert.equal(resumed.body, body);
+  assert.equal(first.headers['Idempotency-Key'], 'same-key');
+  assert.equal(resumed.headers['Idempotency-Key'], 'same-key');
+  assert.equal(first.headers.Authorization, 'Bearer expired-token');
+  assert.equal(resumed.headers.Authorization, 'Bearer renewed-token');
+  assert.equal(attempt.customerId, 'customer-a');
+});
+
+test('successful checkout navigates only to the matching local tracking page with its existing token', () => {
+  assert.equal(confirmedTrackingUrl('MF123', '/acompanhar/MF123?token=private-token'), '/acompanhar/MF123?token=private-token&confirmed=1');
+  assert.equal(confirmedTrackingUrl('MF123', '/acompanhar/MF123?confirmed=0&token=private-token'), '/acompanhar/MF123?confirmed=1&token=private-token');
+  for (const destination of [undefined, 'https://wa.me/55000000000?text=pedido', '//outside.invalid/acompanhar/MF123?token=x', '/\n/outside.invalid/acompanhar/MF123?token=x', '/acompanhar/OUTRO?token=x', '/acompanhar/MF123', '/acompanhar/MF123?token=', '/cliente/pedidos']) {
+    assert.equal(confirmedTrackingUrl('MF123', destination), undefined, String(destination));
+  }
 });
 
 const groups = [

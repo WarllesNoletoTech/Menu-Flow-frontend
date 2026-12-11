@@ -119,7 +119,19 @@ export function clearAllSessions() {
 }
 
 export function safeReturnTo(value: string | null) {
-  return value && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/';
+  if (!value || !value.startsWith('/') || value.startsWith('//') ||
+    value.includes('\\') || /[\x00-\x1f\x7f]/.test(value)) return '/';
+  try {
+    // Browsers remove certain controls and resolve dot segments before navigating.
+    // Validate the resolved URL as well, without changing a valid local query/hash.
+    const origin = 'https://menu-flow.invalid';
+    const destination = new URL(value, origin);
+    if (destination.origin !== origin || destination.username || destination.password ||
+      destination.pathname.startsWith('//')) return '/';
+    return value;
+  } catch {
+    return '/';
+  }
 }
 
 /** Only allow a protected return path belonging to the authenticated role. */

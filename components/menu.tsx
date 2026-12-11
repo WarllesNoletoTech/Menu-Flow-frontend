@@ -1,13 +1,14 @@
 'use client';
 
 import { ArrowRight, ArrowUp, CakeSlice, ChevronDown, Clock3, CupSoda, Image as ImageIcon, MapPin, Minus, Pizza, Plus, Sandwich, Search, ShoppingBag, Star, Truck, Utensils, X } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from '../lib/api';
 import { paymentMethodLabel } from '../lib/payment-methods';
-import { clearCustomerSession, getCustomerSession } from '../lib/auth';
+import { getCustomerSession } from '../lib/auth';
 import { useAuth } from './AuthProvider';
 import { UserMenu } from './auth/UserMenu';
-import { canOfferDelivery } from '../lib/fulfillment';
+import { CustomerAuthForm } from './auth/CustomerAuthForm';
+import { canOfferDelivery, selectDeliveryAddress, type CheckoutAddressDraft, type SavedDeliveryAddress } from '../lib/fulfillment';
 import { legacyEstablishmentLabel } from '../lib/public-restaurants';
 import Link from 'next/link';
 import { BrandLogo } from './BrandLogo';
@@ -15,7 +16,7 @@ import { DevelopmentFeeRow } from './DevelopmentFeeRow';
 import { isCheckoutQuote, parseCashTenderedCents, updatedCheckoutQuote, type CheckoutQuote } from '../lib/checkout-pricing';
 import { formatDevelopmentFee as moneyCents } from '../lib/development-fee';
 import { RequestSequencer } from '../lib/request-sequencer';
-import { isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt, type CheckoutAttempt } from '../lib/checkout-attempt';
+import { authenticatedCheckoutRequest, checkoutAccountIssue, confirmedTrackingUrl, isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt, type CheckoutAccountIssue, type CheckoutAttempt } from '../lib/checkout-attempt';
 import { addonAmount, menuAddonKey, menuAddonLabels, menuAddonPrice as addonPrice, restoreMenuAddons, type MenuAddonGroup as AddonGroup, type MenuAddonSelection } from '../lib/menu-addons';
 
 type Category = { _id: string; name: string };
@@ -93,7 +94,7 @@ function nextOpeningText(restaurant: Restaurant, now = new Date()) {
 
 
 export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: string }) {
-  const { customerUser: user, logoutCustomer: logout } = useAuth();
+  const { customerUser: user, customerLoading, logoutCustomer: logout } = useAuth();
   const [restaurant, setRestaurant] = useState<Restaurant>();
   const [tableQr, setTableQr] = useState<TableQrContext>();
   const [categories, setCategories] = useState<Category[]>([]);
@@ -110,6 +111,9 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
   const submittingRef = useRef(false);
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt>();
   const [checkoutKeyConflict, setCheckoutKeyConflict] = useState(false);
+  const [accountNotice, setAccountNotice] = useState('');
+  const [tableConfirmation, setTableConfirmation] = useState<{ orderNumber: string; status: string }>();
+  const [pricingRevision, setPricingRevision] = useState(0);
   const [menuQuery, setMenuQuery] = useState('');
   const menuScope = tableQrToken ? `${slug}:mesa:${tableQrToken}` : slug;
   const cartPrefix = `menu-flow-cart:${menuScope}`;
@@ -195,14 +199,18 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
 
   const openCheckout = () => {
     setMessage(undefined);
-    if (pendingAttempt) {
-      void sendAttempt(pendingAttempt);
-      return;
-    }
     if (tableQrToken && !tableQr?.sessionId) return;
-    if (!tableQrToken && restaurant) setFulfillment(canOfferDelivery(restaurant) ? 'DELIVERY' : 'PICKUP');
+    if (!pendingAttempt) setPricingRevision(0);
+    if (!pendingAttempt && !tableQrToken && restaurant) setFulfillment(canOfferDelivery(restaurant) ? 'DELIVERY' : 'PICKUP');
     setCheckout(true);
   };
+
+  function currentCustomerSession() {
+    const session = getCustomerSession();
+    // A session changed in another tab must be explicitly reflected in this
+    // checkout before its account can be used to submit the current cart.
+    return session?.user.id === user?.id && user?.role === 'CUSTOMER' ? session : null;
+  }
 
   const subtotal = useMemo(() => cart.reduce((total, item) => total + ((item.promotionalPrice ?? item.price) + addonPrice(item, item.addons)) * item.quantity, 0), [cart]);
   const checkoutItems = useMemo(() => cart.map(({ _id, quantity, addons, observation }) =>
@@ -254,7 +262,11 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
     event.preventDefault();
     if (!restaurant || !checkoutItems?.length || submittingRef.current) return;
     if (pendingAttempt) return sendAttempt(pendingAttempt);
-    const customerSession = getCustomerSession();
+    const customerSession = currentCustomerSession();
+    if (!customerSession || customerLoading) {
+      setAccountNotice('Entre na sua conta ou crie uma para finalizar. Sua sacola está salva.');
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const payload = {
       customerName: form.get('name'), phone: form.get('phone'), fulfillment,
@@ -269,20 +281,23 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
     const attempt: CheckoutAttempt = {
       key: crypto.randomUUID(),
       restaurantId: restaurant._id,
-      customerId: customerSession?.user.id,
+      customerId: customerSession.user.id,
       body: JSON.stringify({
         ...payload,
         confirmedPricing: { developmentFeeCents: quote.developmentFeeCents, totalCents: quote.totalCents },
       }),
     };
-    return sendAttempt(attempt, true);
+    return sendAttempt(attempt);
   }
 
-  async function sendAttempt(attempt: CheckoutAttempt, firstSubmission = false) {
+  async function sendAttempt(attempt: CheckoutAttempt) {
     if (!restaurant || restaurant._id !== attempt.restaurantId || submittingRef.current) return;
-    const customerSession = getCustomerSession();
-    if (attempt.customerId && customerSession?.user.id !== attempt.customerId) {
-      setMessage('Entre na mesma conta para retomar a confirmação do pedido.');
+    const customerSession = currentCustomerSession();
+    const issue = checkoutAccountIssue(attempt, customerSession);
+    if (issue || !customerSession || customerLoading) {
+      setCheckout(true);
+      setMessage(undefined);
+      setAccountNotice(issue === 'LEGACY_ATTEMPT' ? '' : 'Entre na mesma conta para retomar a confirmação do pedido.');
       return;
     }
     submittingRef.current = true;
@@ -291,37 +306,27 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
     setPendingAttempt(attempt);
     setCheckoutKeyConflict(false);
     writeCheckoutAttempt(attemptKey, attempt);
-    // Reserve the tab during the click and navigate it only after confirmation.
-    const whatsappWindow = !tableQrToken && restaurant.orderWhatsapp ? window.open('about:blank', '_blank') : null;
     try {
-      const sendOrder = (saved: CheckoutAttempt) => {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': saved.key };
-        if (saved.customerId && customerSession) headers.Authorization = `Bearer ${customerSession.accessToken}`;
-        const restaurantPath = `/restaurants/${saved.restaurantId}`;
-        const path = tableQrToken ? `${restaurantPath}/table-qr/${encodeURIComponent(tableQrToken)}/orders` : `${restaurantPath}/orders`;
-        return fetch(apiUrl(path), { method: 'POST', headers, body: saved.body });
-      };
-      let response = await sendOrder(attempt);
-      if (response.status === 401 && attempt.customerId) {
-        clearCustomerSession();
+      const restaurantPath = `/restaurants/${attempt.restaurantId}`;
+      const path = tableQrToken ? `${restaurantPath}/table-qr/${encodeURIComponent(tableQrToken)}/orders` : `${restaurantPath}/orders`;
+      const response = await fetch(apiUrl(path), authenticatedCheckoutRequest(attempt, customerSession));
+      const result: unknown = await response.json().catch(() => null);
+      if (getCustomerSession()?.accessToken !== customerSession.accessToken) {
+        setCheckout(true);
+        setAccountNotice('Sua conta mudou durante a confirmação. Entre na mesma conta para conferir o resultado.');
+        return;
+      }
+      if (response.status === 401) {
         logout();
-        if (!firstSubmission) {
-          whatsappWindow?.close();
-          setMessage('Entre na mesma conta para retomar a confirmação do pedido.');
-          return;
-        }
-        // The first request was rejected by the authentication guard before creating an order.
-        const guestAttempt = { ...attempt, customerId: undefined };
-        setPendingAttempt(guestAttempt);
-        writeCheckoutAttempt(attemptKey, guestAttempt);
-        response = await sendOrder(guestAttempt);
+        setCheckout(true);
+        setAccountNotice('Sua sessão expirou. Entre novamente na mesma conta para retomar este pedido. Sua sacola e os dados preenchidos estão salvos.');
+        return;
       }
       if (!response.ok) {
-        const data = await response.json().catch(() => null) as { message?: string | string[]; code?: string } | null;
-        whatsappWindow?.close();
+        const data = result as { message?: string | string[]; code?: string } | null;
         if (response.status === 409 && data?.code === 'CHECKOUT_KEY_CONFLICT') {
           setCheckoutKeyConflict(true);
-          setCheckout(false);
+          setCheckout(true);
           setMessage('Esta confirmação já foi usada. Consulte os seus pedidos ou fale com o estabelecimento antes de tentar novamente.');
           return;
         }
@@ -330,12 +335,15 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
           writeCheckoutAttempt(attemptKey);
           if (tableQrToken) setCheckout(false);
         } else {
-          setCheckout(false);
+          setCheckout(true);
           setMessage('A confirmação ainda está pendente. Retome o pedido para verificar o resultado.');
           return;
         }
         const latest = updatedCheckoutQuote(response.status, data);
         if (latest) {
+          // Recovery is initiated outside the form as well. Invalidate its
+          // displayed quote before another confirmation can be submitted.
+          setPricingRevision(revision => revision + 1);
           if (!checkout) {
             setCheckout(true);
             setMessage('O total mudou. Confira o resumo e confirme o pedido novamente.');
@@ -345,30 +353,24 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
         setMessage(Array.isArray(data?.message) ? data.message[0] : data?.message ?? 'Não foi possível enviar o pedido');
         return;
       }
-      const order = await response.json() as { orderNumber?: string; status?: string; trackingUrl?: string; whatsappUrl?: string };
-      if (!order.orderNumber || (tableQrToken ? !order.status : !order.trackingUrl?.startsWith('/acompanhar/')))
+      const order = result as { orderNumber?: string; status?: string; trackingUrl?: string } | null;
+      const trackingUrl = typeof order?.orderNumber === 'string' ? confirmedTrackingUrl(order.orderNumber, order.trackingUrl) : undefined;
+      if (!order || typeof order.orderNumber !== 'string' || !order.orderNumber || (tableQrToken ? typeof order.status !== 'string' || !order.status : !trackingUrl))
         throw new Error('Confirmação inválida.');
       setCart([]);
       setCheckout(false);
       try {
         sessionStorage.removeItem(cartKey);
-        if (order.whatsappUrl) sessionStorage.setItem(`menu-flow-whatsapp:${order.orderNumber}`, order.whatsappUrl);
       } catch { /* A confirmação independe do armazenamento do navegador. */ }
       writeCheckoutAttempt(attemptKey);
       setPendingAttempt(undefined);
       if (tableQrToken) {
-        setMessage(order.status === 'PENDING_TABLE_APPROVAL'
-          ? `Pedido ${order.orderNumber} enviado para aprovação da equipe.`
-          : ['CANCELLED', 'REJECTED'].includes(order.status ?? '')
-            ? `Pedido ${order.orderNumber} cancelado pela equipe.`
-            : `Pedido ${order.orderNumber} confirmado na sua comanda.`);
+        setTableConfirmation({ orderNumber: order.orderNumber, status: order.status! });
         return;
       }
-      if (order.whatsappUrl) { if (whatsappWindow) whatsappWindow.location.href = order.whatsappUrl; else window.open(order.whatsappUrl, '_blank', 'noopener,noreferrer'); } else whatsappWindow?.close();
-      window.location.assign(`${order.trackingUrl}&confirmed=1`);
+      window.location.assign(trackingUrl!);
     } catch {
-      whatsappWindow?.close();
-      setCheckout(false);
+      setCheckout(true);
       setMessage('A confirmação ainda está pendente. Retome o pedido para verificar o resultado.');
     } finally {
       submittingRef.current = false;
@@ -379,9 +381,15 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
   function submitTableOrder() {
     if (!restaurant || !tableQr?.sessionId || !checkoutItems.length || submittingRef.current) return;
     if (pendingAttempt) return void sendAttempt(pendingAttempt);
+    const customerSession = currentCustomerSession();
+    if (!customerSession || customerLoading) {
+      setAccountNotice('Entre na sua conta ou crie uma para enviar o pedido. Sua sacola está salva.');
+      return;
+    }
     void sendAttempt({
       key: crypto.randomUUID(),
       restaurantId: restaurant._id,
+      customerId: customerSession.user.id,
       body: JSON.stringify({
         sessionId: tableQr.sessionId,
         items: checkoutItems,
@@ -390,15 +398,28 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
     });
   }
 
+  function releasePendingAttempt() {
+    if (submittingRef.current) return;
+    if (!window.confirm('Antes de continuar, confira Meus pedidos ou consulte o estabelecimento. Você verificou que esta confirmação anterior não gerou um pedido e quer iniciar uma nova?')) return;
+    setPendingAttempt(undefined);
+    setCheckoutKeyConflict(false);
+    writeCheckoutAttempt(attemptKey);
+    setMessage(undefined);
+    setAccountNotice('');
+  }
+
   if (message && !restaurant) return <StatePage error message={message} />;
   if (!restaurant) return <StatePage message="Carregando cardápio…" />;
   const developmentFeeCents = tableQrToken ? 0 : restaurant.developmentFeeCents ?? 0;
   const menuLoading = hydratedCartKey !== cartKey && !message;
+  const accountIssue = checkoutAccountIssue(pendingAttempt, currentCustomerSession());
+  const checkoutBlocked = customerLoading || Boolean(accountIssue) || Boolean(pendingAttempt);
+  const accountStep = <CheckoutAccountStep loading={customerLoading} issue={accountIssue} pendingAttempt={pendingAttempt} conflict={checkoutKeyConflict} notice={accountNotice} submitting={submitting} onAuthenticated={() => { setAccountNotice(''); setMessage(undefined); }} resume={() => { if (pendingAttempt) void sendAttempt(pendingAttempt); }} release={releasePendingAttempt} />;
 
   return (
     <main className={`mf-public-menu min-h-screen bg-background text-text-primary ${cart.length ? 'pb-0 lg:pb-14' : 'pb-12'}`}>
       {message && <div role="status" className="fixed inset-x-4 top-4 z-[80] mx-auto max-w-md rounded-xl border border-danger/25 bg-surface px-4 py-3 text-sm font-semibold text-danger shadow-soft sm:left-auto sm:right-6">{message}</div>}
-      <MenuHeader restaurant={restaurant} slug={slug} tableQr={tableQr} />
+      <MenuHeader restaurant={restaurant} slug={slug} tableQr={tableQr} tableQrToken={tableQrToken} />
 
       <div className="mx-auto w-full max-w-[1440px] px-4 pb-6 pt-5 sm:px-6 lg:px-8 lg:pt-8">
         {tableQr && <div className="mb-4 rounded-xl border border-border bg-surface p-4">
@@ -408,16 +429,19 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
             : 'Chame a equipe para abrir a comanda e atualize esta página.'}</p>
           {!tableQr.sessionId && <button type="button" className="mt-2 text-sm font-semibold underline" onClick={() => window.location.reload()}>Atualizar comanda</button>}
         </div>}
+        {tableConfirmation && <section className="mb-4 rounded-xl border border-success/30 bg-surface p-4" role="status">
+          <h2 className="font-bold">Pedido #{tableConfirmation.orderNumber}</h2>
+          <p className="mt-1 text-sm text-text-secondary">{tableConfirmation.status === 'PENDING_TABLE_APPROVAL'
+            ? 'Enviado para aprovação da equipe.'
+            : ['CANCELLED', 'REJECTED'].includes(tableConfirmation.status) ? 'Cancelado pela equipe.' : 'Confirmado na sua comanda.'}</p>
+          <Link href="/cliente/pedidos" className="mt-3 inline-flex min-h-10 items-center gap-2 font-semibold text-success hover:underline">Meus pedidos <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+        </section>}
         {pendingAttempt && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{checkoutKeyConflict ? 'Confirmação anterior: verifique com o estabelecimento se o pedido já foi registrado.' : 'Você tem um pedido com confirmação pendente.'}</p>
           <button type="button" className="mf-primary-button" disabled={submitting} onClick={() => void sendAttempt(pendingAttempt)}>
             {submitting ? 'Verificando…' : 'Retomar confirmação'}
           </button>
-          {checkoutKeyConflict && <button type="button" className="mf-button" disabled={submitting} onClick={() => {
-            if (!window.confirm('Confirme que verificou a situação do pedido anterior com o estabelecimento e que deseja iniciar uma nova confirmação.')) return;
-            setPendingAttempt(undefined); setCheckoutKeyConflict(false); writeCheckoutAttempt(attemptKey);
-            setMessage(undefined);
-          }}>Liberar nova confirmação</button>}
+          {(checkoutKeyConflict || accountIssue === 'LEGACY_ATTEMPT') && <button type="button" className="mf-button" disabled={submitting} onClick={releasePendingAttempt}>Já conferi: iniciar nova confirmação</button>}
         </div>}
         <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
@@ -495,19 +519,65 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
             <h2 className="text-xl font-extrabold">Pedido de {tableQr.tableName}</h2>
             <button type="button" onClick={() => setCheckout(false)} disabled={submitting} aria-label="Fechar pedido"><X className="h-5 w-5" /></button>
           </div>
+          {accountStep}
+          <div hidden={checkoutBlocked}>
+          {user && <p className="mb-3 text-sm text-text-secondary">Pedido vinculado à conta de <b className="text-text-primary">{user.name}</b>.</p>}
           {cart.map(item => <CartRow key={`${item._id}-${menuAddonKey(item.addons)}-${item.observation}`} item={item} addonPrice={addonPrice} setQuantity={setQuantity} />)}
           <p className="flex justify-between gap-3 text-sm font-bold"><span>Subtotal dos itens</span><span>{money(subtotal)}</span></p>
           <button type="button" className="w-full rounded-xl bg-lime px-4 py-3 font-extrabold text-[#0F141A] disabled:opacity-45" disabled={submitting || !cart.length} onClick={submitTableOrder}>
             {submitting ? 'Enviando…' : tableQr.requiresApproval ? 'Enviar para aprovação' : 'Enviar pedido'}
           </button>
+          </div>
         </div>
       </ModalFrame>}
-      {checkout && !tableQrToken && <CheckoutModal restaurant={restaurant} cart={cart} checkoutItems={checkoutItems} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} close={() => { if (!submittingRef.current) setCheckout(false); }} submit={submit} fulfillment={fulfillment} setFulfillment={setFulfillment} customer={user?.role === 'CUSTOMER' ? user : undefined} submitting={submitting} />}
+      {checkout && !tableQrToken && <CheckoutModal restaurant={restaurant} cart={cart} checkoutItems={checkoutItems} subtotal={subtotal} addonPrice={addonPrice} setQuantity={setQuantity} close={() => { if (!submittingRef.current) setCheckout(false); }} submit={submit} fulfillment={fulfillment} setFulfillment={setFulfillment} customer={user?.role === 'CUSTOMER' ? user : undefined} submitting={submitting} accountStep={accountStep} accountBlocked={checkoutBlocked} pricingRevision={pricingRevision} />}
     </main>
   );
 }
 
-function MenuHeader({ restaurant, slug, tableQr }: { restaurant: Restaurant; slug: string; tableQr?: TableQrContext }) {
+function CheckoutAccountStep({ loading, issue, pendingAttempt, conflict, notice, submitting, onAuthenticated, resume, release }: {
+  loading: boolean; issue?: CheckoutAccountIssue; pendingAttempt?: CheckoutAttempt; conflict: boolean; notice: string; submitting: boolean;
+  onAuthenticated: () => void; resume: () => void; release: () => void;
+}) {
+  if (loading) return <p role="status" className="p-4 text-center text-sm text-text-secondary">Conferindo sua conta…</p>;
+  if (issue === 'LEGACY_ATTEMPT' || conflict) return (
+    <section className="space-y-3 p-4 sm:p-6">
+      <h3 className="text-lg font-bold">Confira a confirmação anterior</h3>
+      <p className="text-sm text-text-secondary">{issue === 'LEGACY_ATTEMPT'
+        ? 'Há uma confirmação antiga, iniciada sem conta, salva neste navegador. Confira com o estabelecimento se o pedido foi recebido antes de iniciar outra compra.'
+        : 'Esta confirmação já foi usada. Consulte seus pedidos ou fale com o estabelecimento para verificar o resultado.'}</p>
+      <div className="flex flex-wrap gap-2">
+        <Link href="/cliente/pedidos" className="mf-button">Meus pedidos</Link>
+        <button type="button" className="mf-button" disabled={submitting} onClick={release}>Já conferi: iniciar nova confirmação</button>
+      </div>
+    </section>
+  );
+  if (issue) return (
+    <section className="mx-auto max-w-lg space-y-4 p-4 sm:p-6">
+      <div>
+        <h3 className="text-lg font-bold">{pendingAttempt ? 'Entre para retomar o pedido' : 'Entre ou crie sua conta'}</h3>
+        <p className="mt-1 text-sm text-text-secondary">{notice || (pendingAttempt
+          ? 'Use a mesma conta da confirmação anterior. Sua sacola e os dados do pedido estão salvos.'
+          : 'Para finalizar seu pedido, entre na sua conta ou faça um cadastro. Sua sacola continua aqui.')}</p>
+      </div>
+      <CustomerAuthForm checkout expectedCustomerId={pendingAttempt?.customerId} onAuthenticated={onAuthenticated} />
+    </section>
+  );
+  if (pendingAttempt) return (
+    <section className="space-y-3 p-4 sm:p-6">
+      <h3 className="text-lg font-bold">Confirmação do pedido</h3>
+      <p role="status" className="text-sm text-text-secondary">{submitting ? 'Conferindo o registro do seu pedido…' : 'Os dados do seu pedido estão salvos. Retome a confirmação para conferir o resultado.'}</p>
+      {notice && <p className="text-sm text-text-secondary">{notice}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="mf-button mf-button--primary" disabled={submitting} onClick={resume}>{submitting ? 'Verificando…' : 'Retomar confirmação'}</button>
+        <Link href="/cliente/pedidos" className="mf-button">Meus pedidos</Link>
+      </div>
+    </section>
+  );
+  return null;
+}
+
+function MenuHeader({ restaurant, slug, tableQr, tableQrToken }: { restaurant: Restaurant; slug: string; tableQr?: TableQrContext; tableQrToken?: string }) {
   const name = restaurant.tradeName || restaurant.name;
   const location = [restaurant.city, restaurant.state].filter(Boolean).join(' - ');
   const establishmentLabel = restaurant.establishmentTypeName ?? legacyEstablishmentLabel(restaurant.establishmentType);
@@ -524,7 +594,7 @@ function MenuHeader({ restaurant, slug, tableQr }: { restaurant: Restaurant; slu
           <Link href="/#explorar" aria-label="Explorar estabelecimentos no Menu Flow" className="flex shrink-0 items-center">
             <BrandLogo variant="wordmark" priority className="h-8 w-auto sm:h-9 [&_img]:h-full [&_img]:w-auto" />
           </Link>
-          <UserMenu returnTo={`/${slug}`} audience="customer" />
+          <UserMenu returnTo={tableQrToken ? `/${encodeURIComponent(slug)}/mesa/${encodeURIComponent(tableQrToken)}` : `/${encodeURIComponent(slug)}`} audience="customer" />
         </div>
       </div>
 
@@ -801,7 +871,7 @@ function ProductModal({ product, selected, observation, setObservation, toggle, 
   );
 }
 
-function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, setQuantity, close, submit, fulfillment, setFulfillment, customer, submitting }: { restaurant: Restaurant; cart: CartItem[]; checkoutItems: CheckoutItem[] | null; subtotal: number; addonPrice: (product: Product, addons: MenuAddonSelection[]) => number; setQuantity: (item: CartItem, quantity: number) => void; close: () => void; submit: (event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) => Promise<CheckoutQuote | undefined>; fulfillment: 'PICKUP' | 'DELIVERY'; setFulfillment: (value: 'PICKUP' | 'DELIVERY') => void; customer?: { name: string; phone?: string }; submitting: boolean }) {
+function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, setQuantity, close, submit, fulfillment, setFulfillment, customer, submitting, accountStep, accountBlocked, pricingRevision }: { restaurant: Restaurant; cart: CartItem[]; checkoutItems: CheckoutItem[] | null; subtotal: number; addonPrice: (product: Product, addons: MenuAddonSelection[]) => number; setQuantity: (item: CartItem, quantity: number) => void; close: () => void; submit: (event: FormEvent<HTMLFormElement>, quote: CheckoutQuote) => Promise<CheckoutQuote | undefined>; fulfillment: 'PICKUP' | 'DELIVERY'; setFulfillment: (value: 'PICKUP' | 'DELIVERY') => void; customer?: { id: string; name: string; phone?: string }; submitting: boolean; accountStep: ReactNode; accountBlocked: boolean; pricingRevision: number }) {
   const methods = useMemo(() => restaurant.paymentMethods.filter(method => method.active !== false), [restaurant.paymentMethods]);
   const zones = useMemo(() => restaurant.deliveryZones.filter(zone => zone.active !== false), [restaurant.deliveryZones]);
   const deliveryOffered = canOfferDelivery(restaurant);
@@ -810,16 +880,33 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
   const [name, setName] = useState(customer?.name ?? '');
   const [phone, setPhone] = useState(customer?.phone ?? '');
   const [addressComplete, setAddressComplete] = useState(false);
-  const [address, setAddress] = useState({ zipCode:'', street:'', number:'', neighborhood:'', complement:'', reference:'' });
+  const [address, setAddress] = useState<CheckoutAddressDraft>({ zipCode:'', street:'', number:'', neighborhood:'', complement:'', reference:'' });
   const [postalError, setPostalError] = useState('');
   const [lookingUpPostalCode, setLookingUpPostalCode] = useState(false);
-  const [savedAddresses, setSavedAddresses] = useState<Array<{_id:string;label:string;zipCode:string;street:string;number:string;neighborhood:string;complement?:string;city:string;state:string}>>([]);
+  const postalLookup = useRef<AbortController | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<SavedDeliveryAddress[]>([]);
+  const [selectedSavedAddressId, setSelectedSavedAddressId] = useState('');
   const [cashChange, setCashChange] = useState(noCashChange);
   const quoteRequests = useRef(new RequestSequencer()).current;
   const [quoteState, setQuoteState] = useState<QuoteState>();
   const [quoteRetry, setQuoteRetry] = useState(0);
   const [couponDraft, setCouponDraft] = useState('');
   const [couponCode, setCouponCode] = useState('');
+  const lastCustomerId = useRef(customer?.id);
+  useEffect(() => {
+    if (!customer) return;
+    const changedAccount = Boolean(lastCustomerId.current && lastCustomerId.current !== customer.id);
+    setName(current => changedAccount ? customer.name : current || customer.name);
+    setPhone(current => changedAccount ? customer.phone ?? '' : current || customer.phone || '');
+    if (changedAccount) {
+      cancelPostalLookup();
+      setAddress({ zipCode: '', street: '', number: '', neighborhood: '', complement: '', reference: '' });
+      setSelectedSavedAddressId('');
+      setZoneId(zones.find(zone => zone.coverageType === 'ALL')?._id ?? '');
+      setPostalError('');
+    }
+    lastCustomerId.current = customer.id;
+  }, [customer]);
   useEffect(() => {
     if (!methods.some((item) => item.method === payment)) {
       setPayment(methods[0]?.method ?? '');
@@ -831,14 +918,27 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
     if (fulfillment === 'PICKUP' && !restaurant.pickupEnabled && deliveryOffered) setFulfillment('DELIVERY');
     if (fulfillment === 'DELIVERY' && !deliveryOffered && restaurant.pickupEnabled) setFulfillment('PICKUP');
   }, [deliveryOffered, fulfillment, restaurant.pickupEnabled, setFulfillment]);
-  useEffect(()=>{const session=getCustomerSession();if(session?.user.role!=='CUSTOMER')return;void fetch(apiUrl('/customer/me'),{headers:{Authorization:`Bearer ${session.accessToken}`}}).then(async response=>{if(response.ok){const profile=await response.json() as {addresses?:typeof savedAddresses};setSavedAddresses(profile.addresses??[])}}).catch(()=>undefined)},[]); // Addresses remain account-wide; eligibility is checked when selected.
+  useEffect(() => {
+    setSavedAddresses([]);
+    const session = getCustomerSession();
+    if (!customer?.id || session?.user.id !== customer.id) return;
+    const controller = new AbortController();
+    void fetch(apiUrl('/customer/me'), { headers: { Authorization: `Bearer ${session.accessToken}` }, cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return;
+        const profile = await response.json() as { addresses?: typeof savedAddresses };
+        if (!controller.signal.aborted && getCustomerSession()?.accessToken === session.accessToken) setSavedAddresses(profile.addresses ?? []);
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [customer?.id]); // Addresses are scoped to the signed-in account and checked for delivery eligibility when selected.
+  useEffect(() => () => postalLookup.current?.abort(), []);
   const universalZone = zones.find(zone => zone.coverageType === 'ALL');
   const selectedZone = universalZone ?? zones.find(zone => zone._id === zoneId);
   const deliveryZoneId = fulfillment === 'DELIVERY' ? selectedZone?._id : undefined;
   const quoteInput = useMemo<QuoteInput | undefined>(() => {
     if (!checkoutItems?.length || !restaurant.canAcceptOrdersNow || (fulfillment === 'DELIVERY' && !deliveryZoneId)) return;
     return { fulfillment, items: checkoutItems, deliveryZoneId, couponCode: couponCode || undefined };
-  }, [checkoutItems, deliveryZoneId, fulfillment, restaurant.canAcceptOrdersNow, couponCode]);
+  }, [checkoutItems, deliveryZoneId, fulfillment, restaurant.canAcceptOrdersNow, couponCode, pricingRevision]);
   const currentQuoteState = quoteState?.input === quoteInput ? quoteState : undefined;
   const quote = currentQuoteState && 'quote' in currentQuoteState ? currentQuoteState.quote : undefined;
   const quoteError = currentQuoteState && 'error' in currentQuoteState ? currentQuoteState.error : undefined;
@@ -865,7 +965,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
           setQuoteState({ input, error: detail || 'Não foi possível conferir o total do pedido.' });
           return;
         }
-        setQuoteState({ input, quote: result });
+        setQuoteState({ input, quote: result, changed: pricingRevision > 0 });
       } catch {
         if (quoteRequests.isCurrent(sequence)) {
           setQuoteState({ input, error: 'Não foi possível conectar para conferir o total do pedido.' });
@@ -877,16 +977,55 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
       quoteRequests.invalidate();
       controller.abort();
     };
-  }, [quoteInput, quoteRequests, quoteRetry, restaurant._id]);
+  }, [quoteInput, quoteRequests, quoteRetry, restaurant._id, pricingRevision]);
   useEffect(()=>setAddressComplete(['zipCode','street','number','neighborhood'].every(field=>address[field as keyof typeof address].trim().length>0)),[address]);
+  function cancelPostalLookup() {
+    postalLookup.current?.abort();
+    postalLookup.current = null;
+    setLookingUpPostalCode(false);
+  }
+  function editAddress(field: keyof CheckoutAddressDraft, value: string) {
+    cancelPostalLookup();
+    setSelectedSavedAddressId('');
+    setAddress(current => ({ ...current, [field]: value }));
+    if (field === 'zipCode') setPostalError('');
+  }
+  function chooseSavedAddress(id: string) {
+    cancelPostalLookup();
+    const saved = id ? savedAddresses.find(item => item._id === id) : undefined;
+    if (id && !saved) return;
+    const selection = selectDeliveryAddress(saved, restaurant);
+    if (selection.ok === false) { setPostalError(selection.error); return; }
+    setSelectedSavedAddressId(id);
+    setAddress(selection.address);
+    setZoneId(selection.zoneId);
+    setPostalError('');
+  }
   async function lookupPostalCode() {
-    const digits=address.zipCode.replace(/\D/g,''); if(digits.length!==8)return;
-    setLookingUpPostalCode(true); setPostalError('');
-    try { const response=await fetch(`https://viacep.com.br/ws/${digits}/json/`); const data=await response.json() as {erro?:boolean;logradouro?:string;bairro?:string;localidade?:string;uf?:string};
-      if(data.erro) throw new Error('CEP não encontrado.');
-      if(data.localidade?.localeCompare(restaurant.city??'','pt-BR',{sensitivity:'base'})!==0||data.uf?.toUpperCase()!==restaurant.state?.toUpperCase()) { setPostalError(`Este estabelecimento realiza entregas somente em ${restaurant.city} - ${restaurant.state}.`); return; }
-      setAddress(current=>({...current,street:data.logradouro||current.street,neighborhood:data.bairro||current.neighborhood}));
-    } catch(error){setPostalError(error instanceof Error?error.message:'Não foi possível consultar o CEP.');} finally{setLookingUpPostalCode(false);}
+    const digits = address.zipCode.replace(/\D/g, '');
+    cancelPostalLookup();
+    if (digits.length !== 8) return;
+    const controller = new AbortController();
+    postalLookup.current = controller;
+    setLookingUpPostalCode(true);
+    setPostalError('');
+    try {
+      const response = await fetch(`https://viacep.com.br/ws/${digits}/json/`, { signal: controller.signal });
+      const data = await response.json() as { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string };
+      if (controller.signal.aborted || postalLookup.current !== controller) return;
+      if (!response.ok || data.erro) throw new Error('CEP não encontrado.');
+      if (data.localidade?.localeCompare(restaurant.city ?? '', 'pt-BR', { sensitivity: 'base' }) !== 0 || data.uf?.toUpperCase() !== restaurant.state?.toUpperCase()) {
+        setPostalError(`Este estabelecimento realiza entregas somente em ${restaurant.city} - ${restaurant.state}.`);
+        return;
+      }
+      const matching = zones.find(zone => zone.coverageType !== 'ALL' && zone.name.localeCompare(data.bairro ?? '', 'pt-BR', { sensitivity: 'base' }) === 0);
+      if (!universalZone && data.bairro) setZoneId(matching?._id ?? '');
+      setAddress(current => ({ ...current, street: data.logradouro || current.street, neighborhood: (!universalZone ? matching?.name : undefined) || data.bairro || current.neighborhood }));
+    } catch (error) {
+      if (!controller.signal.aborted && postalLookup.current === controller) setPostalError(error instanceof Error ? error.message : 'Não foi possível consultar o CEP.');
+    } finally {
+      if (postalLookup.current === controller) { postalLookup.current = null; setLookingUpPostalCode(false); }
+    }
   }
   const subtotalCents = quote?.subtotalCents ?? Math.round(subtotal * 100);
   const deliveryFeeCents = quote?.deliveryFeeCents ?? (fulfillment === 'DELIVERY' ? selectedZone?.feeCents ?? Math.round((selectedZone?.fee ?? 0) * 100) : 0);
@@ -903,6 +1042,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
     : !name.trim() ? 'Informe seu nome.'
     : !phone.trim() ? 'Informe seu telefone.'
     : fulfillment === 'DELIVERY' && !selectedZone ? 'Entrega não disponível para esta região.'
+    : fulfillment === 'DELIVERY' && lookingUpPostalCode ? 'Aguarde a consulta do CEP.'
     : fulfillment === 'DELIVERY' && Boolean(postalError) ? postalError
     : fulfillment === 'DELIVERY' && !addressComplete ? 'Preencha o endereço completo para entrega.'
     : methods.length === 0 ? 'Este estabelecimento ainda não configurou formas de pagamento.'
@@ -910,7 +1050,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
     : payment === 'CASH' && !cashValid ? 'Configure um valor de troco válido.' : '';
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!quote || !quoteInput || invalidReason || submitting) return;
+    if (!quote || !quoteInput || invalidReason || submitting || accountBlocked) return;
     const updated = await submit(event, quote);
     if (updated) {
       quoteRequests.invalidate();
@@ -920,7 +1060,6 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
 
   return (
     <ModalFrame label="Finalizar pedido" close={close} wide>
-      <form onSubmit={(event) => void confirm(event)}>
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
           <div>
             <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">Finalizar pedido</h2>
@@ -928,10 +1067,13 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
           </div>
           <button type="button" disabled={submitting} onClick={close} aria-label="Fechar checkout" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /></button>
         </header>
-
-        <fieldset disabled={submitting} className="grid min-w-0 gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
+        {accountStep}
+        <div hidden={accountBlocked}>
+      <form onSubmit={(event) => void confirm(event)}>
+        <fieldset disabled={submitting || accountBlocked} className="grid min-w-0 gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
           <div className="min-w-0 space-y-4">
             <CheckoutSection title="Seus dados">
+              {customer && <p className="mb-3 text-sm text-text-secondary">Pedido vinculado à conta de <b className="text-text-primary">{customer.name}</b>.</p>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm font-semibold">Nome<input required name="name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} className="field" /></label>
                 <label className="text-sm font-semibold">Telefone<input required name="phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className="field" /></label>
@@ -949,42 +1091,35 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
             {(fulfillment === 'DELIVERY' || restaurant.address || restaurant.city || restaurant.state || restaurant.pickupInstructions || restaurant.mapUrl) && <CheckoutSection title={fulfillment === 'DELIVERY' ? 'Endereço de entrega' : 'Retirada'}>
               {fulfillment === 'DELIVERY' ? (
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <p className="text-sm text-text-secondary sm:col-span-2">O endereço de entrega será salvo na sua conta para os próximos pedidos.</p>
                   {savedAddresses.length > 0 && (
                     <label className="text-sm font-semibold sm:col-span-2">
                       Usar endereço salvo
-                      <select className="field" defaultValue="" onChange={(event) => {
-                        const saved = savedAddresses.find((item) => item._id === event.target.value);
-                        if (!saved) return;
-                        if (saved.city.localeCompare(restaurant.city ?? '', 'pt-BR', { sensitivity: 'base' }) !== 0 || saved.state.toUpperCase() !== restaurant.state?.toUpperCase()) {
-                          setPostalError('Este endereço está fora da cidade atendida pelo estabelecimento.');
-                          return;
-                        }
-                        setPostalError('');
-                        setAddress({ zipCode: saved.zipCode, street: saved.street, number: saved.number, neighborhood: saved.neighborhood, complement: saved.complement ?? '', reference: '' });
-                        const matching = zones.find((zone) => zone.coverageType !== 'ALL' && zone.name.localeCompare(saved.neighborhood, 'pt-BR', { sensitivity: 'base' }) === 0);
-                        if (!universalZone) setZoneId(matching?._id ?? '');
-                      }}>
-                        <option value="">Preencher outro endereço</option>
-                        {savedAddresses.map((item) => <option key={item._id} value={item._id}>{item.label} · {item.neighborhood}, {item.city}/{item.state}</option>)}
+                      <select className="field" value={selectedSavedAddressId} onChange={(event) => chooseSavedAddress(event.target.value)}>
+                        <option value="">Usar outro endereço</option>
+                        {savedAddresses.map(item => {
+                          const eligible = selectDeliveryAddress(item, restaurant).ok;
+                          return <option key={item._id} value={item._id} disabled={!eligible}>{item.label} · {item.street}, {item.number}{item.complement ? ` · ${item.complement}` : ''} · {item.neighborhood}, {item.city}/{item.state}{eligible ? '' : ' — Fora da área de entrega'}</option>;
+                        })}
                       </select>
                     </label>
                   )}
 
                   <label className="text-sm font-semibold">
                     CEP
-                    <input required name="zipCode" inputMode="numeric" autoComplete="postal-code" value={address.zipCode} onChange={(event) => { setAddress({ ...address, zipCode: event.target.value }); setPostalError(''); }} onBlur={() => void lookupPostalCode()} className="field" />
+                    <input required name="zipCode" inputMode="numeric" autoComplete="postal-code" value={address.zipCode} onChange={(event) => editAddress('zipCode', event.target.value)} onBlur={() => void lookupPostalCode()} className="field" />
                     {lookingUpPostalCode && <small className="mt-1 block text-text-secondary">Consultando CEP…</small>}
                   </label>
 
                   <label className="text-sm font-semibold">
                     Bairro
                     {universalZone ? (
-                      <input required maxLength={100} name="neighborhood" value={address.neighborhood} onChange={(event) => setAddress({ ...address, neighborhood: event.target.value })} className="field" placeholder="Informe seu bairro" />
+                      <input required maxLength={100} name="neighborhood" value={address.neighborhood} onChange={(event) => editAddress('neighborhood', event.target.value)} className="field" placeholder="Informe seu bairro" />
                     ) : (
                       <select required name="deliveryZoneId" className="field" value={zoneId} onChange={(event) => {
                         setZoneId(event.target.value);
                         const chosen = zones.find((zone) => zone._id === event.target.value);
-                        setAddress({ ...address, neighborhood: chosen?.name ?? '' });
+                        editAddress('neighborhood', chosen?.name ?? '');
                       }}>
                         <option value="">Selecione o bairro</option>
                         {zones.filter((zone) => zone.coverageType !== 'ALL').map((zone) => <option key={zone._id} value={zone._id}>{zone.name}</option>)}
@@ -995,7 +1130,7 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
                   </label>
 
                   {([['street', 'Rua', true], ['number', 'Número', true], ['complement', 'Complemento', false], ['reference', 'Referência', false]] as const).map(([key, label, required]) => (
-                    <label key={key} className="text-sm font-semibold">{label}<input required={required} name={key} value={address[key]} onChange={(event) => setAddress({ ...address, [key]: event.target.value })} className="field" /></label>
+                    <label key={key} className="text-sm font-semibold">{label}<input required={required} name={key} value={address[key]} onChange={(event) => editAddress(key, event.target.value)} className="field" /></label>
                   ))}
                   <label className="text-sm font-semibold">Cidade<input required readOnly name="city" value={restaurant.city ?? ''} className="field" /></label>
                   <label className="text-sm font-semibold">UF<input required readOnly name="state" value={restaurant.state ?? ''} className="field" /></label>
@@ -1062,11 +1197,12 @@ function CheckoutModal({ restaurant, cart, checkoutItems, subtotal, addonPrice, 
 
         <footer className="mf-dialog-footer sticky bottom-0 z-10 flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-6 md:flex-row md:items-center md:justify-end md:gap-4">
           {invalidReason && <p role="alert" className="text-xs font-semibold text-danger sm:text-sm">{invalidReason}</p>}
-          <button type="submit" disabled={submitting || Boolean(invalidReason) || !quote} className="min-h-12 shrink-0 rounded-xl bg-lime px-4 text-sm font-extrabold uppercase text-[#0F141A] disabled:opacity-45">
+          <button type="submit" disabled={submitting || accountBlocked || Boolean(invalidReason) || !quote} className="min-h-12 shrink-0 rounded-xl bg-lime px-4 text-sm font-extrabold uppercase text-[#0F141A] disabled:opacity-45">
             {submitting ? 'Enviando…' : quote ? `Confirmar pedido · ${moneyCents(quote.totalCents)}` : 'Confirmar pedido'}
           </button>
         </footer>
       </form>
+        </div>
     </ModalFrame>
   );
 }
