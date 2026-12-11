@@ -2,6 +2,7 @@
 import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isChatNearBottom } from '../../../lib/chat-scroll';
+import { RequestSequencer } from '../../../lib/request-sequencer';
 import WhatsappAiPreferences from '../../../components/empresa/WhatsappAiPreferences';
 import { AiRecovery } from '../../../components/empresa/WhatsappAiCommercial';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
@@ -26,6 +27,11 @@ export default function WhatsappPage() {
   const [reply,setReply] = useState(''); const [error,setError] = useState(''); const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false); const [tab,setTab] = useState<'inbox'|'settings'|'ai'|'recovery'>('inbox');
   const requestId = useRef(''); const active = useRef('');
+  const listRequests = useRef(new RequestSequencer());
+  const historyRequests = useRef(new RequestSequencer());
+  const listLoading = useRef<number|null>(null);
+  const historyLoading = useRef<{cid:string;sequence:number}|null>(null);
+  const attendanceMutation = useRef('');
   const messageViewport = useRef<HTMLDivElement|null>(null);
   const threadViewport = useRef<HTMLDivElement|null>(null);
   useEffect(() => {
@@ -50,15 +56,36 @@ export default function WhatsappPage() {
     else if(latest!==lastMessageId.current)setHasNewMessages(true);
     lastMessageId.current=latest;
   },[history,selected,tab,jumpToLatest]);
-  const loadList = useCallback(async () => { setList(await request<Conversation[]>('/whatsapp/conversations',{cache:'no-store'})); setInboxLoaded(true); },[request]);
+  const loadList = useCallback(async () => {
+    const sequence=listRequests.current.begin();
+    listLoading.current=sequence;
+    try {
+      const result=await request<Conversation[]>('/whatsapp/conversations',{cache:'no-store'});
+      if(listRequests.current.isCurrent(sequence)){setList(result);setInboxLoaded(true);}
+    } catch(e) { if(listRequests.current.isCurrent(sequence))setError(e instanceof Error?e.message:'Não foi possível carregar as conversas.'); }
+    finally { if(listLoading.current===sequence)listLoading.current=null; }
+  },[request]);
+  const loadHistory = useCallback(async (cid:string) => {
+    const sequence=historyRequests.current.begin();
+    historyLoading.current={cid,sequence};
+    try {
+      const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});
+      if(active.current===cid&&historyRequests.current.isCurrent(sequence))setHistory(result);
+    } catch(e) { if(active.current===cid&&historyRequests.current.isCurrent(sequence))setError(e instanceof Error?e.message:'Não foi possível carregar a conversa.'); }
+    finally { if(historyLoading.current?.sequence===sequence)historyLoading.current=null; }
+  },[request]);
   useEffect(() => { let cancelled=false; void request<Settings>('/whatsapp/settings',{cache:'no-store'}).then(v=>{if(!cancelled)setSettings(v)}).catch(e=>{if(!cancelled)setError(e.message)}); return()=>{cancelled=true}; },[request]);
-  useEffect(() => { void loadList().catch(e=>setError(e.message)); const timer=setInterval(()=>{void loadList().catch(e=>setError(e.message))},10000);return()=>clearInterval(timer); },[loadList]);
   useEffect(() => {
-    active.current=selected; setHistory(null);setReply('');requestId.current=''; if(!selected)return;
-    let cancelled=false;
-    const refresh=()=>request<History>(`/whatsapp/conversations/${selected}`,{cache:'no-store'}).then(v=>{if(!cancelled)setHistory(v)}).catch(e=>{if(!cancelled)setError(e.message)});
-    void refresh();const timer=setInterval(()=>{void refresh()},5000);return()=>{cancelled=true;clearInterval(timer)};
-  },[request,selected]);
+    const refresh=()=>{if(!attendanceMutation.current&&listLoading.current===null)void loadList();};
+    refresh();const timer=setInterval(refresh,10000);
+    return()=>{listRequests.current.invalidate();listLoading.current=null;clearInterval(timer);};
+  },[loadList]);
+  useEffect(() => {
+    active.current=selected;historyRequests.current.invalidate();setHistory(null);setReply('');requestId.current='';if(!selected)return;
+    const refresh=()=>{if(attendanceMutation.current!==selected&&historyLoading.current?.cid!==selected)void loadHistory(selected);};
+    refresh();const timer=setInterval(refresh,5000);
+    return()=>{historyRequests.current.invalidate();historyLoading.current=null;clearInterval(timer);};
+  },[loadHistory,selected]);
   async function save(e: FormEvent) {
     e.preventDefault(); if(!settings||busy)return;setBusy(true);setError('');setNotice('');
     try{setSettings(await request<Settings>('/whatsapp/settings',{method:'PATCH',body:JSON.stringify({enabled:settings.enabled,greeting:settings.greeting,deliveryText:settings.deliveryText,handoffText:settings.handoffText})}));setNotice('Configurações salvas.');}catch(e){setError(e instanceof Error?e.message:'Não foi possível salvar.')}finally{setBusy(false)}
@@ -74,12 +101,13 @@ export default function WhatsappPage() {
   }
   async function removeGreetingFile(fileId:string){if(busy)return;setBusy(true);setError('');setNotice('');try{const config=await request<GreetingConfig>(`/whatsapp/greeting-menu/files/${encodeURIComponent(fileId)}`,{method:'DELETE'});setSettings(current=>current?{...current,...config}:current);setNotice('Arquivo removido.');}catch(e){setError(e instanceof Error?e.message:'Falha ao remover.');}finally{setBusy(false);}}
   async function send(e: FormEvent) {
-    e.preventDefault();if(!reply.trim()||!selected||busy)return;const cid=selected;setBusy(true);setError('');setNotice('');
+    e.preventDefault();if(!reply.trim()||!selected||busy||attendanceMutation.current)return;const cid=selected;attendanceMutation.current=cid;historyRequests.current.invalidate();listRequests.current.invalidate();historyLoading.current=null;listLoading.current=null;setBusy(true);setError('');setNotice('');
     if(!requestId.current)requestId.current=crypto.randomUUID();
-    try{await request(`/whatsapp/conversations/${cid}/messages`,{method:'POST',body:JSON.stringify({text:reply,requestId:requestId.current})});if(active.current===cid){setReply('');requestId.current='';const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid){scrollState.current.follow=true;setHistory(result);}}await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar.')}finally{setBusy(false)}
+    try{await request(`/whatsapp/conversations/${cid}/messages`,{method:'POST',body:JSON.stringify({text:reply,requestId:requestId.current})});if(active.current===cid){setReply('');requestId.current='';scrollState.current.follow=true;await loadHistory(cid);}await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar.')}finally{attendanceMutation.current='';setBusy(false)}
   }
   async function mode(human:boolean) {
-    const cid=selected;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});if(active.current===cid)setHistory(result);await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{setBusy(false)}
+    if(!selected||busy||attendanceMutation.current)return;
+    const cid=selected;attendanceMutation.current=cid;historyRequests.current.invalidate();listRequests.current.invalidate();historyLoading.current=null;listLoading.current=null;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});if(active.current===cid)await loadHistory(cid);await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{attendanceMutation.current='';setBusy(false)}
   }
   const pending = list.filter(conversation => !conversation.sessionClosedAt && conversation.human && !conversation.optedOut && conversation.handoffRequestedAt).length;
   const automatic = list.filter(conversation => !conversation.sessionClosedAt && !conversation.human && !conversation.optedOut).length;
