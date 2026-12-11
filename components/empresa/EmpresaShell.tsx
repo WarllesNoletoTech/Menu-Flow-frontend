@@ -5,10 +5,25 @@ import { EmpresaProvider, useEmpresa } from './EmpresaContext';
 import { DashboardShell } from '../dashboard/DashboardShell';
 import { WhatsappHandoffAlert } from './WhatsappHandoffAlert';
 import { IfoodWidgetOverlay } from './IfoodWidgetOverlay';
+import { useAuth } from '../AuthProvider';
+import { getSession, STAFF_SESSION_KEY } from '../../lib/auth';
 import { useOrderSocket } from '../../lib/order-socket';
 
 export function EmpresaShell({ children }: { children: ReactNode }) {
-  return <EmpresaProvider><CompanyDashboard>{children}</CompanyDashboard></EmpresaProvider>;
+  const { user } = useAuth();
+  useEffect(() => {
+    if (!user) return;
+    const token = getSession()?.accessToken;
+    function changed(event: StorageEvent) {
+      if (event.key !== null && event.key !== STAFF_SESSION_KEY) return;
+      // A staff logout in another tab must not restore this tab's old session.
+      try { sessionStorage.removeItem(STAFF_SESSION_KEY); } catch { /* storage unavailable */ }
+      if (getSession()?.accessToken !== token) window.location.replace('/login');
+    }
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [user]);
+  return <EmpresaProvider key={user?.id + '/' + user?.restaurantId}><CompanyDashboard>{children}</CompanyDashboard></EmpresaProvider>;
 }
 
 function CompanyDashboard({ children }: { children: ReactNode }) {
@@ -78,7 +93,7 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
           <p className="mt-2 text-stone-600">{companyError}</p>
           <button type="button" onClick={() => void refreshCompany().catch(() => undefined)} className="mt-5 rounded-xl bg-ink px-5 py-3 font-bold text-white">Tentar novamente</button>
         </section>
-      ) : <><WhatsappHandoffAlert /><IfoodWidgetOverlay />{children}</>}
+      ) : <><WhatsappHandoffAlert /><IfoodWidgetOverlay>{children}</IfoodWidgetOverlay></>}
     </DashboardShell>
   );
 }

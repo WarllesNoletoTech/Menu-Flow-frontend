@@ -6,7 +6,7 @@
     "build": "next build",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "rm -rf .test-dist && tsc lib/viewport-layout.ts lib/chat-scroll.ts lib/modal-lifecycle.ts lib/request-sequencer.ts lib/background-refresh.ts lib/whatsapp-learning.ts lib/payment-methods.ts lib/fulfillment.ts lib/whatsapp.ts lib/whatsapp-signup.ts lib/customer-auth.ts lib/auth.ts lib/development-fee.ts lib/checkout-pricing.ts lib/checkout-attempt.ts lib/financial-operation.ts lib/menu-addons.ts lib/merchant-insights.ts lib/billing-plan-form.ts lib/onesignal.ts lib/authenticated-request.ts lib/location-options.ts lib/para-cities.ts --module commonjs --target es2020 --outDir .test-dist --skipLibCheck && node --test test/*.test.js"
+    "test": "rm -rf .test-dist && tsc lib/ifood-widget.ts lib/ifood-runtime.ts lib/viewport-layout.ts lib/chat-scroll.ts lib/modal-lifecycle.ts lib/request-sequencer.ts lib/background-refresh.ts lib/whatsapp-learning.ts lib/payment-methods.ts lib/fulfillment.ts lib/whatsapp.ts lib/whatsapp-signup.ts lib/customer-auth.ts lib/auth.ts lib/development-fee.ts lib/checkout-pricing.ts lib/checkout-attempt.ts lib/financial-operation.ts lib/menu-addons.ts lib/merchant-insights.ts lib/billing-plan-form.ts lib/onesignal.ts lib/authenticated-request.ts lib/location-options.ts lib/para-cities.ts --module commonjs --target es2020 --outDir .test-dist --skipLibCheck && node --test test/*.test.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

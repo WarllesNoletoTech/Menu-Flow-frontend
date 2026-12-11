@@ -6,7 +6,7 @@ export type AuthSession = { accessToken: string; user: User };
 export type AuthScope = 'STAFF' | 'CUSTOMER';
 
 const LEGACY_SESSION_KEY = 'menu-flow.auth-session';
-const STAFF_SESSION_KEY = 'menu-flow.auth-session.staff.v1';
+export const STAFF_SESSION_KEY = 'menu-flow.auth-session.staff.v1';
 const CUSTOMER_SESSION_KEY = 'menu-flow.auth-session.customer.v1';
 
 export const dashboardForRole: Record<Role, string> = {

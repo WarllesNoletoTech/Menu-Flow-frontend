@@ -1,82 +1,119 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { getSession } from '../../lib/auth';
+import { mountIfoodWidget } from '../../lib/ifood-runtime';
+import { type MerchantWidget, resolveWidget, validUuid, widgetParameters } from '../../lib/ifood-widget';
+import { useAuth } from '../AuthProvider';
+import { Panel, StatusBadge } from '../ui/dashboard';
 import { useEmpresa } from './EmpresaContext';
 
-// Registered in the iFood Developer Portal -> Widgets -> Embed Code.
-// A widget ID is public and can be used as a default; environments can override it.
-// Never place an iFood clientSecret in frontend source or NEXT_PUBLIC variables.
-const widgetId = process.env.NEXT_PUBLIC_IFOOD_WIDGET_ID?.trim() || 'e319f326-d9b7-44d8-85b3-432be95e73df';
-const widgetScript = 'https://widgets.ifood.com.br/widget.js';
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type State = { data?: MerchantWidget; error?: string; retry: () => void };
+const Context = createContext<State | null>(null);
 
-type IfoodWidgetApi = {
-  init: (config: { widgetId: string; merchantIds: string[]; autoShow?: boolean }) => void;
-  show: () => void;
-  hide: () => void;
-  ready?: Promise<unknown>;
-};
-declare global {
-  interface Window {
-    iFoodWidget?: IfoodWidgetApi;
-    __menuFlowIfoodWidgetMerchant?: string;
-  }
+export function IfoodWidgetOverlay({ children }: { children: ReactNode }) {
+  const { establishment, request } = useEmpresa();
+  const { user, authError } = useAuth();
+  const userId = user?.id;
+  const restaurantId = user?.restaurantId === establishment?._id ? user?.restaurantId : undefined;
+  const [data, setData] = useState<MerchantWidget>();
+  const [error, setError] = useState('');
+  const [runtimeError, setRuntimeError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (!restaurantId || !userId || authError) return;
+    const token = getSession()?.accessToken;
+    let pending: AbortController | undefined;
+    const reset = () => {
+      pending?.abort();
+      pending = undefined;
+      setData(undefined);
+    };
+    async function refresh() {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      const { signal } = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 15000);
+      try {
+        const result = await request<MerchantWidget>('/restaurants/me/ifood-widget', { signal, cache: 'no-store' });
+        if (signal.aborted) return;
+        if (!token || getSession()?.accessToken !== token || result.restaurantId !== restaurantId) throw new Error();
+        resolveWidget(result.config);
+        setData(result);
+        setError('');
+      } catch {
+        if (signal !== pending?.signal) return;
+        setData(undefined);
+        setError('Não foi possível verificar o vínculo com o iFood.');
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    const onFocus = () => { if (!document.hidden) void refresh(); };
+    const offline = () => { reset(); setError('Sem conexão para consultar o iFood.'); };
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) onFocus(); };
+    void refresh();
+    const interval = window.setInterval(onFocus, 60000);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onFocus);
+    window.addEventListener('offline', offline);
+    window.addEventListener('pagehide', reset);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      pending?.abort();
+      pending = undefined;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onFocus);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('pagehide', reset);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [request, restaurantId, userId, authError, attempt]);
+
+  const verified = restaurantId && data?.restaurantId === restaurantId && !authError ? data : undefined;
+  const params = verified ? widgetParameters(verified, verified.restaurantId) : null;
+  const widgetId = params?.widgetId;
+  const merchantId = params?.merchantIds[0];
+
+  useLayoutEffect(() => {
+    setRuntimeError('');
+    if (!userId || !restaurantId || !widgetId || !merchantId) return;
+    return mountIfoodWidget(userId, restaurantId, widgetId, merchantId, setRuntimeError);
+  }, [userId, restaurantId, widgetId, merchantId]);
+
+  const retry = () => { setData(undefined); setAttempt(value => value + 1); };
+  const state = { data: verified, error: authError || error || runtimeError, retry };
+  return <Context.Provider value={state}>
+    {runtimeError && pathname !== '/empresa/configuracoes' &&
+      <p role="alert" className="mf-card mb-3 p-3 text-sm">{runtimeError} <a className="font-bold underline" href="/empresa/configuracoes">Ver configuração</a></p>}
+    {children}
+  </Context.Provider>;
 }
 
-/**
- * Official floating iFood overlay. Its own OAuth, cookies and permissions remain
- * under iFood's control. No access to customer chat messages is requested here.
- * Render only in a merchant-authenticated shell; never in a public checkout.
- */
-export function IfoodWidgetOverlay() {
-  const { establishment } = useEmpresa();
-  const merchantId = establishment?.ifoodWidgetEnabled ? establishment.ifoodWidgetMerchantId?.trim() : undefined;
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!widgetId || !merchantId || !uuid.test(merchantId)) {
-      // The authenticated shell can remain mounted when the store changes.
-      window.iFoodWidget?.hide();
-      return;
-    }
-
-    let active = true;
-    const initialize = () => {
-      if (!active || !window.iFoodWidget) return;
-      try {
-        if (window.__menuFlowIfoodWidgetMerchant === merchantId) {
-          window.iFoodWidget.show();
-          return;
-        }
-        // iFood doesn't support multiple simultaneous merchant sessions in browser tabs.
-        // Reinitialization must contain a valid merchant ID, never an empty list.
-        window.iFoodWidget.init({ widgetId, merchantIds: [merchantId], autoShow: true });
-        window.__menuFlowIfoodWidgetMerchant = merchantId;
-      } catch {
-        setError('Não foi possível inicializar o widget oficial do iFood.');
-      }
-    };
-
-    const existing = document.querySelector<HTMLScriptElement>('script[data-menu-flow-ifood-widget]');
-    if (existing) {
-      if (window.iFoodWidget) initialize();
-      else existing.addEventListener('load', initialize, { once: true });
-    } else {
-      const script = document.createElement('script');
-      script.src = widgetScript;
-      script.async = true;
-      script.dataset.menuFlowIfoodWidget = 'true';
-      script.addEventListener('load', initialize, { once: true });
-      script.addEventListener('error', () => {
-        if (active) setError('O iFood não pôde ser carregado. Verifique conexão e bloqueadores.');
-      }, { once: true });
-      document.head.appendChild(script);
-    }
-    return () => {
-      active = false;
-      window.iFoodWidget?.hide();
-      // Preserve the official widget and its local session, as required by iFood.
-    };
-  }, [merchantId]);
-  if (!error) return null;
-  return <div role="alert" className="fixed bottom-4 left-4 z-40 max-w-sm rounded-xl bg-surface p-3 text-sm shadow-lg">{error}</div>;
+export function IfoodSettings() {
+  const state = useContext(Context);
+  if (!state) return null;
+  const { data, error, retry } = state;
+  const enabled = data && widgetParameters(data, data.restaurantId);
+  return <Panel title="Integração iFood" actions={data && (validUuid(data.merchantId)
+    ? <StatusBadge tone="success">Loja vinculada</StatusBadge> : <StatusBadge tone="warning">Sem vínculo</StatusBadge>)}>
+    <div className="space-y-2 text-sm leading-relaxed text-text-secondary">
+      {!data && !error && <p role="status">Consultando vínculo…</p>}
+      {data && <>
+        <p className="font-semibold text-text-primary">Chat oficial {enabled ? 'habilitado' : 'desativado'}</p>
+        {validUuid(data.merchantId) ? <p>Merchant ID · <code className="break-all">{data.merchantId}</code></p> : null}
+        {!enabled && <p>Solicite à administração que confira o vínculo e a ativação do widget para sua loja.</p>}
+      </>}
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <p>Abra o widget oficial e autorize o acesso no Portal do Parceiro com a conta desta loja. Use uma aba por vez e um perfil de navegador separado para cada loja.</p>
+      <p>Consulte os pedidos no iFood. O recebimento em Pedidos do Menu Flow depende da homologação do PDV.</p>
+      <button type="button" className="mf-button" onClick={retry}>Atualizar situação</button>
+      {error && <button type="button" className="mf-button ml-1" onClick={() => window.location.reload()}>Recarregar painel</button>}
+    </div>
+  </Panel>;
 }
