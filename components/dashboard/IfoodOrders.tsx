@@ -26,8 +26,21 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
       <time dateTime={order.placedAt}>{new Date(order.placedAt).toLocaleString('pt-BR')}</time>
       <strong>{price.format(order.totalCents / 100)}</strong>
     </div>
+    {(order.subtotalCents != null || order.deliveryFeeCents != null || order.benefitsCents != null) &&
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+        {order.subtotalCents != null && <span>Produtos {price.format(order.subtotalCents / 100)}</span>}
+        {order.deliveryFeeCents != null && <span>Entrega {price.format(order.deliveryFeeCents / 100)}</span>}
+        {order.benefitsCents != null && <span>Benefícios {price.format(order.benefitsCents / 100)}</span>}
+      </div>}
     <ul className="space-y-2 break-words text-sm font-semibold">
-      {order.items.map((item, i) => <li key={i}>{item.quantity} × {item.name}</li>)}
+      {order.items.map((item, i) => <li key={i}>{item.quantity} × {item.name}
+        {item.options?.map((option, j) => <div key={j} className="ml-4 mt-1 border-l border-border pl-2 font-normal">
+          {option.quantity != null && `${option.quantity} × `}{option.name}
+          {option.customizations?.map((extra, k) => <div key={k} className="ml-3 text-text-secondary">
+            {extra.quantity != null && `${extra.quantity} × `}{extra.name}
+          </div>)}
+        </div>)}
+      </li>)}
     </ul>
     <footer className="space-y-2 border-t border-border pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">

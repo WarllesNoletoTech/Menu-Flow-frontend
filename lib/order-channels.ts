@@ -3,7 +3,10 @@ export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'di
 export type IfoodSummary = {
   rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
   orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean;
-  items: { name: string; quantity: number }[];
+  subtotalCents?: number; deliveryFeeCents?: number; benefitsCents?: number;
+  items: { name: string; quantity: number; options?: {
+    name: string; quantity?: number; customizations?: { name: string; quantity?: number }[];
+  }[] }[];
 };
 
 export function orderOrigin(order: { checkoutSource?: string; fulfillment: string }) {
