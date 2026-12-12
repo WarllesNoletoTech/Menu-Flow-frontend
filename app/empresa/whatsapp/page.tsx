@@ -176,7 +176,7 @@ export default function WhatsappPage() {
           </ol>
           <p className="mt-4 break-all rounded-lg bg-background p-3 text-sm">{settings.menuUrl || 'Link disponível após configuração do servidor.'}</p>
           <p className="mt-4 text-sm text-text-secondary">O cliente pode escrever <b>MENU</b> para retomar o automático ou <b>SAIR</b> para pausar as mensagens.</p>
-          <p className="mt-3 text-sm text-text-secondary">As mensagens padrão são aplicadas automaticamente; escreva naturalmente para pedir ajuda. Ao receber áudio, o robô pede texto; se o cliente enviar outro áudio consecutivo, encaminha para a equipe. Imagens recebidas são encaminhadas à equipe. Conversas sem pedido em andamento encerram após 1 hora sem mensagem; pedidos em andamento ficam abertos até sua conclusão.</p>
+          <p className="mt-3 text-sm text-text-secondary">Com a transcrição habilitada pelo administrador, a IA entende áudios e responde por texto. O cliente confirma o pedido por escrito. Se dois áudios seguidos não puderem ser interpretados, a equipe assume. Imagens também seguem para a equipe. Conversas sem pedido em andamento encerram após 1 hora sem mensagem.</p>
         </Panel>
       </div>
     )}
@@ -218,7 +218,7 @@ export default function WhatsappPage() {
               <p className="mt-2 text-xs text-text-secondary">{new Date(message.createdAt).toLocaleString('pt-BR')} · {statusLabels[message.status] || message.status}</p>
               {!!message.aiQualityEvents?.length&&<p className="mt-1 text-xs text-text-secondary">Qualidade: {message.aiQualityEvents.map(code=>qualityLabels[code]).filter(Boolean).join(' · ')}</p>}
               {message.source && sourceLabels[message.source] && <p className="mt-1 text-xs text-text-secondary">{sourceLabels[message.source]}</p>}
-              {message.error && message.error!=='audio_text_only' && <p className="mt-1 text-xs text-danger">{message.error}</p>}
+              {message.error && message.transcriptionStatus!=='UNAVAILABLE' && <p className="mt-1 text-xs text-danger">{message.error}</p>}
             </article>)}
           </div>
           {hasNewMessages&&<div className="flex justify-center border-t border-border p-2"><button type="button" className="mf-button" onClick={jumpToLatest}>↓ Novas mensagens</button></div>}
