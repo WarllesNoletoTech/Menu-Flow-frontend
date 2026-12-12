@@ -12,7 +12,7 @@ type GreetingConfig = {greetingMenuLimit:number;greetingMenus:GreetingMenuFile[]
 type Settings = Partial<GreetingConfig> & { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; greetingMenuType?:'none'|'image'|'document'; greetingMenuUrl?:string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string; sessionClosedAt?:string; sessionClosedReason?:string };
 type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string; mediaKind?:string; transcriptionStatus?:string; audioSeconds?:number; aiQualityEvents?:string[] };
-type History = { assignedElsewhere?: boolean; conversation: Conversation; canReply: boolean; messages: Message[] };
+type History = { assignedElsewhere?: boolean; needsOperator?: boolean; conversation: Conversation; canReply: boolean; messages: Message[] };
 const qualityLabels:Record<string,string>={CLARIFICATION:'Esclarecimento',CART_COMPLAINT:'Correção solicitada',CART_EDIT:'Alteração de carrinho',CONFIRMATION_REVIEW:'Revisão de confirmação',FALLBACK:'Contingência',ADDON_CLARIFICATION:'Dúvida de adicional'};
 const sourceLabels: Record<string,string> = {AI:'IA',RULE:'Robô convencional / regra',FALLBACK:'Resposta de contingência',MANUAL:'Atendimento humano'};
 const statusLabels: Record<string,string> = { pending:'Na fila', sending:'Enviando', sent:'Enviada à Meta', delivered:'Entregue', read:'Lida', failed:'Falhou', unknown:'Envio sem confirmação', cancelled:'Cancelada', received:'Recebida' };
@@ -109,6 +109,7 @@ export default function WhatsappPage() {
     if(!selected||busy||attendanceMutation.current)return;
     const cid=selected;attendanceMutation.current=cid;historyRequests.current.invalidate();listRequests.current.invalidate();historyLoading.current=null;listLoading.current=null;setBusy(true);setError('');try{await request(`/whatsapp/conversations/${cid}`,{method:'PATCH',body:JSON.stringify({human})});if(active.current===cid)await loadHistory(cid);await loadList();window.dispatchEvent(new Event('menu-flow:whatsapp-handoff-updated'));}catch(e){setError(e instanceof Error?e.message:'Falha ao alterar atendimento.')}finally{attendanceMutation.current='';setBusy(false)}
   }
+  const canAssume = !!history && (!history.conversation.human || !!history.conversation.handoffRequestedAt || !!history.needsOperator);
   const pending = list.filter(conversation => !conversation.sessionClosedAt && conversation.human && !conversation.optedOut && conversation.handoffRequestedAt).length;
   const automatic = list.filter(conversation => !conversation.sessionClosedAt && !conversation.human && !conversation.optedOut).length;
   const query = search.trim().toLocaleLowerCase('pt-BR');
@@ -204,7 +205,7 @@ export default function WhatsappPage() {
         {!selected ? <div className="m-auto"><EmptyState title="Selecione uma conversa" description="Escolha uma conversa para consultar mensagens ou responder." /></div> : !history || history.conversation._id!==selected ? <p role="status" className="p-5 text-sm text-text-secondary">Carregando conversa…</p> : <>
           <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <div className="min-w-0"><h2 className="break-words font-extrabold">{history.conversation.customerName || history.conversation.customerPhone}</h2><p className="text-sm text-text-secondary">{history.conversation.customerPhone}</p></div>
-            <button type="button" disabled={busy || history.assignedElsewhere || history.conversation.optedOut || !!history.conversation.sessionClosedAt} onClick={() => void mode(!!history.conversation.handoffRequestedAt || !history.conversation.human)} className="mf-button">{history.assignedElsewhere ? 'Em atendimento' : history.conversation.sessionClosedAt ? 'Encerrado' : history.conversation.human && !history.conversation.handoffRequestedAt ? 'Devolver ao automático' : 'Assumir atendimento'}</button>
+            <button type="button" disabled={busy || history.assignedElsewhere || history.conversation.optedOut || !!history.conversation.sessionClosedAt} onClick={() => void mode(canAssume)} className="mf-button">{history.assignedElsewhere ? 'Em atendimento' : history.conversation.sessionClosedAt ? 'Encerrado' : canAssume ? 'Assumir atendimento' : 'Devolver ao automático'}</button>
           </header>
           <div ref={messageViewport} aria-live="polite" aria-label="Mensagens da conversa" onScroll={event=>{
             const el=event.currentTarget;
