@@ -98,7 +98,7 @@ function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { 
     <Panel title="Pedidos do iFood" actions={<StatusBadge tone="warning">{stores.data?.some(s => s.pdvConfigured) ? 'PDV em homologação' : 'PDV não configurado'}</StatusBadge>}>
       <div className="flex items-start gap-3 text-sm leading-relaxed text-text-secondary">
         <ReceiptText size={20} className="shrink-0" />
-        <p>O widget permite conversar com clientes e acompanhar pedidos na interface do iFood. A entrada de pedidos no Menu Flow depende da homologação do PDV. As entregas do iFood Logistics continuam na Rappidex.</p>
+        <p>O widget permite conversar com clientes e acompanhar pedidos na interface do iFood. O PDV permite receber pedidos e controlar os de teste durante a homologação. As entregas do iFood Logistics continuam na Rappidex.</p>
       </div>
     </Panel>
   </div>;

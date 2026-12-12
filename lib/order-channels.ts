@@ -1,0 +1,32 @@
+export type OrderCounts = { pending: number; inProgress: number; completed: number; cancelled: number };
+export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch' | 'requestCancellation';
+export type IfoodSummary = {
+  eventId: string; actions: IfoodAction[]; waiting: boolean; orderType?: string; deliveredBy?: string;
+  orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean;
+  items: { name: string; quantity: number }[];
+};
+
+export function orderOrigin(order: { checkoutSource?: string; fulfillment: string }) {
+  if (order.fulfillment === 'TABLE') return 'Mesa / salão';
+  if (order.checkoutSource === 'AI') return 'IA do WhatsApp';
+  if (order.checkoutSource === 'WEB') return 'Cardápio digital';
+  return 'Origem não informada';
+}
+
+export function combinedCounts(own: OrderCounts, external?: OrderCounts): OrderCounts {
+  if (!external) return own;
+  return {
+    pending: own.pending + external.pending, inProgress: own.inProgress + external.inProgress,
+    completed: own.completed + external.completed, cancelled: own.cancelled + external.cancelled,
+  };
+}
+
+// A display number may be shared by unrelated channels. Keep their identities and actions separate.
+export function mergeOrders<T extends { createdAt: string }>(own: T[], external: IfoodSummary[]) {
+  const rows = own.map(order => ({ kind: 'native' as const, order, time: Date.parse(order.createdAt) }));
+  if (!external.length) return rows;
+  const unique = new Map(external.map(order => [order.orderId, order]));
+  return [...rows, ...Array.from(unique.values(), order => ({
+    kind: 'ifood' as const, order, time: Date.parse(order.placedAt),
+  }))].sort((a, b) => b.time - a.time);
+}

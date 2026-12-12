@@ -15,6 +15,8 @@ import { useOrderSocket } from '../../lib/order-socket';
 import { DevelopmentFeeRow } from '../DevelopmentFeeRow';
 import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, StatusBadge } from '../ui/dashboard';
+import { combinedCounts, mergeOrders, orderOrigin, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
+import { IfoodOrderCard, useIfoodOrders } from './IfoodOrders';
 import { useDashboard } from './DashboardContext';
 
 type RestaurantRef = string | { _id:string; name?:string; tradeName?:string; city?:string; state?:string; blocked?:boolean };
@@ -74,7 +76,7 @@ const groups = {
   cancelled:{label:'Cancelados',api:'cancelled',statuses:['REJECTED','CANCELLED'],empty:'Nenhum pedido cancelado neste período.'},
 } as const;
 type Group = keyof typeof groups;
-type Counts = {pending:number;inProgress:number;completed:number;cancelled:number};
+type Counts = OrderCounts;
 type PageResponse = {items:Order[];page:number;limit:number;total:number;hasMore:boolean;counts:Counts};
 type TabState = {items:Order[];page:number;hasMore:boolean;loaded:boolean};
 const blankTab=():TabState=>({items:[],page:0,hasMore:false,loaded:false});
@@ -93,14 +95,14 @@ function actionErrorMessage(error: unknown) {
   return'Não foi possível atualizar o pedido. Tente novamente.';
 }
 
-export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean}) {
+export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean;ifoodMerchant?:string}) {
   if(props.admin)return <AdminOrders/>;
-  if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders key={props.restaurantId} restaurantId={props.restaurantId}/>;
+  if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders key={props.restaurantId} restaurantId={props.restaurantId} ifoodMerchant={props.ifoodMerchant}/>;
   if (!props.customer) return <EmployeeOrders/>;
   return <LegacyOrders {...props}/>;
 }
 
-function MerchantOrders({restaurantId}:{restaurantId:string}) {
+function MerchantOrders({restaurantId, ifoodMerchant}:{restaurantId:string; ifoodMerchant?:string}) {
   const {request}=useDashboard();
   const {settings}=useEmpresa();
   const router=useRouter();
@@ -122,6 +124,7 @@ function MerchantOrders({restaurantId}:{restaurantId:string}) {
   const [updatingStatus,setUpdatingStatus]=useState<string>();
   const refresh = useRef(new BackgroundRefresh());
   const [limit, setLimit] = useState(10);
+  const ifood = useIfoodOrders(ifoodMerchant, groups[active].api, range, limit);
   const scope = [restaurantId, active, range.start, range.end, limit].join('/');
   const fetchCurrent = useCallback((afterCurrent = false) => refresh.current.run(scope, async ({ signal, isCurrent }) => {
     const items: Order[] = [];
@@ -201,15 +204,18 @@ function MerchantOrders({restaurantId}:{restaurantId:string}) {
   }
 
   const tab=tabs[active];
+  const hasMore = tab.hasMore || ifood.inbox?.hasMore || tab.items.length + (ifood.inbox?.items.length ?? 0) > limit;
   return (
     <div className="space-y-5">
-      <OrderTabs active={active} counts={counts} ready={Object.values(tabs).some(value=>value.loaded)} select={select} />
+      <OrderTabs active={active} counts={combinedCounts(counts, ifood.inbox?.counts)} ready={Object.values(tabs).some(value=>value.loaded)} select={select} />
       {isHistoryGroup(active)&&<DateFilter draft={draftRange} setDraft={setDraftRange} apply={applyPeriod} error={periodError} />}
       {success&&<OrderSuccess>{success}</OrderSuccess>}
       {error&&<ErrorState description={error} retry={()=>void fetchCurrent(true)} />}
+      {ifood.error && <ErrorState description={ifood.error} retry={ifood.retry} />}
       <OrderResults
-        title={groups[active].label} orders={tab.items} loading={loading&&!tab.loaded} empty={groups[active].empty}
-        loadingMore={loadingMore} loadMore={tab.hasMore?()=>{ setLoadingMore(true); setLimit(n=>n+10); }:undefined}
+        title={groups[active].label} orders={tab.items} external={ifood.inbox?.items} limit={limit}
+        loading={(loading&&!tab.loaded) || (ifood.loading && !tab.items.length)} empty={groups[active].empty}
+        loadingMore={loadingMore} loadMore={hasMore ?()=>{ setLoadingMore(true); setLimit(n=>n+10); }:undefined}
         render={(order, now)=><OrderCard key={order._id} order={order} now={now} showContactDetails canPrintReceipt preparationMinutes={settings?.preparationMinutes} updatingOrderId={updatingOrderId} updatingStatus={updatingStatus} actionError={actionError} onReject={setReject} onChange={change} />}
       />
       {reject&&<RejectModal close={()=>setReject(undefined)} error={actionError?.orderId===reject._id?actionError.message:undefined} submit={reason=>change(reject,'REJECTED',reason)} />}
@@ -390,7 +396,9 @@ function OrderSuccess({ children }: { children: string }) {
   return <p role="status" className="flex items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm font-semibold text-success"><CheckCircle2 aria-hidden size={17} />{children}</p>;
 }
 
-function OrderResults({ title, orders, empty, loading, loadingMore, loadMore, render }: {
+function OrderResults({ title, orders, external = [], limit, empty, loading, loadingMore, loadMore, render }: {
+  external?: IfoodSummary[];
+  limit?: number;
   title: string;
   orders: Order[];
   empty: string;
@@ -407,26 +415,34 @@ function OrderResults({ title, orders, empty, loading, loadingMore, loadMore, re
     return () => clearInterval(timer);
   }, []);
 
-  const term = search.trim().toLocaleLowerCase('pt-BR');
-  const shown = orders.filter((order) => {
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const term = normalize(search.trim());
+  const rows = mergeOrders(orders, external).slice(0, limit);
+  const shown = rows.filter(row => {
     if (!term) return true;
+    const matches = (value?: string) => value && normalize(value).includes(term);
+    if (row.kind === 'ifood') {
+      return ['iFood', '#' + row.order.displayId, ...row.order.items.map(item => item.name)].some(matches);
+    }
+    const order = row.order;
     const restaurant = typeof order.restaurantId === 'object' ? order.restaurantId : undefined;
-    return [order.orderNumber, order.customerName, restaurant?.tradeName, restaurant?.name, ...(order.items ?? []).map((item) => item.productName)]
-      .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
+    return [orderOrigin(order), '#' + order.orderNumber, order.customerName, restaurant?.tradeName, restaurant?.name,
+      ...(order.items ?? []).map(item => item.productName)].some(matches);
   });
 
   return (
     <section className="min-w-0 space-y-4" aria-label={title} aria-busy={loading}>
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-lg font-bold">{title}</h2>{!loading && <p className="mt-1 text-sm text-text-secondary">{shown.length} de {orders.length} pedidos carregados</p>}</div>
+        <div><h2 className="text-lg font-bold">{title}</h2>{!loading && <p className="mt-1 text-sm text-text-secondary">{shown.length} de {rows.length} pedidos carregados</p>}</div>
         <label className="relative w-full sm:w-72">
           <span className="sr-only">Buscar nos pedidos carregados</span>
           <Search aria-hidden size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
-          <input type="search" className="field !mt-0 !pl-10" placeholder="Número, cliente ou item" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input type="search" className="field !mt-0 !pl-10" placeholder="Nº, cliente, item ou origem" value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
       </header>
       {loading ? <LoadingState label="Carregando pedidos" /> : shown.length ? (
-        <div className="grid min-w-0 gap-4 xl:grid-cols-2">{shown.map((order) => render(order, now))}</div>
+        <div className="grid min-w-0 gap-4 xl:grid-cols-2">{shown.map(row =>
+          row.kind === 'ifood' ? <IfoodOrderCard key={'ifood-' + row.order.orderId} order={row.order} /> : render(row.order, now))}</div>
       ) : (
         <div className="mf-card"><EmptyState title={term ? 'Nenhum pedido encontrado na busca' : empty} description={term ? 'A busca considera os pedidos carregados neste grupo.' : undefined} /></div>
       )}
@@ -509,8 +525,11 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
     <article className={`mf-card min-w-0 space-y-4 p-4 sm:p-5 ${early ? 'border-l-4 border-l-accent' : ''}`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="break-words font-heading text-lg font-extrabold">#{o.orderNumber || o._id.slice(-6)}</h3>
-          <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>{o.checkoutSource==='AI'&&<p className="mt-1 text-xs font-semibold text-primary">WhatsApp — IA</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="break-words font-heading text-lg font-extrabold">#{o.orderNumber || o._id.slice(-6)}</h3>
+            <StatusBadge tone={o.checkoutSource === 'AI' ? 'success' : o.checkoutSource === 'WEB' ? 'info' : 'neutral'}>{orderOrigin(o)}</StatusBadge>
+          </div>
+          <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>
           {showRestaurant && restaurant && <p className="mt-1 flex items-start gap-1.5 text-sm text-text-secondary"><Store aria-hidden size={15} className="mt-0.5 shrink-0" /><span>{restaurant.tradeName || restaurant.name || 'Estabelecimento'}{restaurant.city && ` · ${restaurant.city}${restaurant.state ? ` / ${restaurant.state}` : ''}`}</span></p>}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2"><StatusBadge tone={statusTone(o.status)}>{visibleStatus}</StatusBadge>{delayed ? <StatusBadge tone="warning">Preparo acima de {preparationMinutes} min</StatusBadge> : null}</div>

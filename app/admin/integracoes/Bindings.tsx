@@ -205,9 +205,9 @@ function BindingDialog({ action, available, saved, close, reload }: {
           </label>
           <label className="flex min-h-11 items-center gap-2 font-semibold">
             <input type="checkbox" className="size-5 shrink-0" checked={pdvEnabled} onChange={e => setPdvEnabled(e.target.checked)} />
-            Permitir consulta de pedidos iFood em homologação
+            Habilitar o PDV iFood em homologação
           </label>
-          <p className="text-xs text-text-secondary">Requer autorização do PDV e configuração no servidor. Não aceita pedidos nem gera entregas.</p>
+          <p className="text-xs text-text-secondary">O lojista poderá controlar pedidos identificados pelo iFood como teste. Os demais ficam disponíveis apenas para consulta.</p>
           <p className="leading-relaxed text-text-secondary">Confira o ID em Minha loja → Loja no Portal do Parceiro. Este vínculo usa uma loja existente. O lojista autoriza o acesso no widget oficial do iFood.</p>
         </>}
         {error && <div role="alert" className="space-y-2 text-danger"><p>{error}</p>

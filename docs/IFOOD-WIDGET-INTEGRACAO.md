@@ -28,7 +28,9 @@ O painel dispensa alterações no Vercel para novos lojistas. Nunca coloque toke
 | GET `/integrations/ifood-widget` | SUPER_ADMIN | Lojas e estado dos vínculos |
 | PATCH `/:restaurantId/integrations/ifood-widget` | SUPER_ADMIN | `merchantId`, `storeName`, `enabled`, `pdvEnabled` e `revision`. Para remover, envie somente `unlink: true`, `enabled: false` e `revision` |
 | GET `/me/ifood-widget` | RESTAURANT_ADMIN | Loja determinada pela sessão validada, vínculo e configuração pública |
-| GET `/me/ifood-orders` | RESTAURANT_ADMIN | Até 30 pedidos do vínculo atual, somente leitura, sem dados pessoais do cliente |
+| GET `/me/ifood-orders` | RESTAURANT_ADMIN | Pedidos do vínculo atual. Sem filtros, mantém os últimos 30. Com grupo, devolve página, contadores e ações permitidas. |
+| GET `/me/ifood-orders/:orderId/cancellation-reasons` | RESTAURANT_ADMIN | Motivos retornados pelo iFood para o pedido de teste da loja |
+| POST `/me/ifood-orders/:orderId/actions` | RESTAURANT_ADMIN | Envia o comando manual autorizado com `action`, `eventId` e, ao cancelar, `cancellationCode` |
 
 ## Lojista e autorização
 
@@ -44,25 +46,56 @@ O PDV do Menu Flow é independente do widget e do Logistics da Rappidex. Use uma
 
 ### Heroku e Vercel
 
-Em **Heroku → aplicativo da API → Settings → Config Vars**, configure somente no servidor as três variáveis abaixo.
+Em **Heroku → aplicativo da API → Settings → Config Vars**, configure somente no servidor as variáveis abaixo.
 
 | Variável | Valor |
 | --- | --- |
 | `IFOOD_PDV_ENABLED` | `false` por padrão. Mude para `true` apenas no ambiente de homologação com as lojas de teste autorizadas. |
+| `IFOOD_EVENT_MODE` | `polling` por padrão. Escolha `webhook` ao configurar o envio de eventos no iFood. Um valor inválido desativa o PDV. |
 | `IFOOD_CLIENT_ID` | Client ID da aplicação PDV centralizada do Menu Flow |
 | `IFOOD_CLIENT_SECRET` | Client Secret da mesma aplicação, mantido no Heroku |
 
-Nenhuma variável nova é necessária no Vercel. Não use o prefixo `NEXT_PUBLIC_` em credenciais. O token é solicitado e renovado pelo backend. Não é preciso configurar webhook neste modo.
+Nenhuma variável nova é necessária no Vercel. Não use o prefixo `NEXT_PUBLIC_` em credenciais. O backend obtém e renova o token.
 
-1. Use um ambiente de homologação com banco separado, uma aplicação própria e um lojista autorizado pelo iFood. Confira a habilitação de polling na aplicação e o acesso aos pedidos do Merchant ID.
-2. Em **Administração → Integrações → iFood → Editar vínculo**, marque **Permitir consulta de pedidos iFood em homologação** e salve. A opção inicia desligada. O widget continua independente. A edição do Merchant ID desmarca a opção no formulário.
-3. Envie um novo pedido de teste pelo iFood. Em **Empresa → Pedidos**, confira o painel de consulta, os itens, o total e os eventos. A listagem limita-se aos 30 pedidos mais recentes criados desde a habilitação do vínculo. Desativar a consulta ou desvincular a loja interrompe o acesso. Ao reativar, uma nova janela de consulta começa.
-4. Confira reenvios, perda de rede, cancelamentos, outra loja e o histórico no Logistics. Para pausar todas as consultas, use `IFOOD_PDV_ENABLED=false`. A autorização externa continua sob controle do iFood.
+### Escolha do recebimento
 
-O backend consulta eventos a cada 30 segundos. Valida a correspondência do merchant no evento e nos detalhes do pedido, guarda um resumo pelo par Merchant ID e ID original e reconhece eventos suportados somente após persistência. Esse reconhecimento técnico não aceita o pedido. A API não envia dados pessoais dos clientes para esse painel. A tela consulta o banco a cada 15 segundos com a página visível e ao recuperar conexão ou foco. A fila normal também reage ao socket e à reconexão.
+- **Polling**. Se a loja já recebe pedidos, mantenha a configuração atual. Sem `IFOOD_EVENT_MODE`, o servidor continua consultando o iFood a cada 30 segundos. Ele reconhece os eventos suportados após conferir a persistência.
+- **Webhook**. Após publicar o backend, configure `IFOOD_EVENT_MODE=webhook` no Heroku e cadastre o destino HTTPS no aplicativo PDV do Menu Flow no iFood Developer. Coordene a mudança no mesmo período de teste, com o Gestor aberto. Esse modo desliga a consulta periódica de eventos do iFood.
 
-**Limites.** A consulta é experimental. Um estado local habilitado não confirma acesso à API. O resumo não substitui a comanda completa nem o Gestor de Pedidos. Eventos não suportados, pedidos anteriores à ativação e dados inconsistentes ficam sem reconhecimento. Valide o contrato e os limites de polling com o iFood antes da produção. Não compartilhe este consumidor de eventos com outro sistema. O recebimento não cria um pedido operacional no Menu Flow, não aciona impressão, cobrança, aceite, cancelamento, repasse ou segunda entrega. O despacho continua na Rappidex. A conciliação operacional com o Logistics por ID original permanece pendente.
+```text
+POST https://menuflow-4b754a422fe3.herokuapp.com/integrations/ifood/webhook
+```
 
-## Validação
+O webhook exige JSON e a assinatura hexadecimal `X-IFood-Signature` calculada com HMAC-SHA256 sobre os bytes recebidos e o Client Secret do aplicativo. Não inclua credenciais na URL. O evento `KEEPALIVE` retorna somente os Merchant IDs solicitados com loja ativa e consulta habilitada. A rota rejeita assinatura inválida com 401, evento de pedido malformado com 400 e indisponibilidade ou modo inativo com 503. Abrir a URL pelo navegador não valida o webhook.
 
-Use Node 22. Na raiz, execute `npm run build` e `MONGOD_BINARY=/caminho/absoluto/mongod node scripts/phase1/with-local-mongo.cjs npm run test:ia360`. O script monta um replica set descartável. O teste de PDV usa HTTP local, guardas reais, MongoDB e respostas simuladas do iFood. A homologação externa do SDK e da API de pedidos requer o [Portal do Desenvolvedor](https://developer.ifood.com.br/) e estabelecimentos autorizados.
+O HTTP 202 confirma o recebimento técnico. Para pedidos elegíveis, a resposta aguarda a persistência da referência do evento. Eventos fora do vínculo, anteriores à ativação ou sem status suportado são ignorados. A fila usa Merchant ID e ID do evento para deduplicação. O servidor tenta buscar os detalhes até dez vezes, com intervalos crescentes. Após sucesso, revogação ou esgotamento das tentativas, as referências expiram em sete dias. Confira os avisos de falha nos logs do Heroku. O servidor confere o vínculo e o merchant dos detalhes antes de salvar o resumo pelo par Merchant ID e ID do pedido.
+
+Para voltar à consulta periódica, reative o polling do aplicativo iFood e defina `IFOOD_EVENT_MODE=polling`. Eventos já gravados na fila ainda serão processados enquanto o PDV estiver ativo. Para pausar ambos os modos e ocultar o canal no painel, use `IFOOD_PDV_ENABLED=false`.
+
+### Conferência com a loja e o usuário de teste
+
+1. Use uma aplicação própria autorizada para a loja de teste e ambiente de homologação com banco separado. Em **Administração → Integrações → iFood → Editar vínculo**, confira o UUID do merchant e marque **Habilitar o PDV iFood em homologação**. Se já estiver ativo, mantenha o vínculo. Desativar e reativar inicia uma nova janela de consulta.
+2. Entre como lojista em **Empresa → Pedidos**. Gere um novo pedido de teste no iFood Developer e procure pelo número em **Para aceitar**. Confira o selo iFood, os itens e o total. A indicação de pedido de teste depende de `test: true` nos detalhes do iFood.
+3. Clique em **Aceitar pedido** no Menu Flow e confira a mudança no Gestor. Em outro pedido, use **Recusar pedido**, selecione um motivo do iFood e confirme. Confira a passagem para **Em andamento**, **Finalizados** ou **Cancelados**. O painel recebe um aviso por socket sem dados do pedido e também atualiza a cada 15 segundos com a página visível, ao recuperar o foco ou a conexão.
+4. Confira as origens **Cardápio digital** (`WEB`) e **IA do WhatsApp** (`AI`) em pedidos criados pelos canais correspondentes. Pedidos de mesa e registros sem origem declarada têm rótulo próprio. A busca por origem considera os cartões carregados. Números iguais em canais distintos continuam separados.
+5. Valide reenvios, outra loja, perda de conexão e o histórico da Rappidex. A origem iFood é exclusiva do painel do lojista vinculado. As filas de administração, funcionários, impressão, cobrança e despacho continuam independentes. Nenhuma ação é automática. O Menu Flow não cria entregas para esses pedidos.
+
+A consulta agrupada usa `GET /restaurants/me/ifood-orders` com `group` (`pending`, `in_progress`, `completed`, `cancelled`), `page` e `limit` de até 50 itens por página. O intervalo `start` e `end` em `YYYY-MM-DD` filtra os eventos finais no fuso do estabelecimento. Os pedidos em aberto independem do período.
+
+### Controle de pedidos de teste
+
+Somente o lojista autenticado da loja vinculada pode enviar ações. O backend usa o campo `test` dos detalhes obtidos do iFood. O nome da loja e o nome do cliente não comprovam que o pedido é de teste. Pedidos sem a marcação e registros antigos sem esse campo continuam somente para consulta até um novo evento com detalhes válidos.
+
+| Etapa no Menu Flow | Ações manuais no iFood |
+| --- | --- |
+| Recebido | Aceitar (`confirm`) ou solicitar cancelamento com motivo |
+| Confirmado | Iniciar preparo (`startPreparation`) ou solicitar cancelamento |
+| Em preparo | Informar que está pronto (`readyToPickup`) para retirada ou entrega iFood. Informar saída (`dispatch`) apenas se a entrega é própria. Também é possível solicitar cancelamento. |
+| Pronto para retirada | Solicitar cancelamento quando houver motivo autorizado |
+| Saiu para entrega, concluído ou cancelado | Acompanhar os eventos do iFood |
+
+A recusa usa `requestCancellation` e o servidor confere o código consultando os motivos atuais no iFood. O envio registra a tentativa no histórico de auditoria e bloqueia novos comandos para o mesmo evento por até 90 segundos. Um novo evento libera a etapa seguinte. O status muda pelo evento do iFood, inclusive na conclusão. Em caso de timeout, consulte o Gestor antes de tentar novamente. O backend não reenvia comandos automaticamente. A aplicação precisa de autorização do iFood para as ações correspondentes.
+
+### Validação
+
+Use Node 22. Na raiz, execute `npm run build` e `MONGOD_BINARY=/caminho/absoluto/mongod node scripts/phase1/with-local-mongo.cjs npm run test:ia360`. O script monta um replica set descartável. Os testes de PDV usam HTTP local, autenticação, MongoDB e respostas simuladas do iFood. A homologação externa exige validar o envio e a assinatura, o KEEPALIVE e as transições com o [Portal do Desenvolvedor](https://developer.ifood.com.br/) e estabelecimentos autorizados. A autorização da aplicação e a homologação formal dependem do iFood.

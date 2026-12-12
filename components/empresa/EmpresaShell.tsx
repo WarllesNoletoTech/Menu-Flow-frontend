@@ -4,7 +4,8 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { EmpresaProvider, useEmpresa } from './EmpresaContext';
 import { DashboardShell } from '../dashboard/DashboardShell';
 import { WhatsappHandoffAlert } from './WhatsappHandoffAlert';
-import { IfoodWidgetOverlay } from './IfoodWidgetOverlay';
+import { BackgroundRefresh } from '../../lib/background-refresh';
+import { IfoodWidgetOverlay, useIfoodOrdersMerchant } from './IfoodWidgetOverlay';
 import { useAuth } from '../AuthProvider';
 import { getSession, STAFF_SESSION_KEY } from '../../lib/auth';
 import { useOrderSocket } from '../../lib/order-socket';
@@ -26,8 +27,43 @@ export function EmpresaShell({ children }: { children: ReactNode }) {
   return <EmpresaProvider key={user?.id + '/' + user?.restaurantId}><CompanyDashboard>{children}</CompanyDashboard></EmpresaProvider>;
 }
 
+function IfoodPendingCount({ update }: { update: (count: number) => void }) {
+  const merchant = useIfoodOrdersMerchant();
+  const { request } = useEmpresa();
+  useEffect(() => {
+    if (!merchant) return;
+    const refresh = new BackgroundRefresh();
+    const load = () => {
+      if (document.hidden) return;
+      void refresh.run(merchant, async ({ signal, isCurrent }) => {
+        try {
+          const data = await request<{ enabled: boolean; counts?: { pending: number } }>(
+            '/restaurants/me/ifood-orders?group=pending&limit=1',
+            { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) });
+          if (isCurrent()) update(data.enabled ? data.counts?.pending ?? 0 : 0);
+        } catch { if (isCurrent()) update(0); }
+      }, true);
+    };
+    load();
+    const timer = window.setInterval(load, 30000);
+    window.addEventListener('menu-flow:orders-updated', load);
+    window.addEventListener('focus', load);
+    window.addEventListener('online', load);
+    return () => {
+      refresh.cancel();
+      update(0);
+      window.clearInterval(timer);
+      window.removeEventListener('menu-flow:orders-updated', load);
+      window.removeEventListener('focus', load);
+      window.removeEventListener('online', load);
+    };
+  }, [request, merchant, update]);
+  return null;
+}
+
 function CompanyDashboard({ children }: { children: ReactNode }) {
   const { establishment, loadingCompany, companyError, refreshCompany, request } = useEmpresa();
+  const [ifoodPending, setIfoodPending] = useState(0);
   const [pending, setPending] = useState(0);
   const [unreadBillingReports, setUnreadBillingReports] = useState(0);
 
@@ -85,7 +121,7 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
       role="RESTAURANT_ADMIN"
       establishment={establishment}
       extraItems={extra}
-      pendingOrders={pending}
+      pendingOrders={pending + ifoodPending}
       unreadBillingReports={unreadBillingReports}
     >
       {loadingCompany ? (
@@ -96,7 +132,7 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
           <p className="mt-2 text-stone-600">{companyError}</p>
           <button type="button" onClick={() => void refreshCompany().catch(() => undefined)} className="mt-5 rounded-xl bg-ink px-5 py-3 font-bold text-white">Tentar novamente</button>
         </section>
-      ) : <><WhatsappHandoffAlert /><IfoodWidgetOverlay>{children}</IfoodWidgetOverlay></>}
+      ) : <><WhatsappHandoffAlert /><IfoodWidgetOverlay><IfoodPendingCount update={setIfoodPending} />{children}</IfoodWidgetOverlay></>}
     </DashboardShell>
   );
 }
