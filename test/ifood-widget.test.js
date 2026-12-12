@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { setImmediate: tick } = require('node:timers/promises');
-const { resolveWidget, widgetParameters } = require('../.test-dist/ifood-widget.js');
+const { resolveWidget, widgetParameters, ifoodLauncher } = require('../.test-dist/ifood-widget.js');
 const { mountIfoodWidget } = require('../.test-dist/ifood-runtime.js');
 
 const config = { widgetId: randomUUID(), name: 'Widget', enabled: true, revision: 1 };
@@ -59,4 +59,24 @@ test('simulated SDK rejects late loads, competing tabs, stale sessions and ident
   token = 'b';
   await tick();
   assert.equal(calls.length, 3);
+});
+
+test('the visible iFood launcher stays aligned after authorization and viewport changes', () => {
+  for (const width of [1905, 390]) {
+    const height = 850;
+    for (const [w, h, gap] of [[60, 60, 16], [92, 92, 0], [Math.min(432, width), 178, 0], [92, 616, 0]]) {
+      const left = width - gap - w, top = height - gap - h;
+      const frame = { getBoundingClientRect: () => ({ width: w, height: h, left, top, right: left + w, bottom: top + h }) };
+      const hit = (x, y) => x >= left && y >= top && x < left + w && y < top + h ? frame : null;
+      assert.deepEqual(ifoodLauncher(width, height, hit), { frame, left: width - 76, top: height - 76 });
+    }
+  }
+});
+
+test('a shared or separate open panel, an obscured button and a tiny frame keep the official UI', () => {
+  const frame = { getBoundingClientRect: () => ({ width: 432, height: 616 }) };
+  assert.equal(ifoodLauncher(1366, 850, () => frame), null);
+  assert.equal(ifoodLauncher(1366, 850, (_, y) => y > 750 ? frame : {}), null);
+  assert.equal(ifoodLauncher(390, 600, () => null), null);
+  assert.equal(ifoodLauncher(390, 600, () => ({ getBoundingClientRect: () => ({ width: 25, height: 25 }) })), null);
 });

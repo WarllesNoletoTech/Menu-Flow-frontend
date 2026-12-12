@@ -2,64 +2,83 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { ifoodLauncher } from '../../lib/ifood-widget';
 
-// Only decorate the compact, visible iFood launcher. The official surface
-// remains the sole pointer/keyboard target and owns all interactions.
+function isIfoodFrame(frame: HTMLIFrameElement) {
+  try {
+    const url = new URL(frame.src);
+    return url.protocol === 'https:' && url.hostname.endsWith('.ifood.com.br');
+  } catch { return false; }
+}
+
 export function IfoodLauncherMark() {
   const mark = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = mark.current;
     if (!node || !window.ResizeObserver) return;
-    let frame: HTMLIFrameElement | undefined;
-    function position() {
-      if (!node) return;
-      node.hidden = true;
-      if (!frame?.isConnected) return;
-      const { width, height, right, bottom } = frame.getBoundingClientRect();
-      // The screenshot's launcher is 60px with 16px of outer spacing.
-      // Allow transparent margins, but leave open panels and unknown layouts alone.
-      if (width < 60 || height < 60 || width > 120 || height > 120 ||
-          innerWidth - right > 80 || innerHeight - bottom > 80) return;
-      const x = right - Math.min(width / 2, 46);
-      const y = bottom - Math.min(height / 2, 46);
-      if (document.elementFromPoint(x, y) !== frame || getComputedStyle(frame).opacity === '0') return;
-      // The SDK may append its frame after React mounts, at the same z-index.
-      // Move only our decorative portal within body, never the SDK node.
-      if (node.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING) document.body.appendChild(node);
-      node.style.left = (x - 30) + 'px';
-      node.style.top = (y - 30) + 'px';
-      node.hidden = false;
+    let pending = 0;
+    const frames = new Set<HTMLIFrameElement>();
+    function visibleFrameAt(x: number, y: number) {
+      const target = document.elementFromPoint(x, y);
+      if (!(target instanceof HTMLIFrameElement) || !frames.has(target)) return null;
+      const visible = target.checkVisibility
+        ? target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        : getComputedStyle(target).opacity !== '0';
+      return visible ? target : null;
     }
-    const size = new ResizeObserver(position);
-    const visibility = new MutationObserver(position);
-    function locate() {
-      const next = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src]')).find(item => {
-        try {
-          const url = new URL(item.src);
-          return url.protocol === 'https:' && url.hostname.endsWith('.ifood.com.br');
-        } catch { return false; }
-      });
-      if (frame !== next) {
-        size.disconnect();
-        visibility.disconnect();
-        frame = next;
-        if (frame) {
-          size.observe(frame);
-          const options = { attributes: true, attributeFilter: ['hidden', 'style', 'class'] };
-          visibility.observe(frame, options);
-          if (frame.parentElement) visibility.observe(frame.parentElement, options);
-        }
+    const position = () => {
+      pending = 0;
+      // The app reserves a stable scrollbar gutter, which clientWidth can include.
+      const root = document.documentElement;
+      const launcher = ifoodLauncher(root.getBoundingClientRect().right, root.clientHeight, visibleFrameAt);
+      if (!launcher) {
+        node.hidden = true;
+        return;
       }
-      position();
+      const { frame, left, top } = launcher;
+      // Keep our non-interactive mark above a replacement frame at the same z-index.
+      if (node.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING) document.body.appendChild(node);
+      node.style.left = left + 'px';
+      node.style.top = top + 'px';
+      node.hidden = false;
+    };
+    const schedule = () => {
+      if (!pending) pending = requestAnimationFrame(position);
+    };
+    const size = new ResizeObserver(schedule);
+    const visibility = new MutationObserver(schedule);
+    function locate() {
+      size.disconnect();
+      visibility.disconnect();
+      size.observe(document.documentElement);
+      frames.clear();
+      // The SDK can keep the authorization frame mounted alongside the launcher.
+      for (const frame of document.querySelectorAll<HTMLIFrameElement>('iframe[src]')) {
+        if (!isIfoodFrame(frame)) continue;
+        frames.add(frame);
+        size.observe(frame);
+        const options = { attributes: true, attributeFilter: ['hidden', 'style', 'class'] };
+        visibility.observe(frame, options);
+        if (frame.parentElement) visibility.observe(frame.parentElement, options);
+      }
+      schedule();
     }
+    const hasFrame = (item: Node) => item instanceof Element && (item.matches('iframe') || item.querySelector('iframe'));
     const changes = new MutationObserver(records => {
-      if (!frame?.isConnected || records.some(r => r.type === 'attributes')) locate();
+      if (records.some(r => r.type === 'attributes' ? r.target instanceof HTMLIFrameElement
+        : [...r.addedNodes, ...r.removedNodes].some(hasFrame))) locate();
+      else if (frames.size) schedule();
     });
     changes.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-    window.addEventListener('resize', position);
+    window.addEventListener('resize', schedule);
+    document.addEventListener('transitionend', schedule, true);
+    document.addEventListener('animationend', schedule, true);
     locate();
     return () => {
-      window.removeEventListener('resize', position);
+      window.removeEventListener('resize', schedule);
+      document.removeEventListener('transitionend', schedule, true);
+      document.removeEventListener('animationend', schedule, true);
+      cancelAnimationFrame(pending);
       changes.disconnect();
       size.disconnect();
       visibility.disconnect();
