@@ -65,6 +65,7 @@ export function useIfoodOrders(merchant: string | undefined, group: string, rang
 
 export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
   const pending = order.status === 'Recebido';
+  const manageable = order.manageable ?? order.test === true;
   const tone = pending ? 'warning' : order.status === 'Cancelado' ? 'danger' : order.status === 'Concluído' ? 'success' : 'info';
   return <article className="mf-card min-w-0 space-y-4 border-l-4 border-l-[#ea1d2c] p-4 sm:p-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -83,13 +84,15 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
     </ul>
     <footer className="space-y-2 border-t border-border pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge tone="warning">{order.test ? 'Pedido de teste' : 'Somente leitura'}</StatusBadge>
+        {order.test && <StatusBadge tone="warning">Pedido de teste</StatusBadge>}
+        {manageable ? <StatusBadge tone="info">Gestão pelo PDV</StatusBadge> :
+          <StatusBadge tone="warning">Somente leitura</StatusBadge>}
         {order.orderType === 'TAKEOUT' && <span>Retirada</span>}
         {order.orderType === 'DELIVERY' && <span>{order.deliveredBy === 'IFOOD' ? 'Entrega iFood' :
           order.deliveredBy === 'MERCHANT' ? 'Entrega própria' : 'Entrega'}</span>}
       </div>
-      {order.test ? <IfoodControls key={order.eventId} order={order} /> :
-        pending && <p>Para aceitar ou recusar, use o Gestor de Pedidos do iFood.</p>}
+      {manageable ? <IfoodControls key={order.eventId} order={order} /> :
+        pending && <p>Use o Gestor do iFood para este pedido. Para liberar ações pelo PDV, peça à administração que confira a permissão em Integrações → iFood → Editar vínculo.</p>}
     </footer>
   </article>;
 }

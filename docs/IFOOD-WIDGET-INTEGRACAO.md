@@ -26,10 +26,10 @@ O painel dispensa alterações no Vercel para novos lojistas. Nunca coloque toke
 | GET `/integrations/ifood-widget/config` | SUPER_ADMIN | Configuração pública persistida ou `config: null` |
 | PATCH `/integrations/ifood-widget/config` | SUPER_ADMIN | `name`, `widgetId`, `enabled`, `revision` |
 | GET `/integrations/ifood-widget` | SUPER_ADMIN | Lojas e estado dos vínculos |
-| PATCH `/:restaurantId/integrations/ifood-widget` | SUPER_ADMIN | `merchantId`, `storeName`, `enabled`, `pdvEnabled` e `revision`. Para remover, envie somente `unlink: true`, `enabled: false` e `revision` |
+| PATCH `/:restaurantId/integrations/ifood-widget` | SUPER_ADMIN | `merchantId`, `storeName`, `enabled`, `pdvEnabled`, `pdvManageAll` e `revision`. Para remover, envie somente `unlink: true`, `enabled: false` e `revision` |
 | GET `/me/ifood-widget` | RESTAURANT_ADMIN | Loja determinada pela sessão validada, vínculo e configuração pública |
 | GET `/me/ifood-orders` | RESTAURANT_ADMIN | Pedidos do vínculo atual. Sem filtros, mantém os últimos 30. Com grupo, devolve página, contadores e ações permitidas. |
-| GET `/me/ifood-orders/:orderId/cancellation-reasons` | RESTAURANT_ADMIN | Motivos retornados pelo iFood para o pedido de teste da loja |
+| GET `/me/ifood-orders/:orderId/cancellation-reasons` | RESTAURANT_ADMIN | Motivos retornados pelo iFood para o pedido autorizado da loja |
 | POST `/me/ifood-orders/:orderId/actions` | RESTAURANT_ADMIN | Envia o comando manual autorizado com `action`, `eventId` e, ao cancelar, `cancellationCode` |
 
 ## Lojista e autorização
@@ -79,7 +79,7 @@ Para voltar à consulta periódica, reative o polling do aplicativo iFood e defi
 
 ### Conferência com a loja e o usuário de teste
 
-1. Use uma aplicação própria autorizada para a loja de teste e ambiente de homologação com banco separado. Em **Administração → Integrações → iFood → Editar vínculo**, confira o UUID do merchant e marque **Habilitar o PDV iFood em homologação**. Se já estiver ativo, mantenha o vínculo. Desativar e reativar inicia uma nova janela de consulta.
+1. Use uma aplicação própria autorizada para a loja de teste e ambiente de homologação com banco separado. Em **Administração → Integrações → iFood → Editar vínculo**, confira o UUID do merchant e marque **Habilitar o PDV iFood em homologação**. Com o PDV ativo, marque **Gerenciar todos os pedidos desta loja pelo PDV** apenas no vínculo da loja de teste para testar pedidos sem a marca de teste. Salve sem desligar o PDV. Desativar e reativar inicia uma nova janela de consulta.
 2. Entre como lojista em **Empresa → Pedidos**. Gere um novo pedido de teste no iFood Developer e procure pelo número em **Para aceitar**. Confira o selo iFood, os itens e o total. A indicação de pedido de teste depende de `test: true` nos detalhes do iFood.
 3. Clique em **Aceitar pedido** no Menu Flow e confira a mudança no Gestor. Em outro pedido, use **Recusar pedido**, selecione um motivo do iFood e confirme. Confira a passagem para **Em andamento**, **Finalizados** ou **Cancelados**. O painel recebe um aviso por socket sem dados do pedido e também atualiza a cada 15 segundos com a página visível, ao recuperar o foco ou a conexão.
 4. Confira as origens **Cardápio digital** (`WEB`) e **IA do WhatsApp** (`AI`) em pedidos criados pelos canais correspondentes. Pedidos de mesa e registros sem origem declarada têm rótulo próprio. A busca por origem considera os cartões carregados. Números iguais em canais distintos continuam separados.
@@ -87,9 +87,16 @@ Para voltar à consulta periódica, reative o polling do aplicativo iFood e defi
 
 A consulta agrupada usa `GET /restaurants/me/ifood-orders` com `group` (`pending`, `in_progress`, `completed`, `cancelled`), `page` e `limit` de até 50 itens por página. O intervalo `start` e `end` em `YYYY-MM-DD` filtra os eventos finais no fuso do estabelecimento. Os pedidos em aberto independem do período.
 
-### Controle de pedidos de teste
+### Permissão de gestão no Menu Flow
 
-Somente o lojista autenticado da loja vinculada pode enviar ações. O backend usa o campo `test` dos detalhes obtidos do iFood. O nome da loja e o nome do cliente não comprovam que o pedido é de teste. Pedidos sem a marcação e registros antigos sem esse campo continuam somente para consulta até um novo evento com detalhes válidos.
+Somente o lojista autenticado da loja vinculada pode enviar comandos. O superadministrador define o alcance da gestão para cada vínculo. Essa permissão é local. A autorização da aplicação no iFood continua obrigatória.
+
+- Com a permissão padrão, o lojista pode gerenciar pedidos identificados pela API do iFood com `test: true`. Se a marcação estiver ausente ou for falsa, o cartão indica **Somente leitura**.
+- Ao marcar **Gerenciar todos os pedidos desta loja pelo PDV** (`pdvManageAll: true`), o superadministrador permite ações em todos os pedidos elegíveis desse Merchant ID, **inclusive pedidos reais**. Durante a homologação, use exclusivamente o UUID da loja de teste exibido no iFood Developer. Nenhum pedido recebe o selo de teste por causa dessa permissão.
+- O controle vale também para pedidos em aberto já recebidos no vínculo atual. Não é preciso recriar o vínculo nem mudar variáveis no Heroku ou no Vercel. Desmarcar a opção devolve a permissão padrão. Trocar o Merchant ID, desativar o PDV ou desfazer o vínculo remove a autorização anterior.
+- O servidor verifica o vínculo, o evento e a etapa antes de enviar o comando. O histórico de auditoria registra as mudanças de permissão e as tentativas de envio. Para conferir, gere um pedido novo e acompanhe a resposta no Gestor e no Menu Flow. Um HTTP 202 do webhook só confirma o recebimento do evento.
+
+### Ações disponíveis por etapa
 
 | Etapa no Menu Flow | Ações manuais no iFood |
 | --- | --- |

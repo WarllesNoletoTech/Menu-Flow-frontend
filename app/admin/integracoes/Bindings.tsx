@@ -93,6 +93,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
               <td className="space-y-1 text-xs text-text-secondary xl:p-3">
                 <div><BindingStatus store={store} config={config} /></div>
                 <p>PDV · {store.pdvEnabled ? store.pdvConfigured ? 'Em homologação' : 'Servidor pendente' : 'Desativado'}</p>
+                {store.pdvEnabled && <p>Gestão · {store.pdvManageAll ? 'Todos os pedidos' : 'Somente testes identificados'}</p>}
                 <p>Rappidex · {local === undefined ? 'Indisponível' : local ? 'Habilitada localmente' : 'Desativada localmente'}</p>
                 <p>Alteração · {store.updatedAt ? dateTime.format(new Date(store.updatedAt)) : 'Sem registro'}</p>
               </td>
@@ -149,6 +150,7 @@ function BindingDialog({ action, available, saved, close, reload }: {
   const [storeName, setStoreName] = useState(initial?.storeName ?? '');
   const [merchantId, setMerchantId] = useState(initial?.merchantId ?? '');
   const [pdvEnabled, setPdvEnabled] = useState(initial?.pdvEnabled ?? false);
+  const [pdvManageAll, setPdvManageAll] = useState(initial?.pdvManageAll ?? false);
   const [enabled, setEnabled] = useState(initial?.enabled ?? false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -163,7 +165,7 @@ function BindingDialog({ action, available, saved, close, reload }: {
     setBusy(true);
     setError('');
     try {
-      const change = unlink ? { enabled: false, unlink: true } : { enabled, pdvEnabled, merchantId: merchantId.trim(), storeName: storeName.trim() };
+      const change = unlink ? { enabled: false, unlink: true } : { enabled, pdvEnabled, pdvManageAll: pdvEnabled && pdvManageAll, merchantId: merchantId.trim(), storeName: storeName.trim() };
       const result = await request<Binding>('/restaurants/' + selected.restaurantId + '/integrations/ifood-widget', {
         method: 'PATCH', body: JSON.stringify({ ...change, revision: selected.revision }),
       });
@@ -181,10 +183,10 @@ function BindingDialog({ action, available, saved, close, reload }: {
         </div> : <>
           <label className="block font-semibold">Buscar loja sem vínculo
             <input className="field font-normal" type="search" value={query} placeholder="Nome, cidade ou ID"
-              onChange={e => { setQuery(e.target.value); setId(''); }} />
+              onChange={e => { setQuery(e.target.value); setId(''); setPdvManageAll(false); }} />
           </label>
           <label className="block font-semibold">Estabelecimento Menu Flow
-            <select className="field font-normal" required value={id} onChange={e => setId(e.target.value)}>
+            <select className="field font-normal" required value={id} onChange={e => { setId(e.target.value); setPdvManageAll(false); }}>
               <option value="">{options.length ? 'Selecione a loja' : 'Nenhuma loja encontrada'}</option>
               {options.map(store => <option key={store.restaurantId} value={store.restaurantId}>{store.name} · {location(store)} · {store.restaurantId}</option>)}
             </select>
@@ -197,17 +199,26 @@ function BindingDialog({ action, available, saved, close, reload }: {
           </label>
           <label className="block font-semibold">Merchant ID iFood
             <input className="field font-mono font-normal" required value={merchantId} autoComplete="off" spellCheck={false}
-              placeholder="UUID da loja no iFood" onChange={e => { setMerchantId(e.target.value); setPdvEnabled(false); }} />
+              placeholder="UUID da loja no iFood" onChange={e => { setMerchantId(e.target.value); setPdvEnabled(false); setPdvManageAll(false); }} />
           </label>
           {merchantId && !valid && <p role="alert" className="text-danger">Informe um Merchant ID no formato UUID.</p>}
           <label className="flex min-h-11 items-center gap-2 font-semibold">
             <input type="checkbox" className="size-5" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Widget habilitado nesta loja
           </label>
           <label className="flex min-h-11 items-center gap-2 font-semibold">
-            <input type="checkbox" className="size-5 shrink-0" checked={pdvEnabled} onChange={e => setPdvEnabled(e.target.checked)} />
+            <input type="checkbox" className="size-5 shrink-0" checked={pdvEnabled} onChange={e => { setPdvEnabled(e.target.checked); setPdvManageAll(false); }} />
             Habilitar o PDV iFood em homologação
           </label>
-          <p className="text-xs text-text-secondary">O lojista poderá controlar pedidos identificados pelo iFood como teste. Os demais ficam disponíveis apenas para consulta.</p>
+          {pdvEnabled && <div className="rounded-xl border border-border bg-background p-3">
+            <label className="flex min-h-11 items-center gap-2 font-semibold">
+              <input type="checkbox" className="size-5 shrink-0" checked={pdvManageAll} disabled={!valid || !selected}
+                aria-describedby="pdv-permission" onChange={e => setPdvManageAll(e.target.checked)} />
+              Gerenciar todos os pedidos desta loja pelo PDV
+            </label>
+            <p id="pdv-permission" className="mt-1 text-xs leading-relaxed text-text-secondary">
+              Por padrão, só pedidos marcados como teste pelo iFood permitem ações. Ao marcar, o lojista poderá aceitar, preparar e solicitar cancelamento de qualquer pedido deste vínculo, inclusive pedidos reais. Para homologação, confira se o UUID é da loja de teste.
+            </p>
+          </div>}
           <p className="leading-relaxed text-text-secondary">Confira o ID em Minha loja → Loja no Portal do Parceiro. Este vínculo usa uma loja existente. O lojista autoriza o acesso no widget oficial do iFood.</p>
         </>}
         {error && <div role="alert" className="space-y-2 text-danger"><p>{error}</p>

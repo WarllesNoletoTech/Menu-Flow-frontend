@@ -4,7 +4,7 @@ import { resolveWidget, type WidgetConfig } from '../../../lib/ifood-widget';
 import type { RappidexStore } from './RappidexPanel';
 
 export type Binding = {
-  pdvEnabled: boolean; pdvConfigured: boolean;
+  pdvEnabled: boolean; pdvConfigured: boolean; pdvManageAll: boolean;
   restaurantId: string; merchantId: string; storeName: string; enabled: boolean; revision: number; updatedAt: string | null;
 };
 export type Store = Binding & { name: string; city: string; state: string };

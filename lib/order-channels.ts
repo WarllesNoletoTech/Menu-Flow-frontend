@@ -1,7 +1,7 @@
 export type OrderCounts = { pending: number; inProgress: number; completed: number; cancelled: number };
 export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch' | 'requestCancellation';
 export type IfoodSummary = {
-  eventId: string; actions: IfoodAction[]; waiting: boolean; orderType?: string; deliveredBy?: string;
+  eventId: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
   orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean;
   items: { name: string; quantity: number }[];
 };
