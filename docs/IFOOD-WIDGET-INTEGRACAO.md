@@ -53,7 +53,8 @@ Em **Heroku → aplicativo da API → Settings → Config Vars**, configure some
 | `IFOOD_PDV_ENABLED` | `false` por padrão. Mude para `true` apenas no ambiente de homologação com as lojas de teste autorizadas. |
 | `IFOOD_EVENT_MODE` | `polling` por padrão. Escolha `webhook` ao configurar o envio de eventos no iFood. Um valor inválido desativa o PDV. |
 | `IFOOD_CLIENT_ID` | Client ID da aplicação PDV centralizada do Menu Flow |
-| `IFOOD_CLIENT_SECRET` | Client Secret da mesma aplicação, mantido no Heroku |
+| `IFOOD_CLIENT_SECRET` | Client Secret OAuth da aplicação PDV, mantido no Heroku |
+| `IFOOD_WEBHOOK_SECRET` | Opcional. Informe o `clientSecret` da tela de webhook se for diferente do segredo OAuth. Quando preenchido, somente ele valida assinaturas. |
 
 Nenhuma variável nova é necessária no Vercel. Não use o prefixo `NEXT_PUBLIC_` em credenciais. O backend obtém e renova o token.
 
@@ -66,7 +67,11 @@ Nenhuma variável nova é necessária no Vercel. Não use o prefixo `NEXT_PUBLIC
 POST https://menuflow-4b754a422fe3.herokuapp.com/integrations/ifood/webhook
 ```
 
-O webhook exige JSON e a assinatura hexadecimal `X-IFood-Signature` calculada com HMAC-SHA256 sobre os bytes recebidos e o Client Secret do aplicativo. Não inclua credenciais na URL. O evento `KEEPALIVE` retorna somente os Merchant IDs solicitados com loja ativa e consulta habilitada. A rota rejeita assinatura inválida com 401, evento de pedido malformado com 400 e indisponibilidade ou modo inativo com 503. Abrir a URL pelo navegador não valida o webhook.
+No iFood Developer, clique em **Testar conexão**. Acessar a URL no navegador faz um GET informativo. O teste real envia um POST com JSON e assinatura hexadecimal `X-IFood-Signature`, calculada com HMAC-SHA256 sobre o corpo original. O backend usa `IFOOD_WEBHOOK_SECRET` quando preenchido e `IFOOD_CLIENT_SECRET` nos demais casos. Nunca envie o segredo em URLs, capturas de tela ou logs. Em caso de exposição, renove a credencial e atualize o Heroku.
+
+O `KEEPALIVE` geral assinado recebe HTTP 202 sem corpo quando não há lista de lojas. Com uma lista de `merchantIds`, o servidor responde somente com os IDs solicitados que correspondem a lojas ativas com PDV habilitado. Nenhum desses testes cria pedidos.
+
+Se houver falha, confira no log do Heroku a linha `method=POST path="/integrations/ifood/webhook"` no horário do teste. O status 400 indica corpo inválido, 401 indica assinatura ausente ou divergente e 503 indica modo inativo, configuração incompleta ou indisponibilidade. Confirme a URL completa em caso de 404.
 
 O HTTP 202 confirma o recebimento técnico. Para pedidos elegíveis, a resposta aguarda a persistência da referência do evento. Eventos fora do vínculo, anteriores à ativação ou sem status suportado são ignorados. A fila usa Merchant ID e ID do evento para deduplicação. O servidor tenta buscar os detalhes até dez vezes, com intervalos crescentes. Após sucesso, revogação ou esgotamento das tentativas, as referências expiram em sete dias. Confira os avisos de falha nos logs do Heroku. O servidor confere o vínculo e o merchant dos detalhes antes de salvar o resumo pelo par Merchant ID e ID do pedido.
 
