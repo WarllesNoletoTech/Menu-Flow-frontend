@@ -2,6 +2,7 @@
 import { ArrowLeft, Bot, Headset, MessagesSquare, Send, Settings2, UserRound } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isChatNearBottom } from '../../../lib/chat-scroll';
+import { mergeWhatsAppHistory } from '../../../lib/whatsapp-history';
 import { RequestSequencer } from '../../../lib/request-sequencer';
 import WhatsappAiPreferences from '../../../components/empresa/WhatsappAiPreferences';
 import { AiRecovery } from '../../../components/empresa/WhatsappAiCommercial';
@@ -12,7 +13,7 @@ type GreetingConfig = {greetingMenuLimit:number;greetingMenus:GreetingMenuFile[]
 type Settings = Partial<GreetingConfig> & { defaultMessages?:{greeting:string;deliveryText:string;handoffText:string}; aiEnabled?:boolean; aiReady?:boolean; aiOrderPilot?:boolean; connected: boolean; serverReady: boolean; enabled: boolean; displayPhone: string; greeting: string; greetingMenuType?:'none'|'image'|'document'; greetingMenuUrl?:string; deliveryText: string; handoffText: string; menuUrl: string; lastError: string; lastReceivedAt?: string };
 type Conversation = { _id: string; customerPhone: string; customerName: string; human: boolean; handoffRequestedAt?: string; optedOut: boolean; lastText: string; lastIncomingAt?: string; sessionClosedAt?:string; sessionClosedReason?:string };
 type Message = { _id: string; direction: string; text: string; status: string; error?: string; source?: string; createdAt: string; mediaKind?:string; transcriptionStatus?:string; audioSeconds?:number; aiQualityEvents?:string[] };
-type History = { assignedElsewhere?: boolean; needsOperator?: boolean; conversation: Conversation; canReply: boolean; messages: Message[] };
+type History = { assignedElsewhere?: boolean; needsOperator?: boolean; conversation: Conversation; canReply: boolean; messages: Message[]; incremental?: boolean; cursor?: string };
 const qualityLabels:Record<string,string>={CLARIFICATION:'Esclarecimento',CART_COMPLAINT:'Correção solicitada',CART_EDIT:'Alteração de carrinho',CONFIRMATION_REVIEW:'Revisão de confirmação',FALLBACK:'Contingência',ADDON_CLARIFICATION:'Dúvida de adicional'};
 const sourceLabels: Record<string,string> = {AI:'IA',RULE:'Robô convencional / regra',FALLBACK:'Resposta de contingência',MANUAL:'Atendimento humano'};
 const statusLabels: Record<string,string> = { pending:'Na fila', sending:'Enviando', sent:'Enviada à Meta', delivered:'Entregue', read:'Lida', failed:'Falhou', unknown:'Envio sem confirmação', cancelled:'Cancelada', received:'Recebida' };
@@ -31,6 +32,8 @@ export default function WhatsappPage() {
   const historyRequests = useRef(new RequestSequencer());
   const listLoading = useRef<number|null>(null);
   const historyLoading = useRef<{cid:string;sequence:number}|null>(null);
+  const historyCursor = useRef<{cid:string;cursor:string}|null>(null);
+  const activeTab = useRef(tab);activeTab.current=tab;
   const attendanceMutation = useRef('');
   const messageViewport = useRef<HTMLDivElement|null>(null);
   const threadViewport = useRef<HTMLDivElement|null>(null);
@@ -68,23 +71,42 @@ export default function WhatsappPage() {
   const loadHistory = useCallback(async (cid:string) => {
     const sequence=historyRequests.current.begin();
     historyLoading.current={cid,sequence};
+    const since=historyCursor.current?.cid===cid?historyCursor.current.cursor:undefined;
     try {
-      const result=await request<History>(`/whatsapp/conversations/${cid}`,{cache:'no-store'});
-      if(active.current===cid&&historyRequests.current.isCurrent(sequence))setHistory(result);
+      const path=`/whatsapp/conversations/${cid}`+(since?`?since=${encodeURIComponent(since)}`:'');
+      const result=await request<History>(path,{cache:'no-store'});
+      if(active.current===cid&&historyRequests.current.isCurrent(sequence)){
+        setHistory(current=>{
+          if(!result.incremental||!current||current.conversation._id!==cid)return result;
+          const previous=current.conversation,updated=result.conversation;
+          const unchanged=result.messages.length===0 &&
+            previous.lastIncomingAt===updated.lastIncomingAt && previous.lastText===updated.lastText &&
+            previous.customerName===updated.customerName && previous.human===updated.human &&
+            previous.optedOut===updated.optedOut && previous.handoffRequestedAt===updated.handoffRequestedAt &&
+            previous.sessionClosedAt===updated.sessionClosedAt &&
+            current.canReply===result.canReply && current.assignedElsewhere===result.assignedElsewhere &&
+            current.needsOperator===result.needsOperator;
+          if(unchanged)return current;
+          return {...result,messages:mergeWhatsAppHistory(current.messages,result.messages)};
+        });
+        historyCursor.current=result.cursor?{cid,cursor:result.cursor}:null;
+      }
     } catch(e) { if(active.current===cid&&historyRequests.current.isCurrent(sequence))setError(e instanceof Error?e.message:'Não foi possível carregar a conversa.'); }
     finally { if(historyLoading.current?.sequence===sequence)historyLoading.current=null; }
   },[request]);
   useEffect(() => { let cancelled=false; void request<Settings>('/whatsapp/settings',{cache:'no-store'}).then(v=>{if(!cancelled)setSettings(v)}).catch(e=>{if(!cancelled)setError(e.message)}); return()=>{cancelled=true}; },[request]);
   useEffect(() => {
-    const refresh=()=>{if(!attendanceMutation.current&&listLoading.current===null)void loadList();};
+    const refresh=()=>{if(document.visibilityState==='visible'&&activeTab.current==='inbox'&&!attendanceMutation.current&&listLoading.current===null)void loadList();};
     refresh();const timer=setInterval(refresh,10000);
-    return()=>{listRequests.current.invalidate();listLoading.current=null;clearInterval(timer);};
+    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    return()=>{listRequests.current.invalidate();listLoading.current=null;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
   },[loadList]);
   useEffect(() => {
-    active.current=selected;historyRequests.current.invalidate();setHistory(null);setReply('');requestId.current='';if(!selected)return;
-    const refresh=()=>{if(attendanceMutation.current!==selected&&historyLoading.current?.cid!==selected)void loadHistory(selected);};
-    refresh();const timer=setInterval(refresh,5000);
-    return()=>{historyRequests.current.invalidate();historyLoading.current=null;clearInterval(timer);};
+    active.current=selected;historyRequests.current.invalidate();historyCursor.current=null;setHistory(null);setReply('');requestId.current='';if(!selected)return;
+    const refresh=()=>{if(document.visibilityState==='visible'&&activeTab.current==='inbox'&&attendanceMutation.current!==selected&&historyLoading.current?.cid!==selected)void loadHistory(selected);};
+    refresh();const timer=setInterval(refresh,2500);
+    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    return()=>{historyRequests.current.invalidate();historyLoading.current=null;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
   },[loadHistory,selected]);
   async function save(e: FormEvent) {
     e.preventDefault(); if(!settings||busy)return;setBusy(true);setError('');setNotice('');
