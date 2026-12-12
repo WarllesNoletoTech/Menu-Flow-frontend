@@ -106,13 +106,24 @@ Somente o lojista autenticado da loja vinculada pode enviar comandos. O superadm
 | Recebido | Aceitar (`confirm`) ou solicitar cancelamento com motivo |
 | Confirmado | Iniciar preparo (`startPreparation`) ou solicitar cancelamento |
 | Em preparo | **Marcar como pronto** (`readyToPickup`) para entrega própria, entrega iFood ou retirada. Também é possível solicitar cancelamento. |
-| Pronto | Para entrega própria, usar **Saiu para entrega** (`dispatch`) somente após a coleta. Na entrega iFood, acompanhar os eventos. |
+| Pronto | Em entrega própria com saída manual disponível, usar **Saiu para entrega** (`dispatch`) somente após a coleta. Se a Rappidex acompanha a entrega aceita pelo PDV, aguardar a atualização da coleta. Na entrega iFood, acompanhar os eventos. |
 | Pronto para retirada | Aguardar o cliente. A retirada não aciona um entregador. |
 | Saiu para entrega, concluído ou cancelado | Acompanhar os eventos do iFood |
 
 **Coleta e iFood Logistics**
 
-Ao marcar como pronto, o Menu Flow envia o aviso ao iFood para o UUID original e aguarda o evento `READY_TO_PICKUP`. Quando a Rappidex já recebe o pedido pelo Logistics, o Menu Flow não cria outra entrega nem usa o endpoint de liberação de pedidos nativos. A atribuição de entregador depende do operador logístico. O evento de pronto não confirma essa atribuição.
+Para entrega própria recebida via iFood Logistics, vincule a mesma empresa da Rappidex ao ID do restaurante Menu Flow e ao UUID do merchant iFood. Ative as duas integrações na Rappidex. O nome da loja não define a origem do pedido.
+
+- **Aceite pelo Menu Flow.** A Rappidex importa a corrida em **Aguardando liberação**. O PDV envia `readyToPickup` ao marcar **Pronto**. O servidor solicita a liberação da mesma corrida para **Livres** somente depois do aceite e do aviso de pronto enviados com sucesso pelo PDV e do evento `READY_TO_PICKUP` do iFood. A liberação não atribui um entregador e não registra saída.
+- **Aceite pelo Gestor.** A Rappidex mantém a configuração da loja. O Menu Flow apenas consulta a corrida, mesmo que o aviso de pronto seja feito depois pelo PDV. Pedidos em andamento anteriores à atualização não recebem um aceite retroativo.
+- **Entrega iFood ou retirada.** O PDV avisa o iFood. A coleta parceira é coordenada pelo iFood. Não há liberação na Rappidex.
+- **Acompanhamento.** Os cartões do lojista e do administrador exibem a etapa da Rappidex separada do status oficial do iFood. O servidor consulta a corrida ativa em intervalos de cerca de 10 a 13 segundos em condições normais. Alterações rápidas podem aparecer juntas. A consulta termina na finalização ou no cancelamento da entrega, 30 minutos após o encerramento no iFood ou após 24 horas sem eventos. Os pedidos de cardápio digital e IA do WhatsApp continuam pelo retorno autenticado `POST /integrations/rappidex/status`.
+
+**Configuração dos servidores**
+
+Use `RAPPIDEX_API_URL` e `RAPPIDEX_INTEGRATION_SECRET` no backend Menu Flow. Use `MENUFLOW_API_URL` e `MENUFLOW_INTEGRATION_SECRET` no backend Rappidex. As URLs apontam aos respectivos servidores de destino e os segredos precisam coincidir. Não há variável nova para a Vercel. As rotas internas `POST /integrations/rappidex/ifood/origin` no Menu Flow e `POST /api/integrations/menuflow/ifood/sync` na Rappidex usam essa autenticação. O webhook cadastrado no iFood continua igual.
+
+Se **Sem tempo de preparo** estiver ativo, a Rappidex consulta a origem no Menu Flow antes de aplicar a preferência da loja. Se a consulta falhar ou o aceite ainda não estiver confirmado, a preferência original prevalece e a corrida pode ir direto para Livres. Para manter a espera mesmo durante indisponibilidade, deixe essa opção desligada na loja de teste. Isso também afeta os pedidos do Gestor nessa loja.
 
 Na homologação, use pedidos de teste com entrega própria e entrega iFood. Confira o aviso no Gestor e se a coleta foi liberada uma única vez no operador responsável. Se o iFood recusar o aviso ou se o Logistics não liberar a corrida existente, verifique o pedido no Gestor e na Rappidex antes de prosseguir. Não informe a saída para tentar chamar o entregador.
 

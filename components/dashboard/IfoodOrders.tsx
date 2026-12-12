@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, StatusBadge } from '../ui/dashboard';
 import { refreshOrders } from './useOrderFeed';
-import type { IfoodAction, IfoodSummary } from '../../lib/order-channels';
+import { rappidexStatusLabel, type IfoodAction, type IfoodSummary } from '../../lib/order-channels';
 
 const price = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -38,8 +38,14 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
         {order.orderType === 'DELIVERY' && <span>{order.deliveredBy === 'IFOOD' ? 'Entrega iFood' :
           order.deliveredBy === 'MERCHANT' ? 'Entrega própria' : 'Entrega'}</span>}
       </div>
+      {order.rappidexStatus && <div className="flex flex-wrap items-center gap-2">
+        <strong>Rappidex</strong>
+        <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : order.rappidexStatus === 'FINALIZADO' ? 'success' : 'info'}>
+          {order.rappidexStatus === 'PENDENTE' ? 'Livres · Aguardando motoboy' : rappidexStatusLabel[order.rappidexStatus] || order.rappidexStatus}
+        </StatusBadge>
+      </div>}
       {ready && order.deliveredBy === 'IFOOD' && <p>Acompanhe a coleta pelo iFood.</p>}
-      {ready && manageable && order.deliveredBy === 'MERCHANT' && <p>Informe a saída somente quando o entregador retirar o pedido.</p>}
+      {ready && manageable && order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' && <p>Informe a saída somente quando o entregador retirar o pedido.</p>}
       {manageable ? <IfoodControls key={order.eventId} order={order} /> :
         !order.restaurantName && pending && <p>Use o Gestor do iFood para este pedido. Para liberar ações pelo PDV, peça à administração que confira a permissão em Integrações → iFood → Editar vínculo.</p>}
     </footer>

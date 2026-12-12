@@ -15,7 +15,7 @@ import { useOrderSocket } from '../../lib/order-socket';
 import { DevelopmentFeeRow } from '../DevelopmentFeeRow';
 import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, StatusBadge } from '../ui/dashboard';
-import { combinedCounts, mergeOrders, orderOrigin, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
+import { combinedCounts, mergeOrders, orderOrigin, rappidexStatusLabel, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
 import { IfoodOrderCard } from './IfoodOrders';
 import { useDashboard } from './DashboardContext';
 
@@ -58,14 +58,6 @@ const itemTotalCents = (item:Order['items'][number]) => {
   const unitPriceCents = item.unitPriceCents ?? Math.round((item.unitPrice ?? 0) * 100);
   const addonsCents = (item.addons ?? []).reduce((sum,addon)=>sum+(addon.priceCents ?? Math.round((addon.price ?? 0) * 100)),0);
   return Math.max(0,item.quantity) * (unitPriceCents + addonsCents);
-};
-const rappidexStatusLabel:Record<string,string>={
-  AGUARDANDO_LIBERACAO:'Aguardando liberação',PENDENTE:'Aguardando motoboy',
-  ACAMINHO:'Motoboy indo até o estabelecimento',
-  CHEGOU_ESTABELECIMENTO:'Motoboy chegou ao estabelecimento',
-  COLETADO:'Motoboy a caminho do cliente',
-  CHEGOU_DESTINO:'Motoboy chegou ao destino',
-  AGUARDANDO_CODIGO:'Aguardando código de entrega',FINALIZADO:'Entrega concluída',CANCELADO:'Entrega cancelada',
 };
 const rappidexAssignedStatuses=new Set(['ACAMINHO','CHEGOU_ESTABELECIMENTO','COLETADO','CHEGOU_DESTINO','AGUARDANDO_CODIGO']);
 const rappidexVisibleStatuses=new Set([...rappidexAssignedStatuses,'FINALIZADO','CANCELADO']);

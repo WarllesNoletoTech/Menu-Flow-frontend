@@ -1,7 +1,7 @@
 export type OrderCounts = { pending: number; inProgress: number; completed: number; cancelled: number };
 export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch' | 'requestCancellation';
 export type IfoodSummary = {
-  restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
+  rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
   orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean;
   items: { name: string; quantity: number }[];
 };
@@ -30,3 +30,12 @@ export function mergeOrders<T extends { createdAt: string }>(own: T[], external:
     kind: 'ifood' as const, order, time: Date.parse(order.placedAt),
   }))].sort((a, b) => b.time - a.time);
 }
+
+export const rappidexStatusLabel:Record<string,string>={
+  AGUARDANDO_LIBERACAO:'Aguardando liberação',PENDENTE:'Aguardando motoboy',
+  ACAMINHO:'Motoboy indo até o estabelecimento',
+  CHEGOU_ESTABELECIMENTO:'Motoboy chegou ao estabelecimento',
+  COLETADO:'Motoboy a caminho do cliente',
+  CHEGOU_DESTINO:'Motoboy chegou ao destino',
+  AGUARDANDO_CODIGO:'Aguardando código de entrega',FINALIZADO:'Entrega concluída',CANCELADO:'Entrega cancelada',
+};
