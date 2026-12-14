@@ -32,9 +32,9 @@ const NAV_GROUPS: Record<Role, Array<{ title: string; routes: string[] }>> = {
     { title: 'Configuração', routes: ['/admin/banners', '/admin/tipos-estabelecimento', '/admin/conta', '/'] },
   ],
   RESTAURANT_ADMIN: [
-    { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/ifood', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
+    { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
     { title: 'Gestão', routes: ['/empresa/cardapio', '/empresa/funcionarios', '/empresa/clientes', '/empresa/marketing', '/empresa/estoque', '/empresa/despesas', '/empresa/alertas', '/empresa/faturamento', '/empresa/assinatura'] },
-    { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
+    { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/integracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
   ],
   EMPLOYEE: [
     { title: 'Operação', routes: ['/funcionario', '/funcionario/mesas', '/funcionario/pedidos'] },

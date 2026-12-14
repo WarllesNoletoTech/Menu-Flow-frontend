@@ -3,7 +3,6 @@
 import { Clock3 } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
-import { IfoodSettings } from '../../../components/empresa/IfoodWidgetOverlay';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { EmptyState, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { developmentFeeModeLabels, formatDevelopmentFee } from '../../../lib/development-fee';
@@ -136,7 +135,9 @@ export default function Page() {
       </div>
     </div>
 
-    <IfoodSettings />
+    <Panel title="Integrações" description="Consulte a conexão e a autorização das plataformas integradas à sua loja.">
+      <Link href="/empresa/integracoes" className="mf-button">Acessar integrações</Link>
+    </Panel>
     <Panel title="Cobertura de entrega" description="A cobertura define a taxa. O cliente informa o bairro ao finalizar o pedido.">
       {form.deliveryEnabled && !operations.deliveryZones.some(item => item.active) && <p role="alert" className="mb-4 rounded-lg bg-warning/10 p-3 text-sm font-semibold text-warning">Cadastre e ative uma regra de entrega para disponibilizar essa opção.</p>}
       <fieldset>

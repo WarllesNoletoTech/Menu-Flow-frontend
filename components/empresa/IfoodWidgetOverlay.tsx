@@ -90,8 +90,8 @@ export function IfoodWidgetOverlay({ children }: { children: ReactNode }) {
   const retry = () => { setData(undefined); setAttempt(value => value + 1); };
   const state = { data: verified, error: authError || error || runtimeError, retry };
   return <Context.Provider value={state}>
-    {runtimeError && pathname !== '/empresa/configuracoes' &&
-      <p role="alert" className="mf-card mb-3 p-3 text-sm">{runtimeError} <a className="font-bold underline" href="/empresa/configuracoes">Ver configuração</a></p>}
+    {runtimeError && pathname !== '/empresa/integracoes' &&
+      <p role="alert" className="mf-card mb-3 p-3 text-sm">{runtimeError} <a className="font-bold underline" href="/empresa/integracoes">Ver integração</a></p>}
     {params && !runtimeError && <IfoodLauncherMark />}
     {children}
   </Context.Provider>;
