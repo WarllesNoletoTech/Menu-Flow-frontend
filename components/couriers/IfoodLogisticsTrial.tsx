@@ -69,7 +69,7 @@ export function IfoodLogisticsTrial({request,driver=false}:{request:Request;driv
   const load=useCallback(async()=>{try{setData(await request<Result>(path));setError('');}
     catch(e){setError(e instanceof Error?e.message:'Não foi possível consultar Logistics.');}},[request]);
   useEffect(()=>{void load();const timer=setInterval(()=>{if(!document.hidden)void load();},10000);return()=>clearInterval(timer);},[load]);
-  if(!data?.enabled&&driver)return null;
+  if(!data?.enabled)return null; // legacy sessions only; normal orders use JobCard
   return <Panel title="iFood Logistics · Homologação">
     {!data?.enabled?<p className="text-sm">{error||'Nenhuma sessão ativa para esta loja. Solicite ao administrador geral a ativação em Integrações → iFood Logistics.'}</p>:<>
       <p className="text-sm">Ambiente exclusivo de homologação. Não faça entregas físicas. Não há repasses ou notificações reais.</p>

@@ -71,8 +71,14 @@ export function JobCard({
     phone = d?.phone?.replace(/\D/g, '') || '',
     tel = phone.length < 12 ? '55' + phone : phone;
   const amount = manual ? { manual: Math.round(100 * Number(manual)) } : {};
-  const next = steps[j.stage];
-  const needsCode = j.stage === 'ARRIVED' && j.code;
+  const logisticSteps:Record<number,[string,string]>={0:['LOGISTICS_ASSIGN','Confirmar atribuição no iFood'],
+    1:['GOING_ORIGIN','Indo ao estabelecimento'],2:['AT_ORIGIN','Cheguei ao estabelecimento'],
+    3:['PICKED','Retirei o pedido / sair para entrega'],4:['ARRIVED','Cheguei ao destino'],5:['DONE','Validar código de entrega']};
+  const next = j.logistics&&j.stage!=='FREE'
+    ? (!j.closed&&j.stage!=='WAITING'&&!j.logistics.pending&&(j.logistics.step!==5||j.logistics.codeRequested)?logisticSteps[j.logistics.step]:undefined)
+    :steps[j.stage];
+  const needsCode = j.stage === 'ARRIVED' && (j.logistics?j.logistics.codeRequested:j.code);
+  const retryBlocked=!!(j.logistics?.retryAt&&Date.parse(j.logistics.retryAt)>Date.now());
   const candidates = data.people.filter((p) => p.active && p.available && p.count < p.limit && p.id !== j.driver);
   const closed = !!j.closed;
   return (
@@ -86,7 +92,7 @@ export function JobCard({
         </StatusBadge>
       </header>
       <p className="text-xs font-semibold text-text-secondary">
-        {origin[j.source] || j.source} · {when(j.closed || j.ready)}
+        {origin[j.source] || j.source} · {when(j.closed || j.ready)}{j.logistics?' · Logistics':''}{j.test?' · Pedido oficial de teste':''}
       </p>
       <div className="flex items-start gap-2">
         <Store size={17} className="mt-0.5 shrink-0" />
@@ -95,13 +101,13 @@ export function JobCard({
           <p>{data.pickup}</p>
         </div>
       </div>
-      {driver && !closed && ['FREE', 'ASSIGNED'].includes(j.stage) && data.pickup && (
+      {driver && !closed && !j.test && ['FREE', 'ASSIGNED'].includes(j.stage) && data.pickup && (
         <MapLinks address={data.pickup} />
       )}
       <div className="rounded-xl bg-background p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
           <span>{j.neighborhood || 'Destino'}</span>
-          <span className="text-success">{j.price == null ? 'A definir' : money(j.price)} por entrega</span>
+          <span className="text-success">{j.test?'Teste · sem repasse':(j.price == null ? 'A definir' : money(j.price))+' por entrega'}</span>
         </div>
         {!driver && (
           <p>
@@ -122,8 +128,8 @@ export function JobCard({
               · {d.collect == null ? 'Conferir pagamento' : d.collect ? 'Cobrar ' + money(d.collect) : 'Pago'}
               {d.change ? ' · Troco para ' + money(d.change) : ''}
             </p>
-            <MapLinks address={d.address} mapUrl={d.mapUrl} />
-            {phone && (
+            {!j.test&&<MapLinks address={d.address} mapUrl={d.mapUrl} />}
+            {phone && !j.test && (
               <div className="flex flex-wrap gap-2">
                 <a className="mf-button" href={'tel:+' + tel}>
                   <Phone size={15} /> Ligar
@@ -142,6 +148,9 @@ export function JobCard({
           {j.issue} {j.error}
         </div>
       )}
+      {j.logistics?.pending&& !closed&&<p role="status" className="text-text-secondary">Aguardando confirmação oficial do iFood: {j.logistics.pending}</p>}
+      {j.logistics?.step===5&&!j.logistics.codeRequested&&!closed&&<p role="status">Aguardando código solicitado ou conclusão oficial do iFood.</p>}
+      {j.logistics?.verified&&!closed&&<p role="status" className="text-success">Código verificado. Aguardando conclusão do iFood.</p>}
       {driver && next && (
         <form
           onSubmit={(e) => {
@@ -158,13 +167,14 @@ export function JobCard({
                 required
                 autoComplete="off"
                 inputMode="numeric"
-                pattern="[0-9]{6}"
+                pattern={j.logistics?'[0-9]{1,10}':'[0-9]{6}'}
+                maxLength={j.logistics?10:6}
                 value={code}
                 onChange={(e) => enter(e.target.value)}
               />
             </label>
           )}
-          <button disabled={busy || !!j.error} className="mf-button mf-button--primary min-h-12 w-full">
+          <button disabled={busy || !!j.logistics?.pending || retryBlocked || (!j.logistics&&!!j.error)} className="mf-button mf-button--primary min-h-12 w-full">
             {next[1]} <ChevronRight size={18} />
           </button>
         </form>
@@ -190,7 +200,7 @@ export function JobCard({
       )}
       {!driver && (
         <>
-          {['WAITING', 'FREE', 'ASSIGNED'].includes(j.stage) && data.config?.mode === 'OWN' && (
+          {['WAITING', 'FREE', 'ASSIGNED'].includes(j.stage) && data.config?.mode === 'OWN' && (!j.logistics||!j.driver) && (
             <div className="space-y-2">
               <label>
                 Repasse manual (R$, se aplicável)
@@ -238,7 +248,7 @@ export function JobCard({
               </div>
             </div>
           )}
-          {j.error && j.source === 'IFOOD' && (
+          {j.error && j.source === 'IFOOD' && !j.logistics && (
             <button
               className="mf-button"
               disabled={busy}

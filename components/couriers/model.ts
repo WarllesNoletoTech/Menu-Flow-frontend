@@ -27,6 +27,8 @@ export type Job = {
   issue?: string;
   error?: string;
   code?: boolean;
+  test?:boolean;
+  logistics?:{step:number;pending?:string;pendingAt?:string;codeRequested:boolean;retryAt?:string;verified:boolean};
   destination?: {
     address: string;
     mapUrl?: string;

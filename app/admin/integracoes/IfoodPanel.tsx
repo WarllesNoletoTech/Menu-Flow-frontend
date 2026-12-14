@@ -5,7 +5,6 @@ import { ErrorState, LoadingState, Panel, StatusBadge } from '../../../component
 import { environmentWidgetId, validUuid, type WidgetConfig } from '../../../lib/ifood-widget';
 import { configPath, type Integrations } from './useIntegrationData';
 import { Bindings } from './Bindings';
-import { IfoodLogisticsSessionPanel } from './IfoodLogisticsSessionPanel';
 import { IfoodConnectivityPanel } from '../../../components/empresa/IfoodConnectivityPanel';
 
 export function WidgetStatus({ config }: { config: WidgetConfig }) {
@@ -21,13 +20,10 @@ export function IfoodPanel({ data }: { data: Integrations }) {
   const linked = stores.data?.filter(s => validUuid(s.merchantId)) ?? [];
   const store = linked.find(s => s.restaurantId === selected);
   return <div className="space-y-5">
-    {global.error ? <ErrorState description={global.error} retry={global.retry} /> : config
-      ? <WidgetForm config={config} resource={global} /> : <LoadingState label="Carregando widget" />}
     {stores.error ? <ErrorState description={stores.error} retry={stores.retry} /> : stores.data
       ? <Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config} />
       : <LoadingState label="Carregando estabelecimentos" />}
-    <IfoodLogisticsSessionPanel />
-    <Panel title="Diagnóstico para homologação PDV">
+    <Panel title="Diagnóstico iFood PDV">
       <label className="block text-sm font-semibold">Estabelecimento vinculado
         <select className="field" value={store?.restaurantId ?? ''} onChange={e => setSelected(e.target.value)}>
           <option value="">Selecione a loja</option>
@@ -37,12 +33,20 @@ export function IfoodPanel({ data }: { data: Integrations }) {
     </Panel>
     {store && <IfoodConnectivityPanel key={store.restaurantId + '/' + store.revision} request={request} restaurantId={store.restaurantId}
       path={'/restaurants/' + store.restaurantId + '/integrations/ifood-connectivity'} />}
-    <Panel title="Pedidos via API do iFood" actions={<StatusBadge tone="warning">{stores.data?.some(s => s.pdvConfigured) ? 'PDV em homologação' : 'PDV não configurado'}</StatusBadge>}>
-      <p className="text-sm leading-relaxed text-text-secondary">Autorize a aplicação centralizada do Menu Flow no iFood e habilite o PDV no vínculo da loja. Em Editar vínculo, defina se o lojista poderá gerenciar apenas testes identificados ou todos os pedidos da loja. As ações são manuais e não criam entregas na Rappidex.</p>
+    <Panel title="Pedidos via API do iFood" actions={<StatusBadge tone={stores.data?.some(s=>s.pdvEnabled&&s.pdvConfigured)?'success':'neutral'}>{stores.data?.some(s=>s.pdvEnabled&&s.pdvConfigured)?'PDV configurado':'PDV não configurado'}</StatusBadge>}>
+      <p className="text-sm leading-relaxed text-text-secondary">Autorize a aplicação centralizada do Menu Flow no iFood e habilite o PDV no vínculo da loja. Em Editar vínculo, defina se o lojista poderá gerenciar apenas testes identificados ou todos os pedidos da loja. Pedidos de entrega própria seguem o responsável logístico confirmado; pedidos entregues pelo iFood permanecem com o iFood.</p>
     </Panel>
   </div>;
 }
 
+export function IfoodWidgetPanel({data}:{data:Integrations}){
+  const {global,stores,rappidex}=data;
+  const config=global.data?.config;
+  return <div className="space-y-5">
+    {global.error?<ErrorState description={global.error} retry={global.retry}/>:config?<WidgetForm config={config} resource={global}/>:<LoadingState label="Carregando widget"/>}
+    {stores.error?<ErrorState description={stores.error} retry={stores.retry}/>:stores.data?<Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config}/>:<LoadingState/>}
+  </div>;
+}
 function WidgetForm({ config, resource }: { config: WidgetConfig; resource: Integrations['global'] }) {
   const { request } = useDashboard();
   const [draft, setDraft] = useState(config);

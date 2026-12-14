@@ -1,5 +1,6 @@
 'use client';
 
+import {IfoodLogisticsStatus} from '../../../components/empresa/IfoodLogisticsStatus';
 import {IfoodLogisticsTrial} from '../../../components/couriers/IfoodLogisticsTrial';
 import {Logistics} from '../../../components/couriers/Logistics';
 import Link from 'next/link';
@@ -16,8 +17,10 @@ export default function MerchantIntegrationsPage() {
     {companyError && <ErrorState description={companyError} retry={() => void refreshCompany().catch(() => undefined)} />}
     {loadingCompany && !establishment && <LoadingState label="Carregando estabelecimento" />}
     {establishment && !companyError && <section aria-labelledby="ifood-integration" className="space-y-4">
-      <h2 id="ifood-integration" className="font-heading text-lg font-extrabold">iFood</h2>
+      <h2 id="ifood-integration" className="font-heading text-lg font-extrabold">iFood PDV</h2>
       <IfoodConnectivityPanel key={establishment._id} request={request} restaurantId={establishment._id} path="/restaurants/me/ifood-connectivity" />
+      <IfoodLogisticsStatus/>
+      <h2 className="font-heading text-lg font-extrabold">Widget iFood</h2>
       <IfoodSettings />
       <IfoodLogisticsTrial key={'logistics-'+establishment._id} request={request}/>
     </section>}

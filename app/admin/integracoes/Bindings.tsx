@@ -95,7 +95,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
               </td>
               <td className="space-y-1 text-xs text-text-secondary xl:p-3">
                 <div><BindingStatus store={store} config={config} /></div>
-                <p>PDV · {store.pdvEnabled ? store.pdvConfigured ? 'Em homologação' : 'Servidor pendente' : 'Desativado'}</p>
+                <p>PDV · {store.pdvEnabled ? store.pdvConfigured ? 'Ativo' : 'Servidor pendente' : 'Desativado'}</p>
                 {store.pdvEnabled && <p>Gestão · {store.pdvManageAll ? 'Todos os pedidos' : 'Somente testes identificados'}</p>}
                 <p>Rappidex · {linked?bindingLabel(local):'Sem Merchant ID no Menu Flow'}</p>
                 <p>Alteração · {store.updatedAt ? dateTime.format(new Date(store.updatedAt)) : 'Sem registro'}</p>
@@ -210,7 +210,7 @@ function BindingDialog({ action, available, saved, close, reload }: {
           </label>
           <label className="flex min-h-11 items-center gap-2 font-semibold">
             <input type="checkbox" className="size-5 shrink-0" checked={pdvEnabled} onChange={e => { setPdvEnabled(e.target.checked); setPdvManageAll(false); }} />
-            Habilitar o PDV iFood em homologação
+            Habilitar iFood PDV
           </label>
           {pdvEnabled && <div className="rounded-xl border border-border bg-background p-3">
             <label className="flex min-h-11 items-center gap-2 font-semibold">
@@ -219,7 +219,7 @@ function BindingDialog({ action, available, saved, close, reload }: {
               Gerenciar todos os pedidos desta loja pelo PDV
             </label>
             <p id="pdv-permission" className="mt-1 text-xs leading-relaxed text-text-secondary">
-              Por padrão, só pedidos marcados como teste pelo iFood permitem ações. Ao marcar, o lojista poderá aceitar, preparar e solicitar cancelamento de qualquer pedido deste vínculo, inclusive pedidos reais. Para homologação, confira se o UUID é da loja de teste.
+              Por padrão, só pedidos marcados como teste pelo iFood permitem ações. Ao marcar, o lojista poderá aceitar, preparar e solicitar cancelamento de qualquer pedido deste vínculo, inclusive pedidos reais. Para pedidos de teste, utilize o Merchant ID da loja de teste.
             </p>
           </div>}
           <p className="leading-relaxed text-text-secondary">Confira o ID em Minha loja → Loja no Portal do Parceiro. Este vínculo usa uma loja existente. O lojista autoriza o acesso no widget oficial do iFood.</p>

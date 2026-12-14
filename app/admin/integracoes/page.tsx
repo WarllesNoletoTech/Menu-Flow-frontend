@@ -6,13 +6,16 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useLayoutEffect, useRef } from 'react';
 import { ErrorState, LoadingState, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { validUuid } from '../../../lib/ifood-widget';
-import { IfoodPanel, WidgetStatus } from './IfoodPanel';
+import { IfoodPanel,IfoodWidgetPanel, WidgetStatus } from './IfoodPanel';
+import { IfoodLogisticsPanel } from './IfoodLogisticsPanel';
 import { RappidexPanel } from './RappidexPanel';
 import { useIntegrationData, type Integrations } from './useIntegrationData';
 
 const tabs = [
   { id: 'geral', label: 'Visão geral', icon: LayoutGrid },
-  { id: 'ifood', label: 'iFood', icon: MessagesSquare },
+  { id: 'ifood', label: 'iFood PDV', icon: ReceiptText },
+  { id: 'logistics', label: 'iFood Logistics', icon: Truck },
+  { id: 'widget', label: 'Widget iFood', icon: MessagesSquare },
   { id: 'rappidex', label: 'Rappidex', icon: Truck },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
 ] as const;
@@ -46,7 +49,7 @@ function IntegrationCenter() {
 
   return <section className="space-y-5">
     <PageHeader title="Integrações" description="Gerencie o atendimento, os vínculos das lojas e a logística de entregas." />
-    <nav aria-label="Integrações" className="mf-card grid grid-cols-2 gap-1 p-1.5 sm:grid-cols-4 [@media(min-height:600px)]:sticky [@media(min-height:600px)]:top-[calc(76px+env(safe-area-inset-top,0px))] z-20">
+    <nav aria-label="Integrações" className="mf-card grid grid-cols-2 gap-1 p-1.5 sm:grid-cols-3 xl:grid-cols-6 [@media(min-height:600px)]:sticky [@media(min-height:600px)]:top-[calc(76px+env(safe-area-inset-top,0px))] z-20">
       {tabs.map(({ id, label, icon: Icon }) => <button type="button" key={id} onClick={() => navigate(id)}
         aria-current={id === current ? 'page' : undefined} aria-controls={'integracao-' + id}
         className={'flex min-h-11 items-center justify-center gap-2 rounded-[10px] px-1 text-sm font-bold ' +
@@ -56,6 +59,8 @@ function IntegrationCenter() {
     </nav>
     <div id="integracao-geral" hidden={current !== 'geral'}><Overview data={data} navigate={navigate} /></div>
     <div id="integracao-ifood" hidden={current !== 'ifood'}><IfoodPanel data={data} /></div>
+    <div id="integracao-logistics" hidden={current !== 'logistics'}>{current==='logistics'&&<IfoodLogisticsPanel/>}</div>
+    <div id="integracao-widget" hidden={current !== 'widget'}>{current==='widget'&&<IfoodWidgetPanel data={data}/>}</div>
     <div id="integracao-rappidex" hidden={current !== 'rappidex'}>
       <RappidexPanel stores={rappidex.data} storeError={rappidex.error} retry={rappidex.retry} />
     </div>
@@ -76,7 +81,7 @@ function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { 
       {tabs.slice(1).map(({ id, label, icon: Icon }) => <article key={id} className="mf-card flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-center gap-3"><span className="mf-icon-box"><Icon size={21} /></span>
           <h2 className="text-lg font-extrabold">{label}</h2>
-          {id === 'ifood' && config && <WidgetStatus config={config} />}
+          {id === 'widget' && config && <WidgetStatus config={config} />}
         </div>
         {id === 'ifood' && <>
           {global.error && <ErrorState description={global.error} retry={global.retry} />}
@@ -85,17 +90,19 @@ function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { 
               {stores.data.length - linked.length} sem vínculo · {linked.filter(s => s.enabled).length} com widget habilitado na loja
             </Summary> : <LoadingState blocks={1} />}
         </>}
+        {id==='logistics'&&<p className="text-sm text-text-secondary">Configure a API logística por estabelecimento. As entregas são gerenciadas na fila normal.</p>}
+        {id==='widget'&&<p className="text-sm text-text-secondary">Configure o Widget ID e os vínculos para chat e acompanhamento do iFood.</p>}
         {id === 'rappidex' && (rappidex.error ? <ErrorState description={rappidex.error} retry={rappidex.retry} /> : rappidex.data
           ? <Summary count={rappidex.data.filter(s => s.rappidexState==='ENABLED').length} label="Lojas habilitadas na Rappidex">
             O vínculo com a empresa é confirmado na Rappidex.
           </Summary> : <LoadingState blocks={1} />)}
         {id === 'whatsapp' && <WhatsappSummary resource={whatsapp} />}
         <button type="button" onClick={() => navigate(id)} className="mt-auto flex min-h-11 items-center justify-between gap-2 border-t border-border pt-3 text-left text-sm font-bold text-success hover:underline">
-          {id === 'ifood' ? 'Configurar iFood' : id === 'rappidex' ? 'Acompanhar entregas' : 'Ver conexões'}<ArrowRight size={17} />
+          {id === 'ifood' ? 'Configurar PDV' : id==='logistics'?'Configurar Logistics':id==='widget'?'Configurar Widget':id === 'rappidex' ? 'Acompanhar entregas' : 'Ver conexões'}<ArrowRight size={17} />
         </button>
       </article>)}
     </div>
-    <Panel title="Pedidos do iFood" actions={<StatusBadge tone="warning">{stores.data?.some(s => s.pdvConfigured) ? 'PDV em homologação' : 'PDV não configurado'}</StatusBadge>}>
+    <Panel title="Pedidos do iFood" actions={<StatusBadge tone={stores.data?.some(s=>s.pdvEnabled&&s.pdvConfigured)?'success':'neutral'}>{stores.data?.some(s=>s.pdvEnabled&&s.pdvConfigured)?'PDV configurado':'PDV não configurado'}</StatusBadge>}>
       <div className="flex items-start gap-3 text-sm leading-relaxed text-text-secondary">
         <ReceiptText size={20} className="shrink-0" />
         <p>O widget permite conversar com clientes e acompanhar pedidos na interface do iFood. O PDV permite receber e gerenciar pedidos conforme a permissão de cada loja. A responsabilidade de cada entrega é definida pelo transportador iFood e pelo vínculo logístico confirmado.</p>
