@@ -9,7 +9,7 @@ import { validUuid } from '../../../lib/ifood-widget';
 import { IfoodPanel,IfoodWidgetPanel, WidgetStatus } from './IfoodPanel';
 import { IfoodLogisticsPanel } from './IfoodLogisticsPanel';
 import { RappidexPanel } from './RappidexPanel';
-import { useIntegrationData, type Integrations } from './useIntegrationData';
+import { timeLabel,useIntegrationData, type Integrations } from './useIntegrationData';
 
 const tabs = [
   { id: 'geral', label: 'Visão geral', icon: LayoutGrid },
@@ -59,7 +59,7 @@ function IntegrationCenter() {
     </nav>
     <div id="integracao-geral" hidden={current !== 'geral'}><Overview data={data} navigate={navigate} /></div>
     <div id="integracao-ifood" hidden={current !== 'ifood'}><IfoodPanel data={data} /></div>
-    <div id="integracao-logistics" hidden={current !== 'logistics'}>{current==='logistics'&&<IfoodLogisticsPanel/>}</div>
+    <div id="integracao-logistics" hidden={current !== 'logistics'}>{current==='logistics'&&<IfoodLogisticsPanel data={data}/>}</div>
     <div id="integracao-widget" hidden={current !== 'widget'}>{current==='widget'&&<IfoodWidgetPanel data={data}/>}</div>
     <div id="integracao-rappidex" hidden={current !== 'rappidex'}>
       <RappidexPanel stores={rappidex.data} storeError={rappidex.error} retry={rappidex.retry} />
@@ -73,10 +73,23 @@ function IntegrationCenter() {
   </section>;
 }
 
-function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { data: Integrations; navigate: (tab: Tab) => void }) {
+function Overview({ data: { stores, global, rappidex, whatsapp,activity }, navigate }: { data: Integrations; navigate: (tab: Tab) => void }) {
   const linked = stores.data?.filter(store => validUuid(store.merchantId)) ?? [];
   const config = global.data?.config;
+  const active=activity.data?.stores.filter(s=>s.merchantId);
+  const totals=active?.reduce((acc,s)=>({received:acc.received+s.received,pending:acc.pending+s.pending,
+    errors:acc.errors+s.errors,unresolved:acc.unresolved+s.unresolved}),{received:0,pending:0,errors:0,unresolved:0});
+  const latest=active?.map(s=>s.lastImport).filter((v):v is string=>!!v).sort().pop();
   return <div className="space-y-5">
+    {activity.error&&<ErrorState description={activity.error} retry={activity.retry}/>}
+    {totals&&<Panel title="Operação iFood" description={'Último pedido importado · '+timeLabel(latest)}>
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {Object.entries({'Pedidos importados':totals.received,'Eventos pendentes':totals.pending,'Erros de entrada':totals.errors,'Responsável pendente':totals.unresolved}).map(([label,value])=>
+          <div className="rounded-xl bg-background p-3" key={label}><dt className="text-xs text-text-secondary">{label}</dt>
+            <dd className="font-heading text-2xl font-bold tabular-nums">{value}</dd></div>)}
+      </dl>
+      <p className="mt-3 text-sm">{active?.filter(s=>s.logisticsMode==='OWN').length} com frota própria · {active?.filter(s=>s.logisticsMode==='RAPPIDEX').length} com Rappidex · {active?.filter(s=>s.logisticsMode==='MANUAL').length} com entrega manual</p>
+    </Panel>}
     <div className="grid gap-4 lg:grid-cols-3">
       {tabs.slice(1).map(({ id, label, icon: Icon }) => <article key={id} className="mf-card flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-center gap-3"><span className="mf-icon-box"><Icon size={21} /></span>
@@ -86,11 +99,11 @@ function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { 
         {id === 'ifood' && <>
           {global.error && <ErrorState description={global.error} retry={global.retry} />}
           {stores.error ? <ErrorState description={stores.error} retry={stores.retry} /> : stores.data
-            ? <Summary count={linked.length} label="Lojas vinculadas">
+            ? <Summary count={linked.filter(s=>s.pdvEnabled).length} label="Lojas com recebimento PDV habilitado">
               {stores.data.length - linked.length} sem vínculo · {linked.filter(s => s.enabled).length} com widget habilitado na loja
             </Summary> : <LoadingState blocks={1} />}
         </>}
-        {id==='logistics'&&<p className="text-sm text-text-secondary">Configure a API logística por estabelecimento. As entregas são gerenciadas na fila normal.</p>}
+        {id==='logistics'&&<p className="text-sm text-text-secondary">{active?.filter(s=>s.mode!=='OFF').length??'—'} lojas configuradas · {activity.data?.polling?'Webhook e conciliação':'Webhook'}</p>}
         {id==='widget'&&<p className="text-sm text-text-secondary">Configure o Widget ID e os vínculos para chat e acompanhamento do iFood.</p>}
         {id === 'rappidex' && (rappidex.error ? <ErrorState description={rappidex.error} retry={rappidex.retry} /> : rappidex.data
           ? <Summary count={rappidex.data.filter(s => s.rappidexState==='ENABLED').length} label="Lojas habilitadas na Rappidex">

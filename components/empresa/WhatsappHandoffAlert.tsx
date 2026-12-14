@@ -24,6 +24,11 @@ export function WhatsappHandoffAlert() {
       });
     } catch { /* visual warning remains available */ }
   }, []);
+  useEffect(()=>{
+    if(!rid||!sound)return;
+    window.addEventListener('menu-flow:new-order',play);
+    return ()=>window.removeEventListener('menu-flow:new-order',play);
+  },[rid,sound,play]);
   async function enableSound() {
     try { audio.current ??= new AudioContext(); await audio.current.resume(); setSound(audio.current.state === 'running'); play(); } catch { setSound(false); }
   }
@@ -52,6 +57,6 @@ export function WhatsappHandoffAlert() {
   if (!rid) return null;
   return <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
     {pending > 0 ? <div role="alert" className="flex flex-1 flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"><strong>🔔 {pending} {pending === 1 ? 'cliente aguarda' : 'clientes aguardam'} atendimento no WhatsApp.</strong><Link href="/empresa/whatsapp?filter=human" onClick={() => window.dispatchEvent(new Event('menu-flow:whatsapp-show-human'))} className="mf-button mf-button--primary">Abrir conversas</Link></div> : null}
-    <button type="button" className="mf-button text-xs" onClick={() => void enableSound()}>{sound ? '🔔 Testar som do WhatsApp' : '🔔 Ativar som do WhatsApp'}</button>
+    <button type="button" className="mf-button text-xs" onClick={() => void enableSound()}>{sound ? '🔔 Testar som de pedidos e WhatsApp' : '🔔 Ativar som de pedidos e WhatsApp'}</button>
   </div>;
 }

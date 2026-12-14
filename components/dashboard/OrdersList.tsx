@@ -16,7 +16,7 @@ import { DevelopmentFeeRow } from '../DevelopmentFeeRow';
 import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, StatusBadge } from '../ui/dashboard';
 import { combinedCounts, mergeOrders, orderOrigin, rappidexStatusLabel, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
-import { IfoodOrderCard } from './IfoodOrders';
+import { IfoodOrderCard, ReleaseDelivery } from './IfoodOrders';
 import { useDashboard } from './DashboardContext';
 
 type RestaurantRef = string | { _id:string; name?:string; tradeName?:string; city?:string; state?:string; blocked?:boolean };
@@ -84,16 +84,16 @@ function actionErrorMessage(error: unknown) {
   return'Não foi possível atualizar o pedido. Tente novamente.';
 }
 
-export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean;ifoodMerchant?:string}) {
+export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean}) {
   if(props.admin)return <AdminOrders/>;
-  if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders key={props.restaurantId} restaurantId={props.restaurantId} ifoodMerchant={props.ifoodMerchant}/>;
+  if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders key={props.restaurantId} restaurantId={props.restaurantId}/>;
   if (!props.customer) return <EmployeeOrders/>;
   return <LegacyOrders {...props}/>;
 }
 
-function MerchantOrders({restaurantId, ifoodMerchant}:{restaurantId:string; ifoodMerchant?:string}) {
+function MerchantOrders({restaurantId}:{restaurantId:string}) {
   const {settings} = useEmpresa();
-  return <OrderBoard restaurantId={restaurantId} ifoodMerchant={ifoodMerchant} preparationMinutes={settings?.preparationMinutes} />;
+  return <OrderBoard restaurantId={restaurantId} preparationMinutes={settings?.preparationMinutes} />;
 }
 
 function AdminOrders() {
@@ -115,7 +115,7 @@ function AdminOrders() {
   return <OrderBoard cities={options} />;
 }
 
-type BoardProps = { restaurantId: string; ifoodMerchant?: string; preparationMinutes?: number } | { cities: CityOption[] };
+type BoardProps = { restaurantId: string; preparationMinutes?: number } | { cities: CityOption[] };
 
 function OrderBoard(props: BoardProps) {
   const {request} = useDashboard();
@@ -138,8 +138,8 @@ function OrderBoard(props: BoardProps) {
   const local = useOrderFeed<Order>(admin ? '/admin/orders' : '/restaurants/' + props.restaurantId + '/orders',
     admin ? 'admin' : props.restaurantId, filters, group.api, limit);
   const ifood = useOrderFeed<IfoodSummary>(admin ? '/restaurants/integrations/ifood-orders' :
-    props.ifoodMerchant ? '/restaurants/me/ifood-orders' : undefined,
-    admin ? 'admin' : props.ifoodMerchant || '', filters, group.api, limit);
+    '/restaurants/me/ifood-orders',
+    admin ? 'admin' : props.restaurantId, filters, group.api, limit);
   const counts = combinedCounts(local.counts ?? { pending: 0, inProgress: 0, completed: 0, cancelled: 0 }, ifood.counts);
   const orders = dedupeSort(local.items);
   const hasMore = local.hasMore || ifood.hasMore || orders.length + ifood.items.length > limit;
@@ -283,7 +283,7 @@ function OrderResults({ title, orders, external = [], limit, empty, loading, loa
     if (!term) return true;
     const matches = (value?: string) => value && normalize(value).includes(term);
     if (row.kind === 'ifood') {
-      return ['iFood', row.order.restaurantName, '#' + row.order.displayId, ...row.order.items.map(item => item.name)].some(matches);
+      return ['iFood', row.order.restaurantName, row.order.preparation?.customer, '#' + row.order.displayId, ...row.order.items.map(item => item.name)].some(matches);
     }
     const order = row.order;
     const restaurant = typeof order.restaurantId === 'object' ? order.restaurantId : undefined;
@@ -303,7 +303,7 @@ function OrderResults({ title, orders, external = [], limit, empty, loading, loa
       </header>
       {loading ? <LoadingState label="Carregando pedidos" /> : shown.length ? (
         <div className="grid min-w-0 gap-4 xl:grid-cols-2">{shown.map(row =>
-          row.kind === 'ifood' ? <IfoodOrderCard key={'ifood-' + row.order.orderId} order={row.order} /> : render(row.order, now))}</div>
+          row.kind === 'ifood' ? <IfoodOrderCard key={'ifood-' + (row.order.identity??row.order.orderId)} order={row.order} /> : render(row.order, now))}</div>
       ) : (
         <div className="mf-card"><EmptyState title={term ? 'Nenhum pedido encontrado na busca' : empty} description={term ? 'A busca considera os pedidos carregados neste grupo.' : undefined} /></div>
       )}
@@ -450,6 +450,8 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
         </details>
       )}
 
+      {canPrintReceipt && !showRestaurant && delivery && o.status==='READY' && o.courierStage==='WAITING' && o.rappidexSyncStatus==='OWN' &&
+        <ReleaseDelivery job={{id:o._id}} />}
       {canPrintReceipt && (delivery || o.fulfillment === 'PICKUP') && !['CANCELLED','REJECTED'].includes(o.status) && <OrderReceiptPrint order={o} />}
       {orderActions.length > 0 && (
         <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">

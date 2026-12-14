@@ -97,11 +97,6 @@ export function IfoodWidgetOverlay({ children }: { children: ReactNode }) {
   </Context.Provider>;
 }
 
-export function useIfoodOrdersMerchant() {
-  const data = useContext(Context)?.data;
-  return data?.pdvEnabled && validUuid(data.merchantId) ? data.merchantId : undefined;
-}
-
 export function IfoodSettings() {
   const state = useContext(Context);
   if (!state) return null;
@@ -118,7 +113,7 @@ export function IfoodSettings() {
       </>}
       {error && <p role="alert" className="text-danger">{error}</p>}
       <p>Abra o widget oficial e autorize o acesso no Portal do Parceiro com a conta desta loja. Use uma aba por vez e um perfil de navegador separado para cada loja.</p>
-      <p>{data?.pdvEnabled ? 'Em Pedidos, confira as ações disponíveis para sua loja. A gestão pelo PDV depende da permissão do vínculo e da autorização do iFood.' : 'Consulte os pedidos no iFood. O recebimento no Menu Flow depende da ativação e homologação do PDV.'}</p>
+      <p>{data?.pdvEnabled ? 'Em Pedidos, confira as ações disponíveis para sua loja. A gestão pelo PDV depende da permissão do vínculo e da autorização do iFood.' : 'Pedidos elegíveis do Logistics aparecem em Pedidos. A gestão comercial depende da autorização do PDV.'}</p>
       <button type="button" className="mf-button" onClick={retry}>Atualizar situação</button>
       {error && <button type="button" className="mf-button ml-1" onClick={() => window.location.reload()}>Recarregar painel</button>}
     </div>

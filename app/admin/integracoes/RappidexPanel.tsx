@@ -14,7 +14,7 @@ export type RappidexStore = {
   open: boolean; blocked: boolean; deliveryEnabled: boolean; rappidexEnabled: boolean;
   rappidexState?:'ENABLED'|'NOT_LINKED'|'DISABLED'|'UNKNOWN';
   ifoodRappidexState?:'ENABLED'|'NOT_LINKED'|'DISABLED'|'UNKNOWN'; rappidexCheckedAt?:string|null;
-  ifoodMerchantId?:string|null;
+  ifoodMerchantId?:string|null; logisticsMode?:string;
 };
 type Report = {
   enabledStores: number; sent: number; waitingRelease: number; inProgress: number; delivered: number; cancelled: number;
@@ -127,7 +127,7 @@ export function RappidexPanel({ stores, storeError, retry }: {
       {entries.length > 0 && <ul className="mt-3 divide-y divide-border">{entries.map(store => (
         <li key={store.restaurantId} className="grid min-w-0 gap-2 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
           <div className="min-w-0"><Link href={`/admin/restaurantes/${store.restaurantId}`} className="inline-flex flex-wrap items-center gap-1 break-words text-sm font-bold hover:text-primary">{store.name} <ArrowUpRight size={14} /></Link><p className="text-xs text-text-secondary">{cityLabel(store) || 'Cidade não cadastrada'} · {store.deliveryEnabled ? 'Entrega ativa' : 'Entrega desativada'}</p></div>
-          <div className="min-w-0"><StatusBadge tone={store.blocked?'danger':bindingTone(store.rappidexState)}>{store.blocked?'Loja bloqueada':bindingLabel(store.rappidexState)}</StatusBadge><p className="mt-1 text-xs text-text-secondary">iFood Logistics: {!store.ifoodMerchantId?'Sem Merchant ID no Menu Flow':bindingLabel(store.ifoodRappidexState)}</p>{store.rappidexCheckedAt&&<p className="text-xs text-text-secondary">Última consulta: {dateTime.format(new Date(store.rappidexCheckedAt))}</p>}<code className="mt-1 block break-all text-xs text-text-secondary">{store.restaurantId}</code></div>
+          <div className="min-w-0"><StatusBadge tone={store.blocked?'danger':bindingTone(store.rappidexState)}>{store.blocked?'Loja bloqueada':bindingLabel(store.rappidexState)}</StatusBadge><p className="mt-1 text-xs font-semibold">{store.logisticsMode==='OWN'?'Frota própria':store.logisticsMode==='MANUAL'?'Entrega manual':store.logisticsMode==='RAPPIDEX'?'Rappidex':'Modalidade pendente'}</p><p className="mt-1 text-xs text-text-secondary">iFood Logistics · {!store.ifoodMerchantId?'Sem Merchant ID no Menu Flow':bindingLabel(store.ifoodRappidexState)}</p>{store.rappidexCheckedAt&&<p className="text-xs text-text-secondary">Última consulta: {dateTime.format(new Date(store.rappidexCheckedAt))}</p>}<code className="mt-1 block break-all text-xs text-text-secondary">{store.restaurantId}</code></div>
           <button type="button" className="mf-button justify-self-start" onClick={() => void copyId(store)}><Clipboard size={16} /> Copiar ID</button>
         </li>
       ))}</ul>}

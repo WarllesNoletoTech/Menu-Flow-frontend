@@ -5,7 +5,7 @@ import { EmpresaProvider, useEmpresa } from './EmpresaContext';
 import { DashboardShell } from '../dashboard/DashboardShell';
 import { WhatsappHandoffAlert } from './WhatsappHandoffAlert';
 import { BackgroundRefresh } from '../../lib/background-refresh';
-import { IfoodWidgetOverlay, useIfoodOrdersMerchant } from './IfoodWidgetOverlay';
+import { IfoodWidgetOverlay } from './IfoodWidgetOverlay';
 import { useAuth } from '../AuthProvider';
 import { getSession, STAFF_SESSION_KEY } from '../../lib/auth';
 import { useOrderSocket } from '../../lib/order-socket';
@@ -28,8 +28,8 @@ export function EmpresaShell({ children }: { children: ReactNode }) {
 }
 
 function IfoodPendingCount({ update }: { update: (count: number) => void }) {
-  const merchant = useIfoodOrdersMerchant();
-  const { request } = useEmpresa();
+  const { request, establishment } = useEmpresa();
+  const merchant = establishment?._id;
   useEffect(() => {
     if (!merchant) return;
     const refresh = new BackgroundRefresh();
@@ -109,10 +109,15 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
     };
   }, [loadPending, loadUnreadBillingReports]);
 
-  const ordersChanged = useCallback(() => {
+  const refreshOrders = useCallback(() => {
     window.dispatchEvent(new Event('menu-flow:orders-updated'));
   }, []);
-  useOrderSocket(ordersChanged, 'STAFF', ordersChanged);
+  const ordersChanged = useCallback((event:'created'|'updated',value:unknown) => {
+    if(event==='created'||(value as {newIfood?:boolean}|null)?.newIfood===true)
+      window.dispatchEvent(new Event('menu-flow:new-order'));
+    refreshOrders();
+  }, [refreshOrders]);
+  useOrderSocket(ordersChanged, 'STAFF', refreshOrders);
 
   const extra = establishment?.slug ? [{ icon: '↗', label: 'Ver loja', href: `/${establishment.slug}` }] : [];
 

@@ -36,7 +36,7 @@ export function IfoodConnectivityPanel({ request, path, restaurantId }: { reques
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
   }, [request, path, restaurantId, attempt]);
-  return <Panel title="iFood · Conectividade e homologação" actions={<button type="button" className="mf-button" disabled={busy}
+  return <Panel title="iFood · Conectividade" actions={<button type="button" className="mf-button" disabled={busy}
     onClick={() => setAttempt(n => n + 1)}>{busy ? 'Consultando…' : 'Testar conexão'}</button>}>
     <div className="space-y-3 text-sm" aria-live="polite">
       {busy && <p>Consultando a integração…</p>}

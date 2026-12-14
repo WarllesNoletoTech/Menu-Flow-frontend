@@ -16,6 +16,7 @@ export type Job = {
   source: string;
   label: string;
   stage: string;
+  readyConfirmed?:boolean;
   ready: string;
   closed?: string;
   price?: number;

@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOrderSocket } from '../../../lib/order-socket';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
 import { useLiveResource } from '../../../components/dashboard/useLiveResource';
 import { resolveWidget, type WidgetConfig } from '../../../lib/ifood-widget';
 import type { RappidexStore } from './RappidexPanel';
 
+export type IntegrationStore = {id:string;name:string;merchantId:string;storeName:string;pdvEnabled:boolean;mode:'OFF'|'TEST'|'LIVE';
+  logisticsMode?:string;autoRelease:boolean;drivers:number;received:number;pending:number;errors:number;unresolved:number;
+  lastImport?:string;lastPdv?:string;lastLogistics?:string;lastRemote?:string;lastEvent?:string;lastWebhook?:string;exclusiveUntil?:string};
+export type OperationalConfig={configured:boolean;pdvConfigured:boolean;rappidexAvailable:boolean;stores:IntegrationStore[];eventMode:string;polling:boolean};
+export const timeLabel=(value?:string)=>value?new Date(value).toLocaleString('pt-BR'):'Sem registro';
 export type Binding = {
   pdvEnabled: boolean; pdvConfigured: boolean; pdvManageAll: boolean;
   restaurantId: string; merchantId: string; storeName: string; enabled: boolean; revision: number; updatedAt: string | null;
@@ -41,7 +47,19 @@ export function useIntegrationData() {
   const stores = useResource<Store[]>(ifoodPath);
   const rappidex = useLiveResource<RappidexStore[]>('/restaurants/integrations/rappidex');
   const whatsapp = useResource<Whatsapp>('/whatsapp/admin/stores');
-  return { global, stores, rappidex, whatsapp };
+  const activity=useLiveResource<OperationalConfig>('/admin/ifood-logistics/operational',30000);
+  const scheduled=useRef<number|undefined>(undefined);
+  const reload=activity.retry;
+  const onChange=useCallback(()=>{
+    if(document.hidden||scheduled.current!==undefined)return;
+    scheduled.current=window.setTimeout(()=>{
+      scheduled.current=undefined;
+      if(!document.hidden)reload();
+    },3000);
+  },[reload]);
+  useEffect(()=>()=>window.clearTimeout(scheduled.current),[]);
+  useOrderSocket(onChange,'STAFF',onChange);
+  return { global, stores, rappidex, whatsapp,activity };
 }
 
 export type Integrations = ReturnType<typeof useIntegrationData>;

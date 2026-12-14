@@ -1,10 +1,13 @@
 export type OrderCounts = { pending: number; inProgress: number; completed: number; cancelled: number };
 export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch' | 'requestCancellation';
 export type IfoodSummary = {
+  logisticsOwner?: 'OWN'|'MANUAL'|'RAPPIDEX'|'IFOOD'|'UNRESOLVED'|'NONE';
+  preparation?: {customer?:string; address?:string; neighborhood?:string; complement?:string; notes?:string; payment?:string; map?:string; minutes?:number; start?:string};
+  release?:{id:string;version:number};driverName?:string;deliveryError?:string;createdAt?:string;
   logisticsError?: string; courierStage?:string; rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
-  orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean; homologation?: boolean;
+  identity?:string; orderId: string; displayId: string; status: string; totalCents?: number; placedAt: string; test?: boolean; homologation?: boolean;
   subtotalCents?: number; deliveryFeeCents?: number; benefitsCents?: number;
-  items: { name: string; quantity: number; options?: {
+  items: { observations?:string; name: string; quantity: number; options?: {
     name: string; quantity?: number; customizations?: { name: string; quantity?: number }[];
   }[] }[];
 };
@@ -29,7 +32,7 @@ export function combinedCounts(own: OrderCounts, external?: OrderCounts): OrderC
 export function mergeOrders<T extends { createdAt: string }>(own: T[], external: IfoodSummary[]) {
   const rows = own.map(order => ({ kind: 'native' as const, order, time: Date.parse(order.createdAt) }));
   if (!external.length) return rows;
-  const unique = new Map(external.map(order => [order.orderId, order]));
+  const unique = new Map(external.map(order => [order.identity??order.orderId, order]));
   return [...rows, ...Array.from(unique.values(), order => ({
     kind: 'ifood' as const, order, time: Date.parse(order.placedAt),
   }))].sort((a, b) => b.time - a.time);

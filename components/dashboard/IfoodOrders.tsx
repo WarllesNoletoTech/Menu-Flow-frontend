@@ -6,11 +6,21 @@ import { Dialog, StatusBadge } from '../ui/dashboard';
 import { refreshOrders } from './useOrderFeed';
 import { rappidexStatusLabel, type IfoodAction, type IfoodSummary } from '../../lib/order-channels';
 
+const owners={OWN:'Frota própria',MANUAL:'Entrega manual',RAPPIDEX:'Rappidex',IFOOD:'Entrega iFood',UNRESOLVED:'Responsabilidade logística pendente',NONE:'Sem entrega'};
+const stages:Record<string,string>={WAITING:'Aguardando liberação',FREE:'Entrega livre',ASSIGNED:'Entregador atribuído',
+  PICKED:'Pedido coletado',OUT:'Saiu para entrega',ARRIVED:'Chegou ao destino',VERIFYING:'Aguardando confirmação',DONE:'Entrega concluída',CANCELLED:'Entrega cancelada'};
 const price = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
+  const info=order.preparation;
+  useEffect(()=>{
+    if(order.createdAt && performance?.measure) {
+      const persisted=Date.parse(order.createdAt)-performance.timeOrigin;
+      if(persisted>=0 && persisted<=performance.now())performance.measure('ifood:projecao-ate-painel',{start:persisted});
+    }
+  },[order.createdAt]);
   const pending = order.status === 'Recebido';
-  const manageable = !!order.eventId && !order.restaurantName && (order.manageable ?? order.test === true);
+  const manageable = !!order.eventId && !order.restaurantName && order.manageable === true;
   const ready = order.status === 'Pronto para retirada' && order.orderType === 'DELIVERY';
   const tone = pending ? 'warning' : order.status === 'Cancelado' ? 'danger' : order.status === 'Concluído' ? 'success' : 'info';
   return <article className="mf-card min-w-0 space-y-4 border-l-4 border-l-[#ea1d2c] p-4 sm:p-5">
@@ -24,7 +34,7 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
     {order.restaurantName && <p className="break-words text-sm font-semibold">{order.restaurantName}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-background p-3 text-sm">
       <time dateTime={order.placedAt}>{new Date(order.placedAt).toLocaleString('pt-BR')}</time>
-      <strong>{price.format(order.totalCents / 100)}</strong>
+      <strong>{order.totalCents!=null?price.format(order.totalCents / 100):'Valor indisponível'}</strong>
     </div>
     {(order.subtotalCents != null || order.deliveryFeeCents != null || order.benefitsCents != null) &&
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
@@ -32,8 +42,18 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
         {order.deliveryFeeCents != null && <span>Entrega {price.format(order.deliveryFeeCents / 100)}</span>}
         {order.benefitsCents != null && <span>Benefícios {price.format(order.benefitsCents / 100)}</span>}
       </div>}
+    {info&&<div className="space-y-1 break-words text-sm">
+      {info.customer&&<p className="font-bold">{info.customer}</p>}
+      {(info.address||info.neighborhood)&&<p>{[info.address,info.complement,info.neighborhood].filter(Boolean).join(' · ')}</p>}
+      {info.map&&<a className="font-semibold text-primary underline" href={info.map} target="_blank" rel="noreferrer">Ver no mapa</a>}
+      {info.notes&&<p>{info.notes}</p>}
+      {info.payment&&<p>Pagamento · {info.payment}</p>}
+      {info.minutes!=null&&<p>Preparo · {info.minutes} min</p>}
+      {info.start&&Number.isFinite(Date.parse(info.start))&&<p>Início do preparo · {new Date(info.start).toLocaleString('pt-BR')}</p>}
+    </div>}
+    {!order.items.length&&<p className="text-sm text-text-secondary">Itens indisponíveis neste canal. Confira o Gestor iFood.</p>}
     <ul className="space-y-2 break-words text-sm font-semibold">
-      {order.items.map((item, i) => <li key={i}>{item.quantity} × {item.name}
+      {order.items.map((item, i) => <li key={i}>{item.quantity} × {item.name}{item.observations&&<p className="font-normal">{item.observations}</p>}
         {item.options?.map((option, j) => <div key={j} className="ml-4 mt-1 border-l border-border pl-2 font-normal">
           {option.quantity != null && `${option.quantity} × `}{option.name}
           {option.customizations?.map((extra, k) => <div key={k} className="ml-3 text-text-secondary">
@@ -44,15 +64,18 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
     </ul>
     <footer className="space-y-2 border-t border-border pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        {(order.test || order.homologation) && <StatusBadge tone="warning">Pedido de homologação</StatusBadge>}
+        {(order.test || order.homologation) && <StatusBadge tone="warning">Ambiente isolado · sem entrega real</StatusBadge>}
         {manageable ? <StatusBadge tone="info">Gestão pelo PDV</StatusBadge> :
           <StatusBadge tone="warning">Somente leitura</StatusBadge>}
         {order.orderType === 'TAKEOUT' && <span>Retirada</span>}
-        {order.orderType === 'DELIVERY' && <span>{order.deliveredBy === 'IFOOD' ? 'Entrega iFood' :
-          order.deliveredBy === 'MERCHANT' ? 'Entrega própria' : 'Entrega'}</span>}
+        {order.logisticsOwner&&order.logisticsOwner!=='NONE'&&<StatusBadge tone={order.logisticsOwner==='UNRESOLVED'?'warning':'info'}>
+          {owners[order.logisticsOwner]}</StatusBadge>}
+        {order.courierStage&&<span>{stages[order.courierStage]??order.courierStage}</span>}
+        {order.driverName&&<strong>{order.driverName}</strong>}
       </div>
+      {order.deliveryError&&<p className="text-sm text-danger">{order.deliveryError}</p>}
       {order.logisticsError&&<p className="text-sm text-danger">{order.logisticsError}</p>}
-      {order.courierStage&&<StatusBadge tone="info">Entrega própria</StatusBadge>}
+      {order.release&&ready&&order.logisticsOwner==='OWN'&&!order.restaurantName&&<ReleaseDelivery key={order.release.id} job={order.release}/>}
       {order.rappidexStatus && <div className="flex flex-wrap items-center gap-2">
         <strong>Rappidex</strong>
         <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : ['FINALIZADO','DESVINCULADO'].includes(order.rappidexStatus) ? 'success' : 'info'}>
@@ -61,14 +84,33 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
       </div>}
       {ready && order.deliveredBy === 'IFOOD' && <p>Acompanhe a coleta pelo iFood.</p>}
       {order.rappidexStatus === 'DESVINCULADO' && <p className="text-xs text-text-secondary">Logística Rappidex encerrada sem corrida; o pedido no iFood permanece ativo conforme seu próprio status.</p>}
-      {ready && manageable && !order.waiting && !order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' &&
-        <p className="text-xs text-text-secondary">Aguardando confirmação da responsabilidade logística. O despacho direto fica bloqueado enquanto houver vínculo ativo ou não confirmado.</p>}
+      {ready && order.logisticsOwner==='UNRESOLVED' &&
+        <p className="text-xs text-text-secondary">A atribuição está bloqueada até a confirmação do responsável pela entrega.</p>}
       {ready && manageable && order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' &&
-        <p>{order.homologation || order.test ? 'Homologação: não realize entrega física. O despacho será comunicado à API do iFood.' : 'Informe a saída somente quando o entregador retirar o pedido.'}</p>}
+        <p>{order.homologation || order.test ? 'Não realize entrega física. O despacho será comunicado à API do iFood.' : 'Informe a saída somente quando o entregador retirar o pedido.'}</p>}
       {manageable ? <IfoodControls key={order.eventId} order={order} /> :
         !order.restaurantName && pending && <p>Use o Gestor do iFood para este pedido. Para liberar ações pelo PDV, peça à administração que confira a permissão em Integrações → iFood → Editar vínculo.</p>}
     </footer>
   </article>;
+}
+
+export function ReleaseDelivery({job}:{job:{id:string;version?:number}}){
+  const {request}=useEmpresa();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function release(){
+    if(busy)return;
+    setBusy(true);setError('');
+    try{
+      const version=job.version??(await request<{jobs:{id:string;stage:string;version:number}[]}>('/couriers'))
+        .jobs.find(j=>j.id===job.id&&j.stage==='WAITING')?.version;
+      if(version===undefined)throw new Error('Entrega alterada. Confira a situação atual.');
+      await request('/couriers/jobs/'+job.id,{method:'POST',body:JSON.stringify({action:'RELEASE',version})});
+    }catch(e){setError(e instanceof Error?e.message:'Falha ao liberar a entrega.');}
+    finally{setBusy(false);refreshOrders();}
+  }
+  return <div><button className="mf-button mf-button--primary" type="button" disabled={busy} onClick={()=>void release()}>Chamar entregador</button>
+    {error&&<p role="alert" className="text-danger">{error}</p>}</div>;
 }
 
 const actionLabels: Record<IfoodAction, string> = {

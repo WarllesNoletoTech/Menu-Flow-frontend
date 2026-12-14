@@ -60,7 +60,7 @@ export function AdminLogistics({restaurantId,onSaved}:{restaurantId:string;onSav
   }
   async function save(){
     if(!form||!value||busy||changed)return;
-    if(!value.automatic&&form.mode!==value.mode&&!window.confirm('Alterar a modalidade? As entregas atribuídas mantêm o responsável atual.'))return;
+    if(form.mode!==value.mode&&!window.confirm('Alterar a modalidade? As entregas atribuídas mantêm o responsável atual.'))return;
     setBusy(true);setFailure('');setNotice('');
     try{
       await request(path,{method:'PATCH',body:JSON.stringify(form)});
@@ -75,13 +75,12 @@ export function AdminLogistics({restaurantId,onSaved}:{restaurantId:string;onSav
       <CurrentRouting value={value}/>
       <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
         <fieldset disabled={busy} className="space-y-4">
-          {value.automatic?<p className="text-text-secondary">O vínculo é ativado ou desativado na Rappidex. O acesso a entregadores próprios, definido neste painel por loja ou plano, determina a alternativa quando não houver integração ativa confirmada.</p>:
           <label className="block font-semibold">Modalidade de entrega
             <select className="field font-normal" value={form.mode} onChange={e=>update({mode:e.target.value})}>
               {['OWN','RAPPIDEX','MANUAL'].map(mode=><option key={mode} value={mode} disabled={mode==='OWN'&&!value.enabled}>{modes[mode]}</option>)}
             </select>
-          </label>}
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.autoRelease} onChange={e=>update({autoRelease:e.target.checked})}/>Liberar automaticamente quando pronto</label>
+          </label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.autoRelease} onChange={e=>update({autoRelease:e.target.checked})}/>Liberar a frota própria automaticamente quando pronto</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.requireCode} onChange={e=>update({requireCode:e.target.checked})}/>Exigir código do cliente nos pedidos locais</label>
           <label className="block">Avisar atraso após atribuição (minutos)
             <input className="field" required type="number" min={1} max={1440} value={form.delayMinutes||''} onChange={e=>update({delayMinutes:Number(e.target.value)})}/>

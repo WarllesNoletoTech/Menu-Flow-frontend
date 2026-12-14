@@ -92,7 +92,7 @@ export function JobCard({
         </StatusBadge>
       </header>
       <p className="text-xs font-semibold text-text-secondary">
-        {origin[j.source] || j.source} · {when(j.closed || j.ready)}{j.logistics?' · Logistics':''}{j.test?' · Pedido oficial de teste':''}
+        {origin[j.source] || j.source} · {when(j.closed || j.ready)}{j.logistics?' · Logistics':''}{j.test?' · Ambiente isolado':''}
       </p>
       <div className="flex items-start gap-2">
         <Store size={17} className="mt-0.5 shrink-0" />
@@ -200,7 +200,8 @@ export function JobCard({
       )}
       {!driver && (
         <>
-          {['WAITING', 'FREE', 'ASSIGNED'].includes(j.stage) && data.config?.mode === 'OWN' && (!j.logistics||!j.driver) && (
+          {j.stage==='WAITING'&&j.readyConfirmed===false&&<p>Aguardando confirmação de pedido pronto</p>}
+          {j.readyConfirmed!==false && ['WAITING', 'FREE', 'ASSIGNED'].includes(j.stage) && data.config?.enabled && (!j.logistics||!j.driver) && (
             <div className="space-y-2">
               <label>
                 Repasse manual (R$, se aplicável)

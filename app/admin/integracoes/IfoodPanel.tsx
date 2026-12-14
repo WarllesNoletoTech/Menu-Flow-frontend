@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
 import { ErrorState, LoadingState, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { environmentWidgetId, validUuid, type WidgetConfig } from '../../../lib/ifood-widget';
-import { configPath, type Integrations } from './useIntegrationData';
+import { timeLabel,configPath, type Integrations } from './useIntegrationData';
 import { Bindings } from './Bindings';
 import { IfoodConnectivityPanel } from '../../../components/empresa/IfoodConnectivityPanel';
 
@@ -18,6 +18,7 @@ export function IfoodPanel({ data }: { data: Integrations }) {
   const { request } = useDashboard();
   const [selected, setSelected] = useState('');
   const linked = stores.data?.filter(s => validUuid(s.merchantId)) ?? [];
+  const activity=data.activity.data?.stores.find(s=>s.id===selected);
   const store = linked.find(s => s.restaurantId === selected);
   return <div className="space-y-5">
     {stores.error ? <ErrorState description={stores.error} retry={stores.retry} /> : stores.data
@@ -27,9 +28,14 @@ export function IfoodPanel({ data }: { data: Integrations }) {
       <label className="block text-sm font-semibold">Estabelecimento vinculado
         <select className="field" value={store?.restaurantId ?? ''} onChange={e => setSelected(e.target.value)}>
           <option value="">Selecione a loja</option>
-          {linked.map(s => <option key={s.restaurantId} value={s.restaurantId}>{s.name} · {s.storeName}</option>)}
+          {linked.map(s => <option key={s.restaurantId} value={s.restaurantId}>{s.name}</option>)}
         </select>
       </label>
+      {activity&&<div className="mt-3 space-y-1 text-sm">
+        <p>Recebimento · {data.activity.data?.eventMode} · Última importação · {timeLabel(activity.lastPdv)}</p>
+        <p>Último webhook · {timeLabel(activity.lastWebhook)}</p>
+        <p className="break-all">Webhook PDV · /integrations/ifood/webhook</p>
+      </div>}
     </Panel>
     {store && <IfoodConnectivityPanel key={store.restaurantId + '/' + store.revision} request={request} restaurantId={store.restaurantId}
       path={'/restaurants/' + store.restaurantId + '/integrations/ifood-connectivity'} />}
