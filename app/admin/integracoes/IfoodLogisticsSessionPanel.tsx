@@ -7,13 +7,13 @@ import { Panel,StatusBadge } from '../../../components/ui/dashboard';
 const path='/admin/ifood-logistics';
 type Session={id:string;restaurantId:string;merchantId:string;driverId:string;since:string};
 type Config={configured:boolean;rappidexAvailable:boolean;active:Session|null;stores:{id:string;name:string;merchantId:string}[]};
-type Driver={id:string;name:string;available:boolean};
+type Driver={id:string;name:string;available:boolean;reason?:string};
 const message=(e:unknown)=>e instanceof Error?e.message:'Não foi possível atualizar a homologação.';
 export function IfoodLogisticsSessionPanel(){
   const {request}=useDashboard();
   const [data,setData]=useState<Config>(),[store,setStore]=useState(''),[driver,setDriver]=useState(''),
     [drivers,setDrivers]=useState<Driver[]>([]),[exclusive,setExclusive]=useState(false),[busy,setBusy]=useState(false),
-    [loadingDrivers,setLoadingDrivers]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+    [loadingDrivers,setLoadingDrivers]=useState(false),[driverError,setDriverError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const load=useCallback(async()=>{
     try{setData(await request<Config>(path,{cache:'no-store'}));setError('');}
     catch(e){setError(message(e));}
@@ -23,17 +23,17 @@ export function IfoodLogisticsSessionPanel(){
   const selectedStore=data?.stores.find(s=>s.id===selected);
   useEffect(()=>{
     const ctrl=new AbortController();
-    setDrivers([]);setLoadingDrivers(false);
+    setDrivers([]);setLoadingDrivers(false);setDriverError('');
     if(!selected||!selectedStore)return;
     setLoadingDrivers(true);
     request<Driver[]>(path+'/drivers/'+selected,{signal:ctrl.signal,cache:'no-store'})
       .then(rows=>{if(!ctrl.signal.aborted)setDrivers(rows);})
-      .catch(e=>{if(!ctrl.signal.aborted)setError(message(e));})
+      .catch(e=>{if(!ctrl.signal.aborted)setDriverError(message(e));})
       .finally(()=>{if(!ctrl.signal.aborted)setLoadingDrivers(false);});
     return()=>ctrl.abort();
   },[request,selected,selectedStore]);
   const start=async()=>{
-    if(busy||active||!store||!driver||!exclusive)return;
+    if(busy||active||!store||!driver||!exclusive||!drivers.some(d=>d.id===driver&&d.available))return;
     setBusy(true);setNotice('');setError('');
     try{
       await request(path+'/session',{method:'POST',body:JSON.stringify({restaurantId:store,driverId:driver,exclusiveTest:true})});
@@ -78,10 +78,14 @@ export function IfoodLogisticsSessionPanel(){
         <label className="block font-semibold">Motoboy de teste
           <select className="field font-normal" required disabled={busy||loadingDrivers||!selectedStore} value={driver} onChange={e=>{setDriver(e.target.value);setExclusive(false);}}>
             <option value="">{loadingDrivers?'Consultando…':'Selecione o motoboy'}</option>
-            {drivers.map(d=><option key={d.id} value={d.id} disabled={!d.available}>{d.name}{d.available?'':' · Entrega em andamento'}</option>)}
+            {drivers.map(d=><option key={d.id} value={d.id} disabled={!d.available}>{d.name}{d.available?'':' · '+(d.reason||'Indisponível')}</option>)}
           </select>
         </label>
-        {selectedStore&&!loadingDrivers&&!drivers.length&&<p className="text-text-secondary">Cadastre um funcionário motoboy ativo nesta loja, com perfil e telefone válidos.</p>}
+        {driverError&&<p role="alert" className="text-danger">Não foi possível consultar motoboys: {driverError}. Clique em Atualizar.</p>}
+        {selectedStore&&!loadingDrivers&&!driverError&&!drivers.length&&<p className="text-text-secondary">Nenhum funcionário com função Motoboy / Entregador foi encontrado nesta loja. Confira o cadastro em Funcionários e clique em Atualizar.</p>}
+        {drivers.some(d=>!d.available)&&<div className="space-y-1 text-xs text-text-secondary">
+          {drivers.filter(d=>!d.available).map(d=><p key={d.id}>{d.name}: {d.reason||'Indisponível'}</p>)}
+        </div>}
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 size-4 shrink-0" checked={exclusive} onChange={e=>setExclusive(e.target.checked)}/>
           Confirmo que a loja e o motoboy selecionados são exclusivos de teste e que nenhuma entrega física será realizada.
         </label>

@@ -13,6 +13,7 @@ type Admin = {
     id: string;
     name: string;
     plan: string;
+    planId?:string|null;
     enabled: boolean;
     override?: boolean;
     mode: string;
@@ -20,7 +21,7 @@ type Admin = {
     stats?: { active: number; done: number; errors: number };
     failures: string[];
   }[];
-  plans: { id: string; name: string; enabled: boolean }[];
+  plans: { id: string; name: string; enabled: boolean; isDefault?:boolean; shopCount?:number; tierCount?:number }[];
 };
 export default function Page() {
   const { request } = useDashboard();
@@ -53,6 +54,13 @@ export default function Page() {
       wait(false);
     }
   }
+  const renderPlan=(p:Admin['plans'][number])=><label key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3 text-sm">
+    <span className="min-w-0">
+      <strong>{p.name}</strong> <StatusBadge tone={p.isDefault?'success':'neutral'}>{p.isDefault?'Plano padrão':'Plano adicional'}</StatusBadge>
+      <span className="mt-1 block text-xs text-text-secondary">{p.shopCount??0} estabelecimento(s) · {p.tierCount??0} faixa(s) · ID final {p.id.slice(-8)}</span>
+    </span>
+    <span className="flex items-center gap-2"><input disabled={busy} type="checkbox" checked={p.enabled} onChange={e=>void change(p.id,'plan',e.target.checked)}/>Motoboys próprios</span>
+  </label>;
   const remote=new Map(bindings.data?.map(s=>[s.restaurantId,s]));
   const effectiveMode=(s:Admin['shops'][number])=>data?.automatic?deliveryMode(remote.get(s.id)?.rappidexState,s.enabled):s.mode;
   return (
@@ -67,19 +75,14 @@ export default function Page() {
         <LoadingState />
       ) : (
         <>
-          <Panel title="Acesso por plano">
-            <div className="flex flex-wrap gap-4">
-              {data.plans.map((p) => (
-                <label key={p.id}>
-                  <input
-                    disabled={busy}
-                    type="checkbox"
-                    checked={p.enabled}
-                    onChange={(e) => void change(p.id, 'plan', e.target.checked)}
-                  />{' '}
-                  {p.name}
-                </label>
-              ))}
+          <Panel title="Acesso por plano" description="O plano padrão e os planos atualmente utilizados aparecem primeiro. Alterações são somente no acesso a motoboys próprios, não nos valores da mensalidade.">
+            <div className="space-y-3">
+              {data.plans.filter(p=>p.isDefault||(p.shopCount??0)>0).map(p=>renderPlan(p))}
+              {data.plans.some(p=>!p.isDefault&&!(p.shopCount??0))&&<details className="rounded-xl border border-border p-3">
+                <summary className="cursor-pointer font-semibold">Outros planos ativos sem lojas vinculadas ({data.plans.filter(p=>!p.isDefault&&!(p.shopCount??0)).length})</summary>
+                <div className="mt-3 space-y-3">{data.plans.filter(p=>!p.isDefault&&!(p.shopCount??0)).map(p=>renderPlan(p))}</div>
+              </details>}
+              {!data.plans.length&&<p className="text-sm text-text-secondary">Nenhum plano ativo.</p>}
             </div>
           </Panel>
           <Panel
@@ -111,7 +114,7 @@ export default function Page() {
                 >
                   <div>
                     <strong>
-                      {s.name} · {s.plan}
+                      {s.name} · {s.plan}{s.planId&&data.plans.some(p=>p.id===s.planId&&p.isDefault)?' (padrão)':s.planId?' · '+s.planId.slice(-8):''}
                     </strong>{' '}
                     <StatusBadge tone={s.enabled ? 'success' : 'neutral'}>
                       {s.enabled ? 'Motoboys próprios habilitados' : 'Motoboys próprios desabilitados'}
