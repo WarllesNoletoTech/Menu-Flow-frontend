@@ -1,5 +1,6 @@
 'use client';
 import { apiUrl } from './api';
+import { RequestTimeoutError, withRequestDeadline } from './request-deadline';
 import { AuthScope, clearCustomerSession, clearSession, getCustomerSession, getSession } from './auth';
 
 export class ApiError extends Error {
@@ -29,10 +30,10 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
   const isCurrent = () => (scope === 'CUSTOMER' ? getCustomerSession() : getSession())?.accessToken === session.accessToken;
   const assertCurrent = () => { if (!isCurrent()) throw new ApiError('A sessão mudou durante a operação. Atualize a página.'); };
 
-  let response: Response;
-  try {
-    response = await fetch(apiUrl(path), {
+  const perform = async (signal?: AbortSignal | null) => {
+    const response = await fetch(apiUrl(path), {
       ...init,
+      signal,
       // Dados administrativos não devem reaproveitar respostas antigas depois de
       // criar/editar categorias, produtos, horários ou configurações.
       cache: init?.cache ?? 'no-store',
@@ -43,13 +44,22 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
         ...init?.headers,
       },
     });
+    const result = await response.json().catch(() => null) as (T & { message?: string | string[] }) | null;
+    return { response, result };
+  };
+  let reply: Awaited<ReturnType<typeof perform>>;
+  try {
+    // Bound the session bootstrap, not long-running uploads or reports.
+    reply = path === '/auth/me'
+      ? await withRequestDeadline(perform, init?.signal)
+      : await perform(init?.signal);
   } catch (error) {
     assertCurrent();
     if (init?.signal?.aborted) throw init.signal.reason ?? error;
+    if (error instanceof RequestTimeoutError) throw new ApiError(error.message);
     throw new ApiError('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
   }
-
-  const result = await response.json().catch(() => null) as (T & { message?: string | string[] }) | null;
+  const { response, result } = reply;
   assertCurrent();
   if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException('Aborted', 'AbortError');
   if (!response.ok) {

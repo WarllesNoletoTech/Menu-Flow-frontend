@@ -3,12 +3,13 @@
 import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { AuthFrame } from '../../components/auth/AuthFrame';
 import { PasswordField } from '../../components/auth/PasswordField';
 import { useAuth } from '../../components/AuthProvider';
 import { dashboardForRole, loginDestination, type User, safeReturnTo } from '../../lib/auth';
 import { apiUrl } from '../../lib/api';
+import { RequestTimeoutError, withRequestDeadline } from '../../lib/request-deadline';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
 import { commercialWhatsAppUrl } from '../../lib/whatsapp';
 
@@ -22,25 +23,36 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [returnTo, setReturnTo] = useState('/');
+  const request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => setReturnTo(safeReturnTo(new URLSearchParams(window.location.search).get('returnTo'))), []);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading) return;
+    if (request.current) return;
     if (!email.trim() || !password) { setError('Informe seu e-mail e senha para entrar.'); return; }
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(apiUrl('/auth/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const body = await response.json().catch(() => null) as { accessToken?: string; user?: User; message?: string | string[] } | null;
+      const { response, body } = await withRequestDeadline(async signal => {
+        const response = await fetch(apiUrl('/auth/login'), {
+          method: 'POST', cache: 'no-store', signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        const body = await response.json().catch(() => null) as { accessToken?: string; user?: User; message?: string | string[] } | null;
+        return { response, body };
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       if (!response.ok || !body?.accessToken || !body.user || !Object.prototype.hasOwnProperty.call(dashboardForRole, body.user.role)) {
         const message = Array.isArray(body?.message) ? body.message[0] : body?.message;
-        setError(response.status === 401 ? 'E-mail ou senha inválidos. Verifique seus dados e tente novamente.' : message ?? 'Não foi possível entrar. Tente novamente.');
+        setError(response.status === 401 ? 'E-mail ou senha inválidos. Verifique seus dados e tente novamente.'
+          : response.status === 429 ? 'Muitas tentativas. Aguarde um minuto e tente novamente.'
+          : response.status >= 500 ? 'O servidor está temporariamente indisponível. Tente novamente.'
+          : message ?? 'Não foi possível entrar. Tente novamente.');
         return;
       }
       setSession({ accessToken: body.accessToken, user: body.user });
@@ -48,10 +60,12 @@ export default function LoginPage() {
       const destination = body.user.employeePosition==='COURIER'?'/entregador':loginDestination(body.user.role, requested);
       if (body.user.role === 'RESTAURANT_ADMIN' || destination.startsWith('/empresa')) window.location.replace(destination);
       else router.replace(destination);
-    } catch {
-      setError('Não foi possível conectar ao servidor. Tente novamente em instantes.');
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof RequestTimeoutError
+        ? cause.message : 'Não foi possível conectar ao servidor. Tente novamente em instantes.');
     } finally {
-      setLoading(false);
+      if (request.current === controller) request.current = undefined;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 

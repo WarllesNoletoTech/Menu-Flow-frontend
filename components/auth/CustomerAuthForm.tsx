@@ -3,6 +3,7 @@
 import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { apiUrl } from '../../lib/api';
+import { withRequestDeadline } from '../../lib/request-deadline';
 import { type AuthSession } from '../../lib/auth';
 import { customerAuthPayload, customerAuthSession, type CustomerAuthMode } from '../../lib/customer-auth';
 import { useAuth } from '../AuthProvider';
@@ -38,18 +39,22 @@ export function CustomerAuthForm({ initialMode = 'login', expectedCustomerId, ch
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(apiUrl(register ? '/auth/customer/register' : '/auth/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(customerAuthPayload(register ? 'register' : 'login', form)),
-        signal: controller.signal,
-      });
-      const data: unknown = await response.json().catch(() => null);
+      const { response, data } = await withRequestDeadline(async signal => {
+        const response = await fetch(apiUrl(register ? '/auth/customer/register' : '/auth/login'), {
+          method: 'POST', cache: 'no-store', signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(customerAuthPayload(register ? 'register' : 'login', form)),
+        });
+        const data: unknown = await response.json().catch(() => null);
+        return { response, data };
+      }, controller.signal);
       if (controller.signal.aborted) return;
       if (!response.ok) {
         const detail = data && typeof data === 'object' && 'message' in data ? data.message : undefined;
         const message = Array.isArray(detail) ? detail[0] : detail;
-        throw new Error(typeof message === 'string' ? message : 'Não foi possível entrar. Tente novamente.');
+        throw new Error(response.status === 429 ? 'Muitas tentativas. Aguarde um minuto e tente novamente.'
+          : response.status >= 500 ? 'O servidor está temporariamente indisponível. Tente novamente.'
+          : typeof message === 'string' ? message : 'Não foi possível entrar. Tente novamente.');
       }
       const session = customerAuthSession(data, expectedCustomerId);
       loginCustomer(session);
