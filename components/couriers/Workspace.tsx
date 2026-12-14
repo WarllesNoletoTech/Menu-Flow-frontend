@@ -33,6 +33,7 @@ import {
 import { Logistics } from './Logistics';
 import { IfoodLogisticsTrial } from './IfoodLogisticsTrial';
 import { JobCard } from './JobCard';
+import { FinancePanel } from './FinancePanel';
 import { Manual } from './Manual';
 import { methods } from './ProfileFields';
 import { Mutation, Snapshot, errorText, money, when, running, modes, Person } from './model';
@@ -207,7 +208,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     ['Repasses', money(amount), Wallet],
     ['Saldo líquido', money(fees - amount), CheckCheck],
   ] as const;
-  const pagination = (history || finance) && (data.hasMore || page > 1) && (
+  const pagination = (history || (driver&&finance)) && (data.hasMore || page > 1) && (
     <div className="flex items-center justify-center gap-3">
       <button className="mf-button" disabled={page === 1} onClick={() => go(page - 1)}>
         Anterior
@@ -337,7 +338,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           {notice}
         </p>
       )}
-      {(history || finance || (!driver && overview)) && (
+      {(history || (driver&&finance) || (!driver && overview)) && (
         <form
           className="flex flex-wrap items-end gap-3 text-sm"
           onSubmit={(e) => {
@@ -459,7 +460,8 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
         </Panel>
       )}
       {!driver && index === 9 && <Logistics />}
-      {finance && (
+      {!driver&&finance&&<FinancePanel key={'finance-'+index} initial={{start:data.start,end:data.end}} reportOnly={index===8}/>}
+      {driver&&finance && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {Object.entries({
@@ -473,16 +475,6 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
               <MetricCard key={label} label={label} value={money(value)} icon={<Wallet size={16} />} />
             ))}
           </div>
-          {!driver && index === 8 && (
-            <ChartCard
-              title="Resultado do período"
-              format={money}
-              data={[
-                { label: 'Taxas', value: fees },
-                { label: 'Repasses', value: amount },
-              ]}
-            />
-          )}
           <Panel
             title="Histórico de repasses"
             actions={
@@ -507,27 +499,8 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
                 </div>
                 {e.paidAt ? (
                   <StatusBadge tone="success">Pago em {when(e.paidAt)}</StatusBadge>
-                ) : driver ? (
-                  <StatusBadge>Pendente</StatusBadge>
                 ) : (
-                  <button
-                    className="mf-button"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          'Confirmar pagamento já realizado de ' +
-                            money(e.amount) +
-                            ' a ' +
-                            e.name +
-                            '? Não haverá transferência automática.',
-                        )
-                      )
-                        void mutate('/couriers/payments/' + e._id, {}, 'Pagamento registrado.');
-                    }}
-                  >
-                    Confirmar pagamento
-                  </button>
+                  <StatusBadge>Pendente</StatusBadge>
                 )}
               </div>
             ))}
