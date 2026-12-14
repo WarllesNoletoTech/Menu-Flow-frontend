@@ -5,6 +5,7 @@ import { ErrorState, LoadingState, Panel, StatusBadge } from '../../../component
 import { environmentWidgetId, validUuid, type WidgetConfig } from '../../../lib/ifood-widget';
 import { configPath, type Integrations } from './useIntegrationData';
 import { Bindings } from './Bindings';
+import { IfoodLogisticsSessionPanel } from './IfoodLogisticsSessionPanel';
 import { IfoodConnectivityPanel } from '../../../components/empresa/IfoodConnectivityPanel';
 
 export function WidgetStatus({ config }: { config: WidgetConfig }) {
@@ -25,7 +26,8 @@ export function IfoodPanel({ data }: { data: Integrations }) {
     {stores.error ? <ErrorState description={stores.error} retry={stores.retry} /> : stores.data
       ? <Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config} />
       : <LoadingState label="Carregando estabelecimentos" />}
-    <Panel title="Diagnóstico para homologação">
+    <IfoodLogisticsSessionPanel />
+    <Panel title="Diagnóstico para homologação PDV">
       <label className="block text-sm font-semibold">Estabelecimento vinculado
         <select className="field" value={store?.restaurantId ?? ''} onChange={e => setSelected(e.target.value)}>
           <option value="">Selecione a loja</option>

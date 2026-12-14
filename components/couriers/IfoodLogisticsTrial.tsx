@@ -34,7 +34,7 @@ function TrialCard({order,request,driver,load}:{order:Order;request:Request;driv
   };
   const next=order.next;
   return <article className="mf-card min-w-0 space-y-3 break-words p-4 text-sm">
-    <strong>Pedido de teste {details?.displayId?'#'+details.displayId:order.id}</strong>
+    <strong>{order.detailsCheckedAt?'Pedido de teste':'Pedido para validação'} {details?.displayId?'#'+details.displayId:order.id}</strong>
     <p>{labels[order.step]||'Estado desconhecido'}{order.terminal?' · '+order.terminal:''}</p>
     <p className="text-xs">Responsável: Menu Flow Logistics (homologação, sem entrega real)</p>
     {order.pending&&<p role="status">Aguardando confirmação oficial: {actions[order.pending]}{order.pendingAt?' · '+when(order.pendingAt):''}</p>}
@@ -71,7 +71,7 @@ export function IfoodLogisticsTrial({request,driver=false}:{request:Request;driv
   useEffect(()=>{void load();const timer=setInterval(()=>{if(!document.hidden)void load();},10000);return()=>clearInterval(timer);},[load]);
   if(!data?.enabled&&driver)return null;
   return <Panel title="iFood Logistics · Homologação">
-    {!data?.enabled?<p className="text-sm">{error||'Ambiente de teste desativado ou sem vínculo autorizado.'}</p>:<>
+    {!data?.enabled?<p className="text-sm">{error||'Nenhuma sessão ativa para esta loja. Solicite ao administrador geral a ativação em Integrações → iFood Logistics.'}</p>:<>
       <p className="text-sm">Ambiente exclusivo de homologação. Não faça entregas físicas. Não há repasses ou notificações reais.</p>
       <p className="break-all text-xs">Merchant ID: {data.merchantId} · Webhook independente</p>
       <div className="flex flex-wrap gap-2">
