@@ -44,7 +44,7 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
     </ul>
     <footer className="space-y-2 border-t border-border pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        {order.test && <StatusBadge tone="warning">Pedido de teste</StatusBadge>}
+        {(order.test || order.homologation) && <StatusBadge tone="warning">Pedido de homologação</StatusBadge>}
         {manageable ? <StatusBadge tone="info">Gestão pelo PDV</StatusBadge> :
           <StatusBadge tone="warning">Somente leitura</StatusBadge>}
         {order.orderType === 'TAKEOUT' && <span>Retirada</span>}
@@ -53,12 +53,16 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
       </div>
       {order.rappidexStatus && <div className="flex flex-wrap items-center gap-2">
         <strong>Rappidex</strong>
-        <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : order.rappidexStatus === 'FINALIZADO' ? 'success' : 'info'}>
+        <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : ['FINALIZADO','DESVINCULADO'].includes(order.rappidexStatus) ? 'success' : 'info'}>
           {order.rappidexStatus === 'PENDENTE' ? 'Livres · Aguardando motoboy' : rappidexStatusLabel[order.rappidexStatus] || order.rappidexStatus}
         </StatusBadge>
       </div>}
       {ready && order.deliveredBy === 'IFOOD' && <p>Acompanhe a coleta pelo iFood.</p>}
-      {ready && manageable && order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' && <p>Informe a saída somente quando o entregador retirar o pedido.</p>}
+      {order.rappidexStatus === 'DESVINCULADO' && <p className="text-xs text-text-secondary">Logística Rappidex encerrada sem corrida; o pedido no iFood permanece ativo conforme seu próprio status.</p>}
+      {ready && manageable && !order.waiting && !order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' &&
+        <p className="text-xs text-text-secondary">Aguardando confirmação da responsabilidade logística. O despacho direto fica bloqueado enquanto houver vínculo ativo ou não confirmado.</p>}
+      {ready && manageable && order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' &&
+        <p>{order.homologation || order.test ? 'Homologação: não realize entrega física. O despacho será comunicado à API do iFood.' : 'Informe a saída somente quando o entregador retirar o pedido.'}</p>}
       {manageable ? <IfoodControls key={order.eventId} order={order} /> :
         !order.restaurantName && pending && <p>Use o Gestor do iFood para este pedido. Para liberar ações pelo PDV, peça à administração que confira a permissão em Integrações → iFood → Editar vínculo.</p>}
     </footer>

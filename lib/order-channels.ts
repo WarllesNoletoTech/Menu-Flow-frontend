@@ -2,7 +2,7 @@ export type OrderCounts = { pending: number; inProgress: number; completed: numb
 export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch' | 'requestCancellation';
 export type IfoodSummary = {
   rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
-  orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean;
+  orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean; homologation?: boolean;
   subtotalCents?: number; deliveryFeeCents?: number; benefitsCents?: number;
   items: { name: string; quantity: number; options?: {
     name: string; quantity?: number; customizations?: { name: string; quantity?: number }[];
@@ -35,7 +35,7 @@ export function mergeOrders<T extends { createdAt: string }>(own: T[], external:
 }
 
 export const rappidexStatusLabel:Record<string,string>={
-  AGUARDANDO_LIBERACAO:'Aguardando liberação',PENDENTE:'Aguardando motoboy',
+  DESVINCULADO:'Desvinculado · sem corrida',AGUARDANDO_LIBERACAO:'Aguardando liberação',PENDENTE:'Aguardando motoboy',
   ACAMINHO:'Motoboy indo até o estabelecimento',
   CHEGOU_ESTABELECIMENTO:'Motoboy chegou ao estabelecimento',
   COLETADO:'Motoboy a caminho do cliente',
