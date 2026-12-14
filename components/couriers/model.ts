@@ -60,8 +60,11 @@ export type Person = {
   limit: number;
   count: number;
 };
+export type BindingState = 'ENABLED' | 'NOT_LINKED' | 'DISABLED' | 'UNKNOWN';
 export type Config = {
   mode: string;
+  automatic?: boolean;
+  routing?: {menuFlow:BindingState;ifood:BindingState;merchantId?:string;checkedAt?:string};
   autoRelease: boolean;
   requireCode: boolean;
   delayMinutes: number;

@@ -86,7 +86,7 @@ function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { 
             </Summary> : <LoadingState blocks={1} />}
         </>}
         {id === 'rappidex' && (rappidex.error ? <ErrorState description={rappidex.error} retry={rappidex.retry} /> : rappidex.data
-          ? <Summary count={rappidex.data.filter(s => s.rappidexEnabled).length} label="Lojas habilitadas no Menu Flow">
+          ? <Summary count={rappidex.data.filter(s => s.rappidexState==='ENABLED').length} label="Lojas habilitadas na Rappidex">
             O vínculo com a empresa é confirmado na Rappidex.
           </Summary> : <LoadingState blocks={1} />)}
         {id === 'whatsapp' && <WhatsappSummary resource={whatsapp} />}
@@ -98,7 +98,7 @@ function Overview({ data: { stores, global, rappidex, whatsapp }, navigate }: { 
     <Panel title="Pedidos do iFood" actions={<StatusBadge tone="warning">{stores.data?.some(s => s.pdvConfigured) ? 'PDV em homologação' : 'PDV não configurado'}</StatusBadge>}>
       <div className="flex items-start gap-3 text-sm leading-relaxed text-text-secondary">
         <ReceiptText size={20} className="shrink-0" />
-        <p>O widget permite conversar com clientes e acompanhar pedidos na interface do iFood. O PDV permite receber e gerenciar pedidos conforme a permissão de cada loja. As entregas do iFood Logistics continuam na Rappidex.</p>
+        <p>O widget permite conversar com clientes e acompanhar pedidos na interface do iFood. O PDV permite receber e gerenciar pedidos conforme a permissão de cada loja. A responsabilidade de cada entrega é definida pelo transportador iFood e pelo vínculo logístico confirmado.</p>
       </div>
     </Panel>
   </div>;

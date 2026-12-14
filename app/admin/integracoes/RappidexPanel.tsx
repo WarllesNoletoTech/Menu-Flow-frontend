@@ -11,6 +11,8 @@ import { adminAnalyticsQuery, adminCount, trailingDates } from '../../../lib/adm
 export type RappidexStore = {
   restaurantId: string; name: string; legalName: string; city: string; state: string;
   open: boolean; blocked: boolean; deliveryEnabled: boolean; rappidexEnabled: boolean;
+  rappidexState?:'ENABLED'|'NOT_LINKED'|'DISABLED'|'UNKNOWN';
+  ifoodRappidexState?:'ENABLED'|'NOT_LINKED'|'DISABLED'|'UNKNOWN'; rappidexCheckedAt?:string|null;
 };
 type Report = {
   enabledStores: number; sent: number; waitingRelease: number; inProgress: number; delivered: number; cancelled: number;
@@ -88,7 +90,7 @@ export function RappidexPanel({ stores, storeError, retry }: {
     {!reportError && !report && <LoadingState label="Carregando entregas sincronizadas" />}
     {report && <>
       <div className="grid gap-3 mf-metric-grid">
-        <MetricCard label="Lojas habilitadas no Menu Flow" value={adminCount(report.enabledStores)} icon={<Store size={19} />} detail="Configuração local" />
+        <MetricCard label="Lojas habilitadas na Rappidex" value={stores?adminCount(stores.filter(s=>s.rappidexState==='ENABLED').length):'—'} icon={<Store size={19} />} detail="Vínculo remoto confirmado" />
         <MetricCard label="Pedidos enviados" value={adminCount(report.sent)} icon={<Send size={19} />} detail="Envios confirmados no período" />
         <MetricCard label="Aguardando liberação" value={adminCount(report.waitingRelease)} icon={<Clock3 size={19} />} />
         <MetricCard label="Entregas em andamento" value={adminCount(report.inProgress)} icon={<Truck size={19} />} />
@@ -114,7 +116,7 @@ export function RappidexPanel({ stores, storeError, retry }: {
       </div>
     </>}
 
-    <Panel title="Vincular empresas" description="Copie apenas o identificador da empresa correspondente na Rappidex.">
+    <Panel title="Vincular empresas" description="A habilitação é consultada diretamente na Rappidex; o Menu Flow não exige uma segunda ativação." actions={<button type="button" className="mf-button" onClick={retry}>Atualizar vínculos</button>}>
       <label className="block max-w-md text-sm font-semibold">Pesquisar estabelecimento<input className="field" placeholder="Nome, cidade ou ID" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
       {notice && <p role="status" className="my-3 rounded-xl bg-background p-3 text-sm">{notice}</p>}
       {storeError && <ErrorState description={storeError} retry={retry} />}
@@ -123,7 +125,7 @@ export function RappidexPanel({ stores, storeError, retry }: {
       {entries.length > 0 && <ul className="mt-3 divide-y divide-border">{entries.map(store => (
         <li key={store.restaurantId} className="grid min-w-0 gap-2 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
           <div className="min-w-0"><Link href={`/admin/restaurantes/${store.restaurantId}`} className="inline-flex flex-wrap items-center gap-1 break-words text-sm font-bold hover:text-primary">{store.name} <ArrowUpRight size={14} /></Link><p className="text-xs text-text-secondary">{cityLabel(store) || 'Cidade não cadastrada'} · {store.deliveryEnabled ? 'Entrega ativa' : 'Entrega desativada'}</p></div>
-          <div className="min-w-0"><StatusBadge tone={store.blocked ? 'danger' : store.rappidexEnabled ? 'success' : 'neutral'}>{store.blocked ? 'Loja bloqueada' : store.rappidexEnabled ? 'Habilitada no Menu Flow' : 'Sem habilitação local'}</StatusBadge><code className="mt-1 block break-all text-xs text-text-secondary">{store.restaurantId}</code></div>
+          <div className="min-w-0"><StatusBadge tone={store.blocked ? 'danger' : store.rappidexState==='ENABLED'?'success':store.rappidexState==='UNKNOWN'||!store.rappidexState?'warning':'neutral'}>{store.blocked?'Loja bloqueada':store.rappidexState==='ENABLED'?'Habilitada na Rappidex':store.rappidexState==='DISABLED'?'Integração desativada na Rappidex':store.rappidexState==='NOT_LINKED'?'Sem vínculo na Rappidex':'Vínculo não confirmado'}</StatusBadge><p className="mt-1 text-xs text-text-secondary">iFood Logistics: {store.ifoodRappidexState==='ENABLED'?'Ativa na Rappidex':store.ifoodRappidexState==='NOT_LINKED'||store.ifoodRappidexState==='DISABLED'?'Sem integração ativa':'Não confirmado'}</p><code className="mt-1 block break-all text-xs text-text-secondary">{store.restaurantId}</code></div>
           <button type="button" className="mf-button justify-self-start" onClick={() => void copyId(store)}><Clipboard size={16} /> Copiar ID</button>
         </li>
       ))}</ul>}

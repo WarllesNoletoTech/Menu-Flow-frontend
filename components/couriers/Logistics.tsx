@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Bike, ClipboardList, Truck } from 'lucide-react';
 import { useDashboard } from '../dashboard/DashboardContext';
-import { LoadingState, Panel } from '../ui/dashboard';
+import { LoadingState, Panel, StatusBadge } from '../ui/dashboard';
 import { Config, errorText, modes } from './model';
 
 export function Logistics() {
@@ -28,7 +28,7 @@ export function Logistics() {
     if (!value) return;
     const { mode, autoRelease, requireCode, delayMinutes } = value;
     if (
-      original === 'RAPPIDEX' &&
+      !value.automatic && original === 'RAPPIDEX' &&
       mode !== original &&
       !confirm(
         'As corridas locais sem motoboy serão retiradas da Rappidex após confirmação do parceiro. As já atribuídas permanecem com ele. Continuar?',
@@ -44,7 +44,8 @@ export function Logistics() {
       });
       remember(mode);
       ok(true);
-      set({ ...value, legacy: false });
+      try {set(await request<Config>('/couriers/config'));}
+      catch {fail('Preferências salvas. Atualize o vínculo para conferir o estado atual.');}
     } catch (e) {
       fail(errorText(e));
     } finally {
@@ -71,7 +72,19 @@ export function Logistics() {
           }}
           className="space-y-4 text-sm"
         >
-          <div className="grid gap-2 md:grid-cols-3">
+          {value.automatic ? <div className="space-y-3 rounded-xl border border-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>Direcionamento automático de entregas</strong>
+              <StatusBadge tone="success">Automático</StatusBadge>
+            </div>
+            <p>Cardápio digital, WhatsApp e pedidos manuais: {value.routing?.menuFlow==='ENABLED'?'Rappidex habilitada':
+              value.routing?.menuFlow==='NOT_LINKED'||value.routing?.menuFlow==='DISABLED'?'Entregadores próprios (se habilitados no plano)':'Aguardando confirmação da Rappidex'}</p>
+            {value.routing?.merchantId&&<p>iFood · entrega própria: {value.routing.ifood==='ENABLED'?'Rappidex habilitada':
+              value.routing.ifood==='NOT_LINKED'||value.routing.ifood==='DISABLED'?'Menu Flow (se elegível)':'Aguardando confirmação do vínculo'}</p>}
+            <p>Entregas realizadas pelo iFood continuam sob responsabilidade do iFood.</p>
+            <p className="text-xs text-text-secondary">{value.routing?.checkedAt?'Consultado na Rappidex: '+new Date(value.routing.checkedAt).toLocaleString('pt-BR'):'Vínculo remoto não verificado. Uma falha de comunicação não libera o pedido para outro entregador.'}</p>
+            <button type="button" className="mf-button" disabled={busy} onClick={async()=>{wait(true);fail('');try{set(await request<Config>('/couriers/config'))}catch(e){fail(errorText(e))}finally{wait(false)}}}>Atualizar vínculo</button>
+          </div> : <div className="grid gap-2 md:grid-cols-3">
             {Object.entries({ OWN: Bike, RAPPIDEX: Truck, MANUAL: ClipboardList }).map(([key, Icon]) => (
               <label
                 key={key}
@@ -91,14 +104,14 @@ export function Logistics() {
                 {modes[key]}
               </label>
             ))}
-          </div>
+          </div>}
           {!value.enabled && (
             <p>Para ativar entregadores próprios, solicite a habilitação à administração do Menu Flow.</p>
           )}
           {value.legacy && (
             <p>Configuração anterior mantida. A integração consulta o vínculo no aceite do pedido.</p>
           )}
-          {value.mode === 'OWN' && (
+          {(value.mode === 'OWN' || value.automatic&&value.enabled) && (
             <div className="grid gap-4 md:grid-cols-2">
               <label>
                 <input
@@ -130,12 +143,12 @@ export function Logistics() {
               </label>
             </div>
           )}
-          <button className="mf-button mf-button--primary" disabled={busy}>
-            {busy ? 'Salvando…' : 'Salvar modalidade'}
+          <button className="mf-button mf-button--primary" disabled={busy||value.automatic&&!value.enabled}>
+            {busy ? 'Salvando…' : value.automatic?'Salvar preferências':'Salvar modalidade'}
           </button>
           {saved && (
             <p role="status" className="text-success">
-              Modalidade atualizada. A fila está sendo conciliada.
+              Preferências atualizadas. O responsável logístico de cada pedido é preservado.
             </p>
           )}
         </form>

@@ -23,7 +23,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
   const [page, setPage] = useState(1);
   const [action, setAction] = useState<Action>();
   const [notice, setNotice] = useState('');
-  const logistics = useMemo(() => new Map(rappidex.data?.map(s => [s.restaurantId, s.rappidexEnabled])), [rappidex.data]);
+  const logistics = useMemo(() => new Map(rappidex.data?.map(s => [s.restaurantId, s.ifoodRappidexState])), [rappidex.data]);
   const available = useMemo(() => stores.filter(store => !store.merchantId), [stores]);
   const filtered = useMemo(() => stores.filter(store => {
     if (filter === 'unlinked' && store.merchantId) return false;
@@ -94,7 +94,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
                 <div><BindingStatus store={store} config={config} /></div>
                 <p>PDV · {store.pdvEnabled ? store.pdvConfigured ? 'Em homologação' : 'Servidor pendente' : 'Desativado'}</p>
                 {store.pdvEnabled && <p>Gestão · {store.pdvManageAll ? 'Todos os pedidos' : 'Somente testes identificados'}</p>}
-                <p>Rappidex · {local === undefined ? 'Indisponível' : local ? 'Habilitada localmente' : 'Desativada localmente'}</p>
+                <p>Rappidex · {local==='ENABLED'?'Logística iFood habilitada':local==='NOT_LINKED'||local==='DISABLED'?'Sem logística iFood ativa':'Vínculo não confirmado'}</p>
                 <p>Alteração · {store.updatedAt ? dateTime.format(new Date(store.updatedAt)) : 'Sem registro'}</p>
               </td>
               <td className="xl:p-3">
