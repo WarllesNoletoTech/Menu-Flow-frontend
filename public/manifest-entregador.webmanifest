@@ -1,0 +1,39 @@
+{
+  "id": "/pwa/menu-flow-entregador",
+  "name": "Menu Flow Entregador",
+  "short_name": "MF Entregas",
+  "description": "Corridas e ganhos dos entregadores da loja.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/entregador?pwa=entregador",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F5F7F9",
+  "theme_color": "#0F141A",
+  "categories": [
+    "business",
+    "food",
+    "productivity"
+  ],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/assets/branding/menu-flow-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/branding/menu-flow-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/branding/menu-flow-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

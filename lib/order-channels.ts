@@ -1,7 +1,7 @@
 export type OrderCounts = { pending: number; inProgress: number; completed: number; cancelled: number };
 export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch' | 'requestCancellation';
 export type IfoodSummary = {
-  rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
+  logisticsError?: string; courierStage?:string; rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
   orderId: string; displayId: string; status: string; totalCents: number; placedAt: string; test?: boolean; homologation?: boolean;
   subtotalCents?: number; deliveryFeeCents?: number; benefitsCents?: number;
   items: { name: string; quantity: number; options?: {
@@ -11,6 +11,7 @@ export type IfoodSummary = {
 
 export function orderOrigin(order: { checkoutSource?: string; fulfillment: string }) {
   if (order.fulfillment === 'TABLE') return 'Mesa / salão';
+  if (order.checkoutSource === 'POS') return 'Pedido manual';
   if (order.checkoutSource === 'AI') return 'IA do WhatsApp';
   if (order.checkoutSource === 'WEB') return 'Cardápio digital';
   return 'Origem não informada';

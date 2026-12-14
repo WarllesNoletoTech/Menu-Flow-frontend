@@ -1,0 +1,568 @@
+'use client';
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  Bike,
+  CheckCheck,
+  Clock,
+  Coins,
+  Download,
+  House,
+  LogOut,
+  MapPinned,
+  PackageCheck,
+  RefreshCw,
+  UserRound,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { useAuth } from '../AuthProvider';
+import { BrandLogo } from '../BrandLogo';
+import { useDashboard } from '../dashboard/DashboardContext';
+import { ChartCard } from '../ui/charts';
+import { EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../ui/dashboard';
+import { useOrderSocket } from '../../lib/order-socket';
+import { getSession } from '../../lib/auth';
+import { apiUrl } from '../../lib/api';
+import {
+  getNotificationPreferences,
+  subscribeCurrentDevice,
+  updateNotificationPreferences,
+} from '../../lib/notifications';
+import { Logistics } from './Logistics';
+import { JobCard } from './JobCard';
+import { Manual } from './Manual';
+import { methods } from './ProfileFields';
+import { Mutation, Snapshot, errorText, money, when, running, modes, Person } from './model';
+
+const shopTabs = [
+  'Visão geral',
+  'Aguardando liberação',
+  'Entregas livres',
+  'Entregas em andamento',
+  'Entregas concluídas',
+  'Entregas canceladas',
+  'Gerenciar entregadores',
+  'Financeiro',
+  'Relatórios',
+  'Configurações',
+];
+const mobileTabs = [
+  'Início',
+  'Entregas livres',
+  'Minhas entregas',
+  'Histórico',
+  'Meus ganhos',
+  'Notificações',
+  'Meu perfil',
+];
+const icons = [House, MapPinned, Bike, Clock, Wallet, Bell, UserRound];
+function capacity(p: Person) {
+  return p.active && p.available && p.count < p.limit;
+}
+function PersonCard({ p }: { p: Person }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3 py-4 text-sm">
+      {p.photo ? (
+        <img src={p.photo} referrerPolicy="no-referrer" alt="" className="size-12 rounded-full object-cover" />
+      ) : (
+        <span className="mf-icon-box">
+          <UserRound size={18} />
+        </span>
+      )}
+      <div className="min-w-0 break-words">
+        <h3 className="font-bold">{p.name}</h3>
+        <p>
+          {[p.vehicle, p.plate].filter(Boolean).join(' · ')} · {p.count}/{p.limit} entregas
+        </p>
+        <p>{methods[p.pay]}</p>
+        {[p.email, p.phone, p.whatsapp && 'WhatsApp ' + p.whatsapp, p.pix && 'Pix ' + p.pix].map(
+          (t, i) => t && <p key={i}>{t}</p>,
+        )}
+        <StatusBadge tone={capacity(p) ? 'success' : 'neutral'}>
+          {!p.active ? 'Inativo' : capacity(p) ? 'Disponível' : p.count ? 'Em entrega' : 'Indisponível'}
+        </StatusBadge>
+      </div>
+    </div>
+  );
+}
+export function Workspace({ driver = false }: { driver?: boolean }) {
+  const { request } = useDashboard(),
+    { user, logout } = useAuth();
+  const tabs = driver ? mobileTabs : shopTabs;
+  const [index, tab] = useState(0),
+    [data, set] = useState<Snapshot>(),
+    [busy, lock] = useState(false),
+    [error, fail] = useState(''),
+    [notice, ok] = useState('');
+  const [filter, apply] = useState(''),
+    [page, go] = useState(1),
+    [stale, warn] = useState('');
+  const historyFilter = !driver && [4, 5].includes(index) ? '&stage=' + (index === 4 ? 'DONE' : 'CANCELLED') : '';
+  const revision = useRef(0);
+  const load = useCallback(async () => {
+    const token = ++revision.current;
+    try {
+      const d = await request<Snapshot>('/couriers?page=' + page + '&' + filter + historyFilter);
+      if (token === revision.current) {
+        set(d);
+        warn('');
+      }
+    } catch (e) {
+      if (token === revision.current) warn(errorText(e));
+    }
+  }, [request, filter, page, historyFilter]);
+  useEffect(() => {
+    void load();
+    const refresh = () => {
+      if (!document.hidden) void load();
+    };
+    const interval = setInterval(refresh, 25000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      revision.current++;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [load]);
+  useOrderSocket(load, 'STAFF', load);
+  const mutate: Mutation = async (path, body, success = 'Solicitação registrada.', method = 'POST') => {
+    if (busy) return;
+    lock(true);
+    fail('');
+    ok('');
+    try {
+      await request(path, { method, body: JSON.stringify(body) });
+      ok(success);
+    } catch (e) {
+      fail(errorText(e));
+    } finally {
+      await load();
+      lock(false);
+    }
+  };
+  async function push() {
+    try {
+      const prefs = await getNotificationPreferences();
+      if (!prefs.pushAvailable) throw new Error('OneSignal indisponível no servidor.');
+      await subscribeCurrentDevice(prefs);
+      await updateNotificationPreferences({ enabled: true, orderStatus: true });
+      ok('Notificações ativadas.');
+    } catch (e) {
+      fail(errorText(e));
+    }
+  }
+  async function report() {
+    if (!data) return;
+    const q = new URLSearchParams(filter);
+    q.set('start', data.start);
+    q.set('end', data.end);
+    try {
+      const response = await fetch(apiUrl('/couriers/report?' + q), {
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + getSession()?.accessToken },
+      });
+      if (!response.ok) throw new Error('Não foi possível exportar. Verifique o período e sua sessão.');
+      const url = URL.createObjectURL(await response.blob()),
+        link = document.createElement('a');
+      link.href = url;
+      link.download = 'entregas-' + data.start + '-' + data.end + '.pdf';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e) {
+      fail(errorText(e));
+    }
+  }
+  if (!data)
+    return stale ? <ErrorState description={stale} retry={load} /> : <LoadingState label="Carregando entregas" />;
+  const { jobs, people, gains, stats, config } = data;
+  const free = jobs.filter((j) => j.stage === 'FREE'),
+    waiting = jobs.filter((j) => j.stage === 'WAITING'),
+    moving = jobs.filter((j) => running.includes(j.stage));
+  const overview = index === 0,
+    finance = driver ? index === 4 : [7, 8].includes(index);
+  const history = driver ? index === 3 : [4, 5].includes(index);
+  const rows = driver
+    ? [moving, free, moving, jobs.filter((j) => j.closed)][index]
+    : [
+        undefined,
+        waiting,
+        free,
+        moving,
+        jobs.filter((j) => j.stage === 'DONE'),
+        jobs.filter((j) => j.stage === 'CANCELLED'),
+      ][index];
+  const fees = stats?.fees ?? 0,
+    amount = gains?.amount ?? 0;
+  const metrics = [
+    ['Cadastrados', people.length, Users],
+    ['Disponíveis', people.filter(capacity).length, UserRound],
+    ['Em entrega', people.filter((p) => p.count).length, Bike],
+    ['Aguardando entregador', waiting.length + free.length, Clock],
+    ['Realizadas hoje', data.daily, PackageCheck],
+    ['Tempo médio', stats?.minutes != null ? Math.round(stats.minutes) + ' min' : '—', Clock],
+    ['Taxas de entrega', money(fees), Coins],
+    ['Repasses', money(amount), Wallet],
+    ['Saldo líquido', money(fees - amount), CheckCheck],
+  ] as const;
+  const pagination = (history || finance) && (data.hasMore || page > 1) && (
+    <div className="flex items-center justify-center gap-3">
+      <button className="mf-button" disabled={page === 1} onClick={() => go(page - 1)}>
+        Anterior
+      </button>
+      Pág. {page}
+      <button className="mf-button" disabled={!data.hasMore} onClick={() => go(page + 1)}>
+        Próxima
+      </button>
+    </div>
+  );
+  const status = (
+    <button
+      disabled={busy}
+      role="switch"
+      aria-checked={!!data.available}
+      className={
+        'mf-button min-h-11 shrink-0 whitespace-nowrap ' +
+        (data.available ? 'bg-accent text-ink' : 'bg-surface text-text-primary')
+      }
+      onClick={() =>
+        void mutate(
+          '/couriers/availability',
+          { available: !data.available },
+          data.available ? 'Você não receberá novas ofertas.' : 'Você pode receber ofertas.',
+          'PATCH',
+        )
+      }
+    >
+      <span className={'size-2 rounded-full ' + (data.available ? 'bg-success' : 'bg-stone-400')} />
+      {data.available ? 'Disponível' : 'Indisponível'}
+    </button>
+  );
+  return (
+    <section
+      className={
+        driver
+          ? 'mx-auto min-h-screen max-w-xl space-y-4 bg-background px-4 pb-28 pt-4 text-text-primary'
+          : 'space-y-5'
+      }
+    >
+      {driver ? (
+        <header className="space-y-4 rounded-2xl bg-sidebar p-4 text-white">
+          <div className="flex items-center justify-between gap-2">
+            <BrandLogo variant="wordmark" tone="dark" className="w-28" />
+            <div className="flex items-center">
+              <button className="p-3" aria-label="Atualizar" onClick={load}>
+                <RefreshCw size={18} />
+              </button>
+              <button className="p-3" aria-label="Notificações" onClick={() => tab(5)}>
+                <Bell size={20} />
+              </button>
+              <button className="p-3" aria-label="Meu perfil" onClick={() => tab(6)}>
+                <UserRound size={20} />
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 break-words">
+              <h1 className="font-heading text-xl font-bold">
+                {overview ? 'Olá, ' + user?.name.split(' ')[0] : tabs[index]}
+              </h1>
+              <p className="text-sm text-slate-300">{data.store}</p>
+            </div>
+            {status}
+          </div>
+        </header>
+      ) : (
+        <PageHeader
+          title="Entregadores"
+          description={config ? modes[config.legacy ? 'LEGACY' : config.mode] : data.store}
+          actions={<Manual />}
+        />
+      )}
+      <nav
+        aria-label="Seções de entrega"
+        className={
+          driver
+            ? 'fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-xl grid-cols-5 border-t border-border bg-surface px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 shadow-soft'
+            : 'flex flex-wrap gap-2'
+        }
+      >
+        {tabs.slice(0, driver ? 5 : tabs.length).map((label, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={label}
+              aria-current={index === i ? 'page' : undefined}
+              aria-label={label}
+              onClick={() => {
+                tab(i);
+                go(1);
+                ok('');
+                fail('');
+                window.scrollTo(0, 0);
+              }}
+              className={
+                driver
+                  ? 'flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-xs font-bold ' +
+                    (index === i ? 'bg-sidebar text-white' : 'text-text-secondary')
+                  : 'mf-button ' + (index === i ? 'mf-button--primary' : '')
+              }
+            >
+              {driver ? (
+                <>
+                  <Icon size={20} />
+                  {['Início', 'Livres', 'Minhas', 'Histórico', 'Ganhos'][i]}
+                </>
+              ) : (
+                label
+              )}
+            </button>
+          );
+        })}
+      </nav>
+      {(error || stale) && (
+        <ErrorState
+          description={error || stale}
+          retry={() => {
+            fail('');
+            void load();
+          }}
+        />
+      )}
+      {notice && (
+        <p role="status" className="rounded-xl bg-success/10 p-3 text-sm text-success">
+          {notice}
+        </p>
+      )}
+      {(history || finance || (!driver && overview)) && (
+        <form
+          className="flex flex-wrap items-end gap-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            const params = new URLSearchParams();
+            f.forEach((v, k) => {
+              if (v) params.set(k, String(v));
+            });
+            go(1);
+            apply(params.toString());
+          }}
+        >
+          <label className="min-w-0 flex-1">
+            De
+            <input className="field min-w-0" type="date" required name="start" defaultValue={data.start} />
+          </label>
+          <label className="min-w-0 flex-1">
+            Até
+            <input className="field min-w-0" type="date" required name="end" defaultValue={data.end} />
+          </label>
+          {!driver && (
+            <label>
+              Entregador
+              <select
+                className="field"
+                name="driver"
+                defaultValue={new URLSearchParams(filter).get('driver') || ''}
+              >
+                <option value="">Todos</option>
+                {people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button className="mf-button">Filtrar</button>
+        </form>
+      )}
+      {overview && driver && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              ['Entregas livres', free.length],
+              ['Em andamento', moving.length],
+              ['Entregues hoje', data.daily],
+              ['Ganhos hoje', money(gains?.day)],
+            ].map(([label, n], i) => (
+              <button key={label} onClick={() => tab(i + 1)} className="mf-card p-4 text-left">
+                <span className="text-xs font-semibold text-text-secondary">{label}</span>
+                <strong className="mt-1 block text-xl">{n}</strong>
+              </button>
+            ))}
+          </div>
+          {free.length > 0 && (
+            <button onClick={() => tab(1)} className="mf-button mf-button--primary w-full">
+              Ver entregas livres
+            </button>
+          )}
+          <h2 className="font-heading text-lg font-bold">Minhas entregas</h2>
+        </>
+      )}
+      {overview && !driver && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {metrics.map(([label, value, Icon]) => (
+              <MetricCard key={label} label={label} value={value} icon={<Icon size={18} />} />
+            ))}
+          </div>
+          <ChartCard
+            title="Fila de entregas"
+            data={[
+              { label: 'A liberar', value: waiting.length },
+              { label: 'Livres', value: free.length },
+              { label: 'Em andamento', value: moving.length },
+            ]}
+          />
+        </>
+      )}
+      {rows &&
+        (rows.length ? (
+          <div className={'grid items-start gap-3 ' + (driver ? '' : 'lg:grid-cols-2 2xl:grid-cols-3')}>
+            {rows.map((j) => (
+              <JobCard
+                key={j.id + '-' + j.version}
+                j={j}
+                data={data}
+                driver={driver}
+                busy={busy}
+                mutate={mutate}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title={
+              driver && index === 1 && !data.available
+                ? 'Fique disponível para ver ofertas'
+                : 'Nenhuma entrega nesta seção'
+            }
+          />
+        ))}
+      {!driver && index === 6 && (
+        <Panel
+          title="Equipe"
+          actions={
+            <Link className="mf-button" href="/empresa/funcionarios">
+              Cadastrar ou editar
+            </Link>
+          }
+        >
+          {people.length ? (
+            people.map((p) => <PersonCard p={p} key={p.id} />)
+          ) : (
+            <EmptyState title="Cadastre um funcionário como Motoboy / Entregador" />
+          )}
+        </Panel>
+      )}
+      {!driver && index === 9 && <Logistics />}
+      {finance && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {Object.entries({
+              Hoje: gains?.day,
+              'Nesta semana': gains?.week,
+              'Neste mês': gains?.month,
+              'No período': amount,
+              Pendente: gains?.pending,
+              Pago: gains?.paid,
+            }).map(([label, value]) => (
+              <MetricCard key={label} label={label} value={money(value)} icon={<Wallet size={16} />} />
+            ))}
+          </div>
+          {!driver && index === 8 && (
+            <ChartCard
+              title="Resultado do período"
+              format={money}
+              data={[
+                { label: 'Taxas', value: fees },
+                { label: 'Repasses', value: amount },
+              ]}
+            />
+          )}
+          <Panel
+            title="Histórico de repasses"
+            actions={
+              <button className="mf-button" onClick={report}>
+                <Download size={16} /> PDF
+              </button>
+            }
+          >
+            {data.entries.length === 0 && <EmptyState title="Sem lançamentos neste período" />}
+            {data.entries.map((e) => (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-4 text-sm"
+                key={e._id}
+              >
+                <div>
+                  <strong>
+                    {e.type === 'DAILY' ? 'Diária' : '#' + e.number} · {money(e.amount)}
+                  </strong>
+                  <p>
+                    {e.name} · {when(e.at)}
+                  </p>
+                </div>
+                {e.paidAt ? (
+                  <StatusBadge tone="success">Pago em {when(e.paidAt)}</StatusBadge>
+                ) : driver ? (
+                  <StatusBadge>Pendente</StatusBadge>
+                ) : (
+                  <button
+                    className="mf-button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          'Confirmar pagamento já realizado de ' +
+                            money(e.amount) +
+                            ' a ' +
+                            e.name +
+                            '? Não haverá transferência automática.',
+                        )
+                      )
+                        void mutate('/couriers/payments/' + e._id, {}, 'Pagamento registrado.');
+                    }}
+                  >
+                    Confirmar pagamento
+                  </button>
+                )}
+              </div>
+            ))}
+          </Panel>
+        </>
+      )}
+      {pagination}
+      {(driver ? index === 5 : overview) && (
+        <Panel
+          title="Notificações"
+          actions={
+            driver ? (
+              <button className="mf-button" onClick={push}>
+                Ativar neste dispositivo
+              </button>
+            ) : undefined
+          }
+        >
+          {!data.alerts.length && <EmptyState title="Nenhuma notificação" />}
+          {data.alerts.map((a, i) => (
+            <div key={i} className="border-b border-border py-3 text-sm">
+              <strong>{a.text}</strong>
+              <p>{when(a.at)}</p>
+            </div>
+          ))}
+        </Panel>
+      )}
+      {driver && index === 6 && (
+        <Panel title="Meu perfil">
+          {people.map((p) => (
+            <PersonCard key={p.id} p={p} />
+          ))}
+          <button className="mf-button" onClick={logout}>
+            <LogOut size={16} /> Sair da conta
+          </button>
+        </Panel>
+      )}
+    </section>
+  );
+}

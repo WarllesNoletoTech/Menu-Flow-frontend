@@ -13,6 +13,7 @@ export function RoleGuard({ allowedRole, children }: { allowedRole: Role; childr
   const router = useRouter();
   const pathname = usePathname();
 
+  const wrongPanel=allowedRole==='EMPLOYEE' && (user?.employeePosition==='COURIER')!==(pathname==='/entregador');
   useEffect(() => {
     if (loading) return;
     if (!user) {
@@ -20,15 +21,16 @@ export function RoleGuard({ allowedRole, children }: { allowedRole: Role; childr
       router.replace(`${loginPath}?returnTo=${encodeURIComponent(pathname)}`);
       return;
     }
+    if(user.role==='EMPLOYEE' && wrongPanel){router.replace(user.employeePosition==='COURIER'?'/entregador':'/funcionario');return}
     if (user.role !== allowedRole) {
       // Uma sessão de cliente e uma sessão operacional podem coexistir. Em caso
       // de inconsistência, redirecionamos apenas dentro do mesmo escopo.
       if (customerScope) router.replace('/cliente/login');
       else router.replace(user.role === 'CUSTOMER' ? '/login' : dashboardForRole[user.role]);
     }
-  }, [allowedRole, customerScope, loading, pathname, router, user]);
+  }, [allowedRole, customerScope, loading, pathname, router, user, wrongPanel]);
 
-  if (loading || !user || user.role !== allowedRole) {
+  if (loading || !user || wrongPanel || user.role !== allowedRole) {
     return <div className="min-h-screen bg-background p-6" aria-label="Carregando painel"><div className="h-20 animate-pulse rounded-2xl bg-stone-200" /></div>;
   }
   return <>{children}</>;

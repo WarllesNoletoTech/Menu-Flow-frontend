@@ -1,5 +1,6 @@
 'use client';
 
+import {Logistics} from '../../../components/couriers/Logistics';
 import Link from 'next/link';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
 import { IfoodConnectivityPanel } from '../../../components/empresa/IfoodConnectivityPanel';
@@ -10,6 +11,7 @@ export default function MerchantIntegrationsPage() {
   const { establishment, request, loadingCompany, companyError, refreshCompany } = useEmpresa();
   return <section className="mx-auto max-w-7xl space-y-6">
     <PageHeader title="Integrações" description="Gerencie as conexões e acompanhe a situação das plataformas integradas ao seu estabelecimento." />
+    <Logistics/>
     {companyError && <ErrorState description={companyError} retry={() => void refreshCompany().catch(() => undefined)} />}
     {loadingCompany && !establishment && <LoadingState label="Carregando estabelecimento" />}
     {establishment && !companyError && <section aria-labelledby="ifood-integration" className="space-y-4">

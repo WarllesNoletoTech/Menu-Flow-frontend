@@ -46,6 +46,13 @@ const config: NextConfig = {
         ]
       },
       {
+        source: '/manifest-entregador.webmanifest',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' },
+          { key: 'Content-Type', value: 'application/manifest+json; charset=utf-8' }
+        ]
+      },
+      {
         source: '/manifest-garcom.webmanifest',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' },

@@ -1,0 +1,285 @@
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronRight,
+  History,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Phone,
+  Store,
+} from 'lucide-react';
+import { useDashboard } from '../dashboard/DashboardContext';
+import { Dialog, StatusBadge } from '../ui/dashboard';
+import { Job, Mutation, Snapshot, errorText, money, origin, running, when } from './model';
+
+const steps: Record<string, [string, string]> = {
+  FREE: ['ACCEPT', 'Aceitar entrega'],
+  ASSIGNED: ['PICKED', 'Confirmar retirada'],
+  PICKED: ['OUT', 'Sair para entrega'],
+  OUT: ['ARRIVED', 'Cheguei ao destino'],
+  ARRIVED: ['DONE', 'Confirmar entrega'],
+};
+type Log = { actor: string; action: string; at: string; from: string; to: string };
+function MapLinks({ address, mapUrl }: { address: string; mapUrl?: string }) {
+  const q = encodeURIComponent(address);
+  return (
+    <div className="flex flex-wrap gap-2">
+      <a
+        className="mf-button"
+        target="_blank"
+        rel="noreferrer"
+        href={mapUrl || 'https://www.google.com/maps/search/?api=1&query=' + q}
+      >
+        <MapPin size={15} /> Maps
+      </a>
+      <a
+        className="mf-button"
+        target="_blank"
+        rel="noreferrer"
+        href={'https://www.waze.com/ul?q=' + q + '&navigate=yes'}
+      >
+        <Navigation size={15} /> Waze
+      </a>
+    </div>
+  );
+}
+export function JobCard({
+  j,
+  data,
+  driver,
+  mutate,
+  busy,
+}: {
+  j: Job;
+  data: Snapshot;
+  driver: boolean;
+  mutate: Mutation;
+  busy: boolean;
+}) {
+  const { request } = useDashboard();
+  const [manual, price] = useState(''),
+    [selected, choose] = useState(''),
+    [code, enter] = useState(''),
+    [issue, setIssue] = useState(''),
+    [log, history] = useState<Log[]>(),
+    [error, fail] = useState('');
+  const path = '/couriers/jobs/' + j.id;
+  const submit = (action: string, fields: object = {}) =>
+    mutate(path, { action, version: j.version, ...fields }, 'Entrega atualizada.');
+  const d = j.destination,
+    phone = d?.phone?.replace(/\D/g, '') || '',
+    tel = phone.length < 12 ? '55' + phone : phone;
+  const amount = manual ? { manual: Math.round(100 * Number(manual)) } : {};
+  const next = steps[j.stage];
+  const needsCode = j.stage === 'ARRIVED' && j.code;
+  const candidates = data.people.filter((p) => p.active && p.available && p.count < p.limit && p.id !== j.driver);
+  const closed = !!j.closed;
+  return (
+    <article className="mf-card min-w-0 space-y-3 break-words p-4 text-sm">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="text-lg">#{j.number}</strong>
+        <StatusBadge
+          tone={j.stage === 'CANCELLED' ? 'danger' : j.stage === 'DONE' || j.stage === 'FREE' ? 'success' : 'info'}
+        >
+          {j.label}
+        </StatusBadge>
+      </header>
+      <p className="text-xs font-semibold text-text-secondary">
+        {origin[j.source] || j.source} · {when(j.closed || j.ready)}
+      </p>
+      <div className="flex items-start gap-2">
+        <Store size={17} className="mt-0.5 shrink-0" />
+        <div>
+          <strong>{data.store}</strong>
+          <p>{data.pickup}</p>
+        </div>
+      </div>
+      {driver && !closed && ['FREE', 'ASSIGNED'].includes(j.stage) && data.pickup && (
+        <MapLinks address={data.pickup} />
+      )}
+      <div className="rounded-xl bg-background p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+          <span>{j.neighborhood || 'Destino'}</span>
+          <span className="text-success">{j.price == null ? 'A definir' : money(j.price)} por entrega</span>
+        </div>
+        {!driver && (
+          <p>
+            Taxa do cliente · {money(j.fee)} {j.driverName && ' · ' + j.driverName}
+          </p>
+        )}
+        {d && (
+          <div className="mt-2 space-y-2">
+            <p>{d.address}</p>
+            {d.notes && <p>{d.notes}</p>}
+            <p className="font-semibold">
+              {(
+                { PIX: 'Pix', CASH: 'Dinheiro', CREDIT_CARD: 'Crédito', DEBIT_CARD: 'Débito' } as Record<
+                  string,
+                  string
+                >
+              )[d.payment] || d.payment}{' '}
+              · {d.collect == null ? 'Conferir pagamento' : d.collect ? 'Cobrar ' + money(d.collect) : 'Pago'}
+              {d.change ? ' · Troco para ' + money(d.change) : ''}
+            </p>
+            <MapLinks address={d.address} mapUrl={d.mapUrl} />
+            {phone && (
+              <div className="flex flex-wrap gap-2">
+                <a className="mf-button" href={'tel:+' + tel}>
+                  <Phone size={15} /> Ligar
+                </a>
+                <a className="mf-button" href={'https://wa.me/' + tel} target="_blank" rel="noreferrer">
+                  <MessageCircle size={15} /> WhatsApp
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {(j.late || j.issue || j.error) && (
+        <div className="rounded-lg bg-warning/10 p-2">
+          <AlertTriangle className="inline" size={16} /> {j.late ? 'Atraso • ' : ''}
+          {j.issue} {j.error}
+        </div>
+      )}
+      {driver && next && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(next[0], needsCode ? { code } : {});
+          }}
+          className="space-y-2"
+        >
+          {needsCode && (
+            <label>
+              Código do cliente
+              <input
+                className="field"
+                required
+                autoComplete="off"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                value={code}
+                onChange={(e) => enter(e.target.value)}
+              />
+            </label>
+          )}
+          <button disabled={busy || !!j.error} className="mf-button mf-button--primary min-h-12 w-full">
+            {next[1]} <ChevronRight size={18} />
+          </button>
+        </form>
+      )}
+      {driver && running.includes(j.stage) && (
+        <details>
+          <summary className="cursor-pointer font-semibold">Informar problema</summary>
+          <textarea
+            className="field"
+            aria-label="Descreva o problema"
+            maxLength={300}
+            value={issue}
+            onChange={(e) => setIssue(e.target.value)}
+          />
+          <button
+            className="mf-button"
+            disabled={busy || !issue.trim()}
+            onClick={() => void submit('ISSUE', { message: issue })}
+          >
+            Avisar loja
+          </button>
+        </details>
+      )}
+      {!driver && (
+        <>
+          {['WAITING', 'FREE', 'ASSIGNED'].includes(j.stage) && data.config?.mode === 'OWN' && (
+            <div className="space-y-2">
+              <label>
+                Repasse manual (R$, se aplicável)
+                <input
+                  className="field"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={manual}
+                  onChange={(e) => price(e.target.value)}
+                />
+              </label>
+              <select
+                className="field"
+                aria-label="Entregador"
+                value={selected}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">
+                  {candidates.length ? 'Selecione um entregador' : 'Nenhum entregador disponível'}
+                </option>
+                {candidates.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {p.count}/{p.limit}
+                  </option>
+                ))}
+              </select>
+              <div className="flex flex-wrap gap-2">
+                {j.stage === 'WAITING' && (
+                  <button
+                    className="mf-button mf-button--primary"
+                    disabled={busy}
+                    onClick={() => void submit('RELEASE', amount)}
+                  >
+                    Liberar
+                  </button>
+                )}
+                <button
+                  className="mf-button"
+                  disabled={busy || !selected}
+                  onClick={() => void submit('ASSIGN', { driver: selected, ...amount })}
+                >
+                  {j.driver ? 'Trocar entregador' : 'Atribuir'}
+                </button>
+              </div>
+            </div>
+          )}
+          {j.error && j.source === 'IFOOD' && (
+            <button
+              className="mf-button"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('Confirme no Gestor que o despacho não foi recebido. Reenviar agora?'))
+                  void mutate(path + '/dispatch', {});
+              }}
+            >
+              Reenviar despacho
+            </button>
+          )}
+          <button
+            className="mf-button"
+            onClick={() =>
+              void request<Log[]>(path + '/history')
+                .then(history)
+                .catch((e) => fail(errorText(e)))
+            }
+          >
+            <History size={16} /> Histórico
+          </button>
+          {error && <p role="alert">{error}</p>}
+          {log && (
+            <Dialog title={'Histórico • #' + j.number} onClose={() => history(undefined)}>
+              <ol className="divide-y divide-border">
+                {log.map((e, i) => (
+                  <li key={i} className="py-3">
+                    <b>
+                      {when(e.at)} · {e.action}
+                    </b>
+                    <p>
+                      {e.from} → {e.to}
+                    </p>
+                    <small>{data.people.find((p) => p.id === e.actor)?.name || e.actor}</small>
+                  </li>
+                ))}
+              </ol>
+            </Dialog>
+          )}
+        </>
+      )}
+    </article>
+  );
+}

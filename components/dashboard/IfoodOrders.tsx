@@ -51,6 +51,8 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
         {order.orderType === 'DELIVERY' && <span>{order.deliveredBy === 'IFOOD' ? 'Entrega iFood' :
           order.deliveredBy === 'MERCHANT' ? 'Entrega própria' : 'Entrega'}</span>}
       </div>
+      {order.logisticsError&&<p className="text-sm text-danger">{order.logisticsError}</p>}
+      {order.courierStage&&<StatusBadge tone="info">Entrega própria</StatusBadge>}
       {order.rappidexStatus && <div className="flex flex-wrap items-center gap-2">
         <strong>Rappidex</strong>
         <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : ['FINALIZADO','DESVINCULADO'].includes(order.rappidexStatus) ? 'success' : 'info'}>

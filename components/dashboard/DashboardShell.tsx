@@ -26,13 +26,13 @@ const PANEL_ROOT: Record<Role, string> = {
 
 const NAV_GROUPS: Record<Role, Array<{ title: string; routes: string[] }>> = {
   SUPER_ADMIN: [
-    { title: 'Plataforma', routes: ['/admin', '/admin/restaurantes', '/admin/pedidos', '/admin/usuarios'] },
+    { title: 'Plataforma', routes: ['/admin', '/admin/restaurantes', '/admin/pedidos', '/admin/entregadores', '/admin/usuarios'] },
     { title: 'Financeiro', routes: ['/admin/cobrancas', '/admin/taxa-de-desenvolvimento'] },
     { title: 'Operação', routes: ['/admin/suporte', '/admin/whatsapp', '/admin/integracoes', '/admin/notificacoes'] },
     { title: 'Configuração', routes: ['/admin/banners', '/admin/tipos-estabelecimento', '/admin/conta', '/'] },
   ],
   RESTAURANT_ADMIN: [
-    { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
+    { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/entregadores', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
     { title: 'Gestão', routes: ['/empresa/cardapio', '/empresa/funcionarios', '/empresa/clientes', '/empresa/marketing', '/empresa/estoque', '/empresa/despesas', '/empresa/alertas', '/empresa/faturamento', '/empresa/assinatura'] },
     { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/integracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
   ],
@@ -54,7 +54,7 @@ function iconFor(href: string, role: Role) {
   if (href.endsWith('/enderecos')) return MapPin;
   if (href.endsWith('/suporte')) return MessageCircle;
   if (href.endsWith('/whatsapp')) return MessageCircle;
-  if (href.endsWith('/integracoes')) return Truck;
+  if (href.endsWith('/entregadores')||href.endsWith('/integracoes')) return Truck;
   if (href.endsWith('/notificacoes') || href.endsWith('/alertas')) return Bell;
   if (href.endsWith('/marketing')) return Tags;
   if (href.endsWith('/estoque')) return Store;

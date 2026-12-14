@@ -1,4 +1,5 @@
 'use client';
+import {CourierProgress} from '../../../components/couriers/Progress';
 
 import Link from 'next/link';
 import { ArrowUpRight, Check, CircleAlert, CircleCheck, MapPin, Package, ReceiptText, RefreshCw, Store, Truck, WalletCards } from 'lucide-react';
@@ -13,6 +14,7 @@ import { BackgroundRefresh } from '../../../lib/background-refresh';
 
 type Order = {
   orderNumber: string;
+  courierStage?:string; deliveryCode?:string;
   status: string;
   statusHistory?: Array<{ status: string; changedAt: string }>;
   rejectionReason?: string;
@@ -216,6 +218,7 @@ export default function Page() {
           </section>
         )}
 
+        <CourierProgress order={order}/>
         <header id="status" className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-sidebar p-5 text-white sm:p-7">
           <div className="min-w-0">
             <Link href={order.restaurantId.slug ? `/${encodeURIComponent(order.restaurantId.slug)}` : '/#explorar'} className="inline-flex items-center gap-1.5 text-sm font-semibold text-lime hover:underline">

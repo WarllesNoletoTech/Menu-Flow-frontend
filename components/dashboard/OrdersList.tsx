@@ -21,7 +21,7 @@ import { useDashboard } from './DashboardContext';
 
 type RestaurantRef = string | { _id:string; name?:string; tradeName?:string; city?:string; state?:string; blocked?:boolean };
 type Order = {
-  checkoutSource?:'WEB'|'AI';
+  checkoutSource?:'WEB'|'AI'|'POS';
   _id:string; orderNumber:string; publicToken?:string; customerName:string; phone:string;
   total:number; totalCents?:number; subtotalCents?:number; deliveryFeeCents?:number;
   customerServiceFeeCents?:number; developmentFeeCents?:number; discountCents?:number; status:string; createdAt:string;
@@ -31,7 +31,7 @@ type Order = {
   expectedChangeCents?:number; rejectionReason?:string; cancellationReason?:string;
   address?:Record<string,string>;
   items:Array<{productName:string;unitPrice?:number;unitPriceCents?:number;quantity:number;observation?:string;addons:Array<{name:string;groupName?:string;price?:number;priceCents?:number}>}>;
-  rappidexSyncRequested?:boolean; rappidexSyncStatus?:string; rappidexDeliveryId?:string;
+  courierStage?:string; rappidexSyncRequested?:boolean; rappidexSyncStatus?:string; rappidexDeliveryId?:string;
   rappidexStatus?:string; rappidexStatusLabel?:string; rappidexLastUpdateAt?:string; rappidexSyncError?:string;
   rappidexMotoboyName?:string; rappidexMotoboyPhone?:string;
   restaurantId?:RestaurantRef;
@@ -379,6 +379,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
     && !(delivery && status === 'DELIVERED_TO_TABLE')
     && !(delivery && o.status === 'READY' && status === 'COMPLETED')
     && !(table && ['OUT_FOR_DELIVERY','COMPLETED','DELIVERED_TO_TABLE'].includes(status))
+    && !(o.rappidexSyncStatus==='OWN' && (['OUT_FOR_DELIVERY','COMPLETED'].includes(status)||status==='CANCELLED'&&['PICKED','OUT','ARRIVED'].includes(o.courierStage||'')))
     && !(rappidexManaged && ['OUT_FOR_DELIVERY','COMPLETED','DELIVERED_TO_TABLE'].includes(status))
     && !(rappidexAssigned && status === 'CANCELLED'));
 
@@ -388,7 +389,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="break-words font-heading text-lg font-extrabold">#{o.orderNumber || o._id.slice(-6)}</h3>
-            <StatusBadge tone={o.checkoutSource === 'AI' ? 'success' : o.checkoutSource === 'WEB' ? 'info' : 'neutral'}>{orderOrigin(o)}</StatusBadge>
+            <StatusBadge tone={o.checkoutSource === 'AI' ? 'success' : o.checkoutSource === 'WEB' ? 'info' : 'neutral'}>{orderOrigin(o)}</StatusBadge>{o.rappidexSyncStatus==='OWN' && <StatusBadge tone="info">Entrega própria</StatusBadge>}
           </div>
           <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>
           {showRestaurant && restaurant && <p className="mt-1 flex items-start gap-1.5 text-sm text-text-secondary"><Store aria-hidden size={15} className="mt-0.5 shrink-0" /><span>{restaurant.tradeName || restaurant.name || 'Estabelecimento'}{restaurant.city && ` · ${restaurant.city}${restaurant.state ? ` / ${restaurant.state}` : ''}`}</span></p>}

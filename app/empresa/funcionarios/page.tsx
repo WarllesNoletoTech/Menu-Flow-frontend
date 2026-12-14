@@ -9,8 +9,9 @@ import { PasswordField } from '../../../components/auth/PasswordField';
 import { ChartCard } from '../../../components/ui/charts';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Pagination, Panel, StatusBadge } from '../../../components/ui/dashboard';
 
-type Position = 'WAITER'|'KITCHEN'|'BAR'|'CASHIER'|'MANAGER'|'OTHER';
-type Form = { name: string; email: string; phone: string; password: string; confirmPassword: string; active: boolean; employeePosition: Position; permissions: string[] };
+import { ProfileFields,initial,Profile } from '../../../components/couriers/ProfileFields';
+type Position = 'WAITER'|'KITCHEN'|'BAR'|'CASHIER'|'MANAGER'|'COURIER'|'OTHER';
+type Form = { courier?:Profile; name: string; email: string; phone: string; password: string; confirmPassword: string; active: boolean; employeePosition: Position; permissions: string[] };
 const TABLE_PERMISSIONS = [
   ['TABLES_VIEW','Visualizar mesas'],
   ['TABLES_OPEN','Abrir mesa'],
@@ -31,9 +32,9 @@ const PRESETS: Record<Position,string[]> = {
   BAR: ['TABLES_VIEW','TABLES_KITCHEN','TABLES_PRINT'],
   CASHIER: ['TABLES_VIEW','TABLES_PAYMENT','TABLES_PRINT','TABLES_DISCOUNT','TABLES_CLOSE'],
   MANAGER: TABLE_PERMISSIONS.map(([value])=>value),
-  OTHER: [],
+  COURIER: [], OTHER: [],
 };
-const POSITION_LABEL: Record<Position,string> = { WAITER:'Garçom', KITCHEN:'Cozinha', BAR:'Bar', CASHIER:'Caixa', MANAGER:'Gerente', OTHER:'Outro' };
+const POSITION_LABEL: Record<Position,string> = { WAITER:'Garçom', KITCHEN:'Cozinha', BAR:'Bar', CASHIER:'Caixa', MANAGER:'Gerente', COURIER:'Motoboy / Entregador', OTHER:'Outro' };
 const blank: Form = { name: '', email: '', phone: '', password: '', confirmPassword: '', active: true, employeePosition: 'OTHER', permissions: [] };
 
 export default function Page() {
@@ -88,7 +89,7 @@ export default function Page() {
 
   function edit(item: Employee) {
     setEditing(item.id);
-    setForm({ name: item.name, email: item.email, phone: item.phone || '', password: '', confirmPassword: '', active: item.active, employeePosition: item.employeePosition ?? 'OTHER', permissions: item.permissions ?? [] });
+    setForm({ courier:item.courier, name: item.name, email: item.email, phone: item.phone || '', password: '', confirmPassword: '', active: item.active, employeePosition: item.employeePosition ?? 'OTHER', permissions: item.permissions ?? [] });
     setFormError('');
     setFormOpen(true);
   }
@@ -106,7 +107,7 @@ export default function Page() {
       const body = editing
         ? { name: form.name, email: form.email, phone: form.phone, active: form.active, employeePosition: form.employeePosition, permissions: form.permissions, ...(form.password ? { password: form.password } : {}) }
         : { name: form.name, email: form.email, phone: form.phone, password: form.password, employeePosition: form.employeePosition, permissions: form.permissions };
-      await request('/restaurants/me/users' + (editing ? '/' + editing : ''), { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(body) });
+      await request('/restaurants/me/users' + (editing ? '/' + editing : ''), { method: editing ? 'PATCH' : 'POST', body: JSON.stringify({...body,active:form.active,...(form.employeePosition==="COURIER"&&{courier:form.courier??initial})}) });
       setFormOpen(false);
       setForm(blank);
       setEditing(undefined);
@@ -184,9 +185,10 @@ export default function Page() {
           <label className="text-sm font-semibold">Função<select className="field" value={form.employeePosition} onChange={event => choosePosition(event.target.value as Position)}>{Object.entries(POSITION_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <PasswordField label={editing ? 'Nova senha (opcional)' : 'Senha'} required={!editing} minLength={8} autoComplete="new-password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} />
           <PasswordField label={editing ? 'Confirmar nova senha' : 'Confirmar senha'} required={!editing} minLength={8} autoComplete="new-password" value={form.confirmPassword} onChange={event => setForm({ ...form, confirmPassword: event.target.value })} />
-          {editing && <label className="text-sm font-semibold">Status<select className="field" value={String(form.active)} onChange={event => setForm({ ...form, active: event.target.value === 'true' })}><option value="true">Ativo</option><option value="false">Bloqueado</option></select></label>}
+          {(editing || form.employeePosition==="COURIER") && <label className="text-sm font-semibold">Status<select className="field" value={String(form.active)} onChange={event => setForm({ ...form, active: event.target.value === 'true' })}><option value="true">Ativo</option><option value="false">Bloqueado</option></select></label>}
         </div>
-        {settings?.tableServiceEnabled && <fieldset className="rounded-xl border border-border p-3"><legend className="px-2 text-sm font-semibold">Permissões do salão</legend><p className="mb-3 text-sm text-text-secondary">Ao selecionar uma função, as permissões sugeridas são preenchidas e podem ser ajustadas.</p>
+         {form.employeePosition==='COURIER' && <ProfileFields value={form.courier??initial} change={courier=>setForm({...form,courier})}/>}
+        {form.employeePosition!=='COURIER' && settings?.tableServiceEnabled && <fieldset className="rounded-xl border border-border p-3"><legend className="px-2 text-sm font-semibold">Permissões do salão</legend><p className="mb-3 text-sm text-text-secondary">Ao selecionar uma função, as permissões sugeridas são preenchidas e podem ser ajustadas.</p>
           <div className="grid gap-2 sm:grid-cols-2">{TABLE_PERMISSIONS.map(([value, label]) => <label key={value} className="flex items-center gap-3 rounded-lg bg-background p-3 text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={() => togglePermission(value)}/>{label}</label>)}</div>
         </fieldset>}
         {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}

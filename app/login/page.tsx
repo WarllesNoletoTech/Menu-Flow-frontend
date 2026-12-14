@@ -45,7 +45,7 @@ export default function LoginPage() {
       }
       setSession({ accessToken: body.accessToken, user: body.user });
       const requested = new URLSearchParams(window.location.search).get('returnTo');
-      const destination = loginDestination(body.user.role, requested);
+      const destination = body.user.employeePosition==='COURIER'?'/entregador':loginDestination(body.user.role, requested);
       if (body.user.role === 'RESTAURANT_ADMIN' || destination.startsWith('/empresa')) window.location.replace(destination);
       else router.replace(destination);
     } catch {

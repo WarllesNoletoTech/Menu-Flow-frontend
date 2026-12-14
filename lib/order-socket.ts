@@ -30,6 +30,7 @@ export function useOrderSocket(onEvent: (event: 'created' | 'updated', value: un
         if (!cancelled && readToken() === token) onConnect?.();
       });
       socket.on('order.created', value => receive('created', value));
+      socket.on('courier.updated', value => receive('updated', value));
       socket.on('order.updated', value => receive('updated', value));
     };
     if (window.io) connect();

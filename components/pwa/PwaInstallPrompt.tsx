@@ -29,12 +29,12 @@ export function PwaInstallPrompt() {
   return (
     <aside
       role="region"
-      aria-label={merchant ? 'Instalar Menu Flow Lojista' : waiter ? 'Instalar Menu Flow Garçom' : 'Instalar Menu Flow'}
+      aria-label={mode==='entregador'?'Instalar Menu Flow Entregador':merchant ? 'Instalar Menu Flow Lojista' : waiter ? 'Instalar Menu Flow Garçom' : 'Instalar Menu Flow'}
       className="mf-install-prompt mf-panel mx-3 my-3 grid w-auto max-w-[470px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 p-3 shadow-lg lg:ml-auto lg:mr-5 lg:flex"
     >
       <img src="/assets/branding/menu-flow-icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl object-contain" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-black text-stone-900">{merchant ? 'Instalar Menu Flow Lojista' : waiter ? 'Instalar Menu Flow Garçom' : 'Instalar Menu Flow'}</p>
+        <p className="text-sm font-black text-stone-900">{mode==='entregador'?'Instalar Menu Flow Entregador':merchant ? 'Instalar Menu Flow Lojista' : waiter ? 'Instalar Menu Flow Garçom' : 'Instalar Menu Flow'}</p>
         <p className="mt-0.5 text-xs font-medium text-stone-500">
           {merchant ? 'Abra direto no painel da sua loja no celular ou PC.' : waiter ? 'Abra direto no controle de mesas no celular do garçom.' : 'Use como aplicativo no seu celular ou PC.'}
         </p>

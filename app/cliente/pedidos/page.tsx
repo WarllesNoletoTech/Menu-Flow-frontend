@@ -1,4 +1,5 @@
 'use client';
+import {CourierProgress} from '../../../components/couriers/Progress';
 
 import Link from 'next/link';
 import { ArrowUpRight, CalendarDays, CircleCheck, Clock3, Search, ShoppingBag, Truck } from 'lucide-react';
@@ -12,6 +13,7 @@ type Order = {
   _id: string;
   orderNumber?: string;
   publicToken?: string;
+  courierStage?:string; deliveryCode?:string;
   status: string;
   fulfillment: string;
   createdAt?: string;
@@ -169,7 +171,7 @@ function OrderCard({ order }: { order: Order }) {
             {store && order.orderNumber && <p className="mt-1 text-sm text-text-secondary">#{order.orderNumber}</p>}
           </div>
         </div>
-        <StatusBadge tone={group === 'completed' ? 'success' : group === 'cancelled' ? 'danger' : 'info'}>{labels[order.status] ?? order.status}</StatusBadge>
+        <StatusBadge tone={group === 'completed' ? 'success' : group === 'cancelled' ? 'danger' : 'info'}>{labels[order.status] ?? order.status}</StatusBadge><CourierProgress order={order}/>
       </header>
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 pb-4 text-sm text-text-secondary">
         {timestamp && Number.isFinite(timestamp.valueOf()) && <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden="true" className="h-4 w-4" /><time dateTime={timestamp.toISOString()}>{dateTime.format(timestamp)}</time></span>}
