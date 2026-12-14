@@ -31,6 +31,7 @@ import {
   updateNotificationPreferences,
 } from '../../lib/notifications';
 import { Logistics } from './Logistics';
+import { IfoodLogisticsTrial } from './IfoodLogisticsTrial';
 import { JobCard } from './JobCard';
 import { Manual } from './Manual';
 import { methods } from './ProfileFields';
@@ -280,6 +281,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           actions={<Manual />}
         />
       )}
+      {driver && (index === 0 || index === 2) && <IfoodLogisticsTrial request={request} driver/>}
       <nav
         aria-label="Seções de entrega"
         className={

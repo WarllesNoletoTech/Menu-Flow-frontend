@@ -1,5 +1,6 @@
 'use client';
 
+import {IfoodLogisticsTrial} from '../../../components/couriers/IfoodLogisticsTrial';
 import {Logistics} from '../../../components/couriers/Logistics';
 import Link from 'next/link';
 import { useEmpresa } from '../../../components/empresa/EmpresaContext';
@@ -18,6 +19,7 @@ export default function MerchantIntegrationsPage() {
       <h2 id="ifood-integration" className="font-heading text-lg font-extrabold">iFood</h2>
       <IfoodConnectivityPanel key={establishment._id} request={request} restaurantId={establishment._id} path="/restaurants/me/ifood-connectivity" />
       <IfoodSettings />
+      <IfoodLogisticsTrial key={'logistics-'+establishment._id} request={request}/>
     </section>}
     <Panel title="WhatsApp" description="Acesse as configurações e o atendimento do WhatsApp da sua loja.">
       <Link href="/empresa/whatsapp" className="mf-button">Acessar WhatsApp</Link>
