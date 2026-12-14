@@ -2,6 +2,7 @@ import { Copy, Link2, Pencil, Plus, Unlink } from 'lucide-react';
 import { type FormEvent, useDeferredValue, useMemo, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
 import { Dialog, EmptyState, Pagination, Panel, StatusBadge } from '../../../components/ui/dashboard';
+import { bindingLabel } from '../../../lib/logistics-routing';
 import { validUuid, type WidgetConfig } from '../../../lib/ifood-widget';
 import type { Binding, Integrations, Store } from './useIntegrationData';
 
@@ -23,7 +24,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
   const [page, setPage] = useState(1);
   const [action, setAction] = useState<Action>();
   const [notice, setNotice] = useState('');
-  const logistics = useMemo(() => new Map(rappidex.data?.map(s => [s.restaurantId, s.ifoodRappidexState])), [rappidex.data]);
+  const logistics = useMemo(() => new Map(rappidex.data?.map(s => [s.restaurantId,s])), [rappidex.data]);
   const available = useMemo(() => stores.filter(store => !store.merchantId), [stores]);
   const filtered = useMemo(() => stores.filter(store => {
     if (filter === 'unlinked' && store.merchantId) return false;
@@ -45,6 +46,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
     }
     setNotice(result.merchantId ? 'Vínculo salvo para ' + name + '.' : 'Loja desvinculada de ' + name + '.');
     setAction(undefined);
+    rappidex.retry();
   }
 
   return <Panel title="Estabelecimentos vinculados"
@@ -75,7 +77,8 @@ export function Bindings({ stores, resource, rappidex, config }: {
         </tr></thead>
         <tbody className="block divide-y divide-border xl:table-row-group">
           {rows.map(store => {
-            const local = logistics.get(store.restaurantId);
+            const remote=logistics.get(store.restaurantId);
+            const local=remote&&remote.ifoodMerchantId===store.merchantId?remote.ifoodRappidexState:undefined;
             const linked = Boolean(store.merchantId);
             return <tr key={store.restaurantId} className="grid gap-3 py-4 sm:grid-cols-2 xl:table-row">
               <td className="xl:p-3">
@@ -94,7 +97,7 @@ export function Bindings({ stores, resource, rappidex, config }: {
                 <div><BindingStatus store={store} config={config} /></div>
                 <p>PDV · {store.pdvEnabled ? store.pdvConfigured ? 'Em homologação' : 'Servidor pendente' : 'Desativado'}</p>
                 {store.pdvEnabled && <p>Gestão · {store.pdvManageAll ? 'Todos os pedidos' : 'Somente testes identificados'}</p>}
-                <p>Rappidex · {local==='ENABLED'?'Logística iFood habilitada':local==='NOT_LINKED'||local==='DISABLED'?'Sem logística iFood ativa':'Vínculo não confirmado'}</p>
+                <p>Rappidex · {linked?bindingLabel(local):'Sem Merchant ID no Menu Flow'}</p>
                 <p>Alteração · {store.updatedAt ? dateTime.format(new Date(store.updatedAt)) : 'Sem registro'}</p>
               </td>
               <td className="xl:p-3">

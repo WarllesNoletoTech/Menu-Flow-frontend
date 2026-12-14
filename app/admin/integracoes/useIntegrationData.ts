@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
+import { useLiveResource } from '../../../components/dashboard/useLiveResource';
 import { resolveWidget, type WidgetConfig } from '../../../lib/ifood-widget';
 import type { RappidexStore } from './RappidexPanel';
 
@@ -38,7 +39,7 @@ function readConfig(result: { config: WidgetConfig | null }) {
 export function useIntegrationData() {
   const global = useResource(configPath, readConfig);
   const stores = useResource<Store[]>(ifoodPath);
-  const rappidex = useResource<RappidexStore[]>('/restaurants/integrations/rappidex');
+  const rappidex = useLiveResource<RappidexStore[]>('/restaurants/integrations/rappidex');
   const whatsapp = useResource<Whatsapp>('/whatsapp/admin/stores');
   return { global, stores, rappidex, whatsapp };
 }

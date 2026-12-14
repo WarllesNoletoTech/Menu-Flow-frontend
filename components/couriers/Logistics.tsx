@@ -1,158 +1,100 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Bike, ClipboardList, Truck } from 'lucide-react';
-import { useDashboard } from '../dashboard/DashboardContext';
-import { LoadingState, Panel, StatusBadge } from '../ui/dashboard';
-import { Config, errorText, modes } from './model';
+import {useState} from 'react';
+import {LockKeyhole} from 'lucide-react';
+import {useDashboard} from '../dashboard/DashboardContext';
+import {useLiveResource} from '../dashboard/useLiveResource';
+import {LoadingState,Panel,StatusBadge} from '../ui/dashboard';
+import {bindingLabel,bindingTone,deliveryMode} from '../../lib/logistics-routing';
+import {Config,errorText,modes} from './model';
 
-export function Logistics() {
-  const { request } = useDashboard();
-  const [original, remember] = useState('');
-  const [value, set] = useState<Config>(),
-    [error, fail] = useState(''),
-    [saved, ok] = useState(false),
-    [busy, wait] = useState(false);
-  useEffect(() => {
-    void request<Config>('/couriers/config')
-      .then((d) => {
-        set(d);
-        remember(d.mode);
-      })
-      .catch((e) => fail(errorText(e)));
-  }, [request]);
-  function update(next: Partial<Config>) {
-    if (value) set({ ...value, ...next });
-    ok(false);
+function CurrentRouting({value}:{value:Config}){
+  const routing=value.routing;
+  const resolved=value.automatic?deliveryMode(routing?.menuFlow,value.enabled):value.mode;
+  return <div className="space-y-3 rounded-xl border border-border p-4 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <strong>{value.automatic?'Direcionamento automático':'Modalidade definida pela administração'}</strong>
+      <StatusBadge tone={bindingTone(routing?.menuFlow)}>{bindingLabel(routing?.menuFlow)}</StatusBadge>
+    </div>
+    <p>Cardápio digital, WhatsApp e pedidos manuais: <strong>{modes[resolved]}</strong></p>
+    {routing?.merchantId&&<p>iFood · entrega própria: <strong>{value.automatic?modes[deliveryMode(routing.ifood,value.enabled)]:modes[value.mode]}</strong> · {bindingLabel(routing.ifood)}</p>}
+    <p>Entregas realizadas pelo iFood permanecem com o iFood. Pedidos já vinculados ou atribuídos mantêm o responsável.</p>
+    <p className="text-xs text-text-secondary">{routing?.checkedAt?'Última consulta à Rappidex: '+new Date(routing.checkedAt).toLocaleString('pt-BR'):'Vínculo remoto não confirmado. Falha de comunicação não autoriza transferência de pedidos.'}</p>
+  </div>;
+}
+
+// Store administrators can read the configuration, but cannot change it.
+export function Logistics(){
+  const {data:value,error,retry}=useLiveResource<Config>('/couriers/config');
+  return <Panel title="Logística de entrega" description="Configurações definidas pela administração do Menu Flow." actions={<button type="button" className="mf-button" onClick={retry}>Atualizar vínculo</button>}>
+    <div className="space-y-4 text-sm">
+      <p className="flex items-center gap-2 font-semibold"><LockKeyhole size={17} className="shrink-0"/>Somente a administração pode alterar estas configurações.</p>
+      {error&&<p role="alert" className="text-danger">Não foi possível consultar a configuração atual: {error}</p>}
+      {!value?!error&&<LoadingState/>:<>
+        <CurrentRouting value={value}/>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div><dt className="text-text-secondary">Entregadores próprios</dt><dd className="font-semibold">{value.enabled?'Habilitados':'Desabilitados'}</dd></div>
+          <div><dt className="text-text-secondary">Liberação automática quando pronto</dt><dd className="font-semibold">{value.autoRelease?'Ativada':'Desativada'}</dd></div>
+          <div><dt className="text-text-secondary">Código do cliente nos pedidos locais</dt><dd className="font-semibold">{value.requireCode?'Exigido':'Não exigido'}</dd></div>
+          <div><dt className="text-text-secondary">Aviso de atraso após atribuição</dt><dd className="font-semibold">{value.delayMinutes} minutos</dd></div>
+        </dl>
+      </>}
+    </div>
+  </Panel>;
+}
+
+type Draft=Pick<Config,'mode'|'autoRelease'|'requireCode'|'delayMinutes'|'revision'>;
+function preferences(config:Config):Draft{
+  return {mode:config.mode,autoRelease:config.autoRelease,requireCode:config.requireCode,delayMinutes:config.delayMinutes,revision:config.revision};
+}
+export function AdminLogistics({restaurantId,onSaved}:{restaurantId:string;onSaved?:()=>void}){
+  const {request}=useDashboard();
+  const path='/couriers/admin/'+restaurantId+'/config';
+  const {data:value,error,retry,refresh}=useLiveResource<Config>(path);
+  const [draft,setDraft]=useState<Draft>();
+  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
+  const form=draft??(value&&preferences(value));
+  const changed=!!(draft&&value&&draft.revision!==value.revision);
+  function update(patch:Partial<Draft>){
+    if(form)setDraft({...form,...patch});
+    setNotice('');setFailure('');
   }
-  async function save() {
-    if (!value) return;
-    const { mode, autoRelease, requireCode, delayMinutes } = value;
-    if (
-      !value.automatic && original === 'RAPPIDEX' &&
-      mode !== original &&
-      !confirm(
-        'As corridas locais sem motoboy serão retiradas da Rappidex após confirmação do parceiro. As já atribuídas permanecem com ele. Continuar?',
-      )
-    )
-      return;
-    fail('');
-    wait(true);
-    try {
-      await request('/couriers/config', {
-        method: 'PATCH',
-        body: JSON.stringify({ mode, autoRelease, requireCode, delayMinutes }),
-      });
-      remember(mode);
-      ok(true);
-      try {set(await request<Config>('/couriers/config'));}
-      catch {fail('Preferências salvas. Atualize o vínculo para conferir o estado atual.');}
-    } catch (e) {
-      fail(errorText(e));
-    } finally {
-      wait(false);
-    }
+  async function save(){
+    if(!form||!value||busy||changed)return;
+    if(!value.automatic&&form.mode!==value.mode&&!window.confirm('Alterar a modalidade? As entregas atribuídas mantêm o responsável atual.'))return;
+    setBusy(true);setFailure('');setNotice('');
+    try{
+      await request(path,{method:'PATCH',body:JSON.stringify(form)});
+      setDraft(undefined);setNotice('Configurações salvas pela administração.');
+      await refresh();onSaved?.();
+    }catch(e){setFailure(errorText(e));await refresh();}
+    finally{setBusy(false);}
   }
-  return (
-    <Panel
-      title="Logística de entrega"
-      description="Corridas atribuídas continuam com o responsável atual. Uma entrega vinculada à Rappidex aguarda a confirmação de desvinculação."
-    >
-      {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
-      )}
-      {!value ? (
-        !error && <LoadingState />
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-          className="space-y-4 text-sm"
-        >
-          {value.automatic ? <div className="space-y-3 rounded-xl border border-border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong>Direcionamento automático de entregas</strong>
-              <StatusBadge tone="success">Automático</StatusBadge>
-            </div>
-            <p>Cardápio digital, WhatsApp e pedidos manuais: {value.routing?.menuFlow==='ENABLED'?'Rappidex habilitada':
-              value.routing?.menuFlow==='NOT_LINKED'||value.routing?.menuFlow==='DISABLED'?'Entregadores próprios (se habilitados no plano)':'Aguardando confirmação da Rappidex'}</p>
-            {value.routing?.merchantId&&<p>iFood · entrega própria: {value.routing.ifood==='ENABLED'?'Rappidex habilitada':
-              value.routing.ifood==='NOT_LINKED'||value.routing.ifood==='DISABLED'?'Menu Flow (se elegível)':'Aguardando confirmação do vínculo'}</p>}
-            <p>Entregas realizadas pelo iFood continuam sob responsabilidade do iFood.</p>
-            <p className="text-xs text-text-secondary">{value.routing?.checkedAt?'Consultado na Rappidex: '+new Date(value.routing.checkedAt).toLocaleString('pt-BR'):'Vínculo remoto não verificado. Uma falha de comunicação não libera o pedido para outro entregador.'}</p>
-            <button type="button" className="mf-button" disabled={busy} onClick={async()=>{wait(true);fail('');try{set(await request<Config>('/couriers/config'))}catch(e){fail(errorText(e))}finally{wait(false)}}}>Atualizar vínculo</button>
-          </div> : <div className="grid gap-2 md:grid-cols-3">
-            {Object.entries({ OWN: Bike, RAPPIDEX: Truck, MANUAL: ClipboardList }).map(([key, Icon]) => (
-              <label
-                key={key}
-                className={
-                  'flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-4 font-bold ' +
-                  (value.mode === key ? 'border-primary bg-accent/10' : 'border-border')
-                }
-              >
-                <input
-                  type="radio"
-                  name="mode"
-                  checked={value.mode === key}
-                  disabled={key === 'OWN' && !value.enabled}
-                  onChange={() => update({ mode: key })}
-                />
-                <Icon className="shrink-0" size={20} />
-                {modes[key]}
-              </label>
-            ))}
-          </div>}
-          {!value.enabled && (
-            <p>Para ativar entregadores próprios, solicite a habilitação à administração do Menu Flow.</p>
-          )}
-          {value.legacy && (
-            <p>Configuração anterior mantida. A integração consulta o vínculo no aceite do pedido.</p>
-          )}
-          {(value.mode === 'OWN' || value.automatic&&value.enabled) && (
-            <div className="grid gap-4 md:grid-cols-2">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={value.autoRelease}
-                  onChange={(e) => update({ autoRelease: e.target.checked })}
-                />{' '}
-                Liberar automaticamente quando pronto
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={value.requireCode}
-                  onChange={(e) => update({ requireCode: e.target.checked })}
-                />{' '}
-                Exigir código do cliente nos pedidos locais
-              </label>
-              <label>
-                Avisar atraso após a atribuição (minutos)
-                <input
-                  className="field"
-                  required
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={value.delayMinutes || ''}
-                  onChange={(e) => update({ delayMinutes: Number(e.target.value) })}
-                />
-              </label>
-            </div>
-          )}
-          <button className="mf-button mf-button--primary" disabled={busy||value.automatic&&!value.enabled}>
-            {busy ? 'Salvando…' : value.automatic?'Salvar preferências':'Salvar modalidade'}
-          </button>
-          {saved && (
-            <p role="status" className="text-success">
-              Preferências atualizadas. O responsável logístico de cada pedido é preservado.
-            </p>
-          )}
-        </form>
-      )}
-    </Panel>
-  );
+  return <div className="space-y-4 text-sm">
+    {error&&<p role="alert" className="text-danger">{error}</p>}
+    {!value||!form?!error&&<LoadingState/>:<>
+      <CurrentRouting value={value}/>
+      <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
+        <fieldset disabled={busy} className="space-y-4">
+          {value.automatic?<p className="text-text-secondary">O vínculo é ativado ou desativado na Rappidex. O acesso a entregadores próprios, definido neste painel por loja ou plano, determina a alternativa quando não houver integração ativa confirmada.</p>:
+          <label className="block font-semibold">Modalidade de entrega
+            <select className="field font-normal" value={form.mode} onChange={e=>update({mode:e.target.value})}>
+              {['OWN','RAPPIDEX','MANUAL'].map(mode=><option key={mode} value={mode} disabled={mode==='OWN'&&!value.enabled}>{modes[mode]}</option>)}
+            </select>
+          </label>}
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.autoRelease} onChange={e=>update({autoRelease:e.target.checked})}/>Liberar automaticamente quando pronto</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.requireCode} onChange={e=>update({requireCode:e.target.checked})}/>Exigir código do cliente nos pedidos locais</label>
+          <label className="block">Avisar atraso após atribuição (minutos)
+            <input className="field" required type="number" min={1} max={1440} value={form.delayMinutes||''} onChange={e=>update({delayMinutes:Number(e.target.value)})}/>
+          </label>
+        </fieldset>
+        {changed&&<p role="alert" className="text-danger">Outro administrador alterou a configuração. Recarregue os valores antes de salvar.</p>}
+        <div className="flex flex-wrap gap-2">
+          <button className="mf-button mf-button--primary" disabled={busy||changed||!Number.isInteger(form.delayMinutes)||form.delayMinutes<1||form.delayMinutes>1440}>{busy?'Salvando…':'Salvar configurações'}</button>
+          <button type="button" className="mf-button" disabled={busy} onClick={()=>{setDraft(undefined);setFailure('');setNotice('');retry();}}>Recarregar valores</button>
+        </div>
+      </form>
+    </>}
+    {notice&&<p role="status" className="text-success">{notice}</p>}
+    {failure&&<p role="alert" className="text-danger">{failure}</p>}
+  </div>;
 }

@@ -1,9 +1,14 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useDashboard } from '../../../components/dashboard/DashboardContext';
-import { ErrorState, LoadingState, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
+import { Dialog, ErrorState, LoadingState, PageHeader, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { errorText, modes } from '../../../components/couriers/model';
+import { AdminLogistics } from '../../../components/couriers/Logistics';
+import { useLiveResource } from '../../../components/dashboard/useLiveResource';
+import { bindingLabel,bindingTone,deliveryMode } from '../../../lib/logistics-routing';
+import type {RappidexStore} from '../integracoes/RappidexPanel';
 type Admin = {
+  automatic?:boolean;
   shops: {
     id: string;
     name: string;
@@ -19,6 +24,9 @@ type Admin = {
 };
 export default function Page() {
   const { request } = useDashboard();
+  const bindings=useLiveResource<RappidexStore[]>('/restaurants/integrations/rappidex');
+  const [selected,select]=useState<{id:string;name:string}>();
+  const [search,setSearch]=useState('');
   const [data, set] = useState<Admin>(),
     [error, fail] = useState(''),
     [mode, filter] = useState(''),
@@ -45,13 +53,16 @@ export default function Page() {
       wait(false);
     }
   }
+  const remote=new Map(bindings.data?.map(s=>[s.restaurantId,s]));
+  const effectiveMode=(s:Admin['shops'][number])=>data?.automatic?deliveryMode(remote.get(s.id)?.rappidexState,s.enabled):s.mode;
   return (
     <section className="space-y-5">
       <PageHeader
         title="Entregadores"
-        description="Disponibilidade por plano e estabelecimento. Os preços e as corridas atribuídas são preservados."
+        description="Controle exclusivo da administração: modalidade, acesso, preferências e vínculo confirmado. As corridas atribuídas são preservadas."
       />
       {error && <ErrorState description={error} retry={load} />}
+      {bindings.error&&<ErrorState description={'Vínculos Rappidex: '+bindings.error} retry={bindings.retry}/>}
       {!data ? (
         <LoadingState />
       ) : (
@@ -73,6 +84,7 @@ export default function Page() {
           </Panel>
           <Panel
             title="Estabelecimentos"
+            description="Configure a logística de cada loja. O vínculo Rappidex é atualizado automaticamente a cada 15 segundos enquanto o painel está visível."
             actions={
               <select
                 aria-label="Modalidade"
@@ -89,8 +101,9 @@ export default function Page() {
               </select>
             }
           >
+            <div className="flex flex-wrap gap-2 mb-3"><input className="field min-w-0 flex-1" aria-label="Pesquisar estabelecimento" placeholder="Nome do estabelecimento" value={search} onChange={e=>setSearch(e.target.value)}/><button type="button" className="mf-button" onClick={bindings.retry}>Atualizar vínculos</button></div>
             {data.shops
-              .filter((s) => !mode || s.mode === mode)
+              .filter(s=>(!mode||effectiveMode(s)===mode)&&s.name.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR')))
               .map((s) => (
                 <div
                   key={s.id}
@@ -101,12 +114,13 @@ export default function Page() {
                       {s.name} · {s.plan}
                     </strong>{' '}
                     <StatusBadge tone={s.enabled ? 'success' : 'neutral'}>
-                      {s.enabled ? 'Habilitado' : 'Desabilitado'}
+                      {s.enabled ? 'Motoboys próprios habilitados' : 'Motoboys próprios desabilitados'}
                     </StatusBadge>
                     <p>
-                      {modes[s.mode]} · {s.drivers} entregadores · {s.stats?.active || 0} em andamento ·{' '}
+                      {modes[effectiveMode(s)]} · {s.drivers} entregadores · {s.stats?.active || 0} em andamento ·{' '}
                       {s.stats?.done || 0} concluídas
                     </p>
+                    {data.automatic&&<div className="mt-1"><StatusBadge tone={bindingTone(remote.get(s.id)?.rappidexState)}>{bindingLabel(remote.get(s.id)?.rappidexState)}</StatusBadge></div>}
                     {!!s.stats?.errors && <p className="text-danger">{s.stats.errors} despachos pendentes</p>}
                     {s.failures.map((m, i) => (
                       <p key={i} className="text-danger">
@@ -114,7 +128,7 @@ export default function Page() {
                       </p>
                     ))}
                   </div>
-                  <label>
+                  <div className="flex flex-wrap items-end gap-3"><label>
                     Acesso da loja
                     <select
                       disabled={busy}
@@ -128,12 +142,13 @@ export default function Page() {
                       <option value="true">Habilitar</option>
                       <option value="false">Desabilitar</option>
                     </select>
-                  </label>
+                  </label><button type="button" className="mf-button mf-button--primary" disabled={busy} onClick={()=>select({id:s.id,name:s.name})}>Configurar logística</button></div>
                 </div>
               ))}
           </Panel>
         </>
       )}
+      {selected&&<Dialog title={'Logística · '+selected.name} onClose={()=>select(undefined)}><AdminLogistics key={selected.id} restaurantId={selected.id} onSaved={()=>{void load();}}/></Dialog>}
     </section>
   );
 }

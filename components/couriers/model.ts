@@ -1,8 +1,10 @@
+import type {BindingState} from '../../lib/logistics-routing';
 export const modes: Record<string, string> = {
   OWN: 'Entregadores próprios — Menu Flow',
   RAPPIDEX: 'Integração Rappidex',
   MANUAL: 'Gerenciamento manual',
   LEGACY: 'Rappidex • verificação no aceite',
+  UNKNOWN:'Aguardando confirmação da Rappidex',
 };
 export const money = (value = 0) => (value / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const when = (value: string) =>
@@ -60,9 +62,9 @@ export type Person = {
   limit: number;
   count: number;
 };
-export type BindingState = 'ENABLED' | 'NOT_LINKED' | 'DISABLED' | 'UNKNOWN';
 export type Config = {
   mode: string;
+  revision: number;
   automatic?: boolean;
   routing?: {menuFlow:BindingState;ifood:BindingState;merchantId?:string;checkedAt?:string};
   autoRelease: boolean;
