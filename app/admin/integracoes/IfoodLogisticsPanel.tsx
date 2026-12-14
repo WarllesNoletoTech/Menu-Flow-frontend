@@ -6,7 +6,7 @@ import {IfoodLogisticsSessionPanel} from './IfoodLogisticsSessionPanel';
 type Mode='OFF'|'TEST'|'LIVE';
 type Store={id:string;name:string;merchantId:string;storeName:string;pdvEnabled:boolean;mode:Mode};
 type Config={configured:boolean;pdvConfigured:boolean;rappidexAvailable:boolean;stores:Store[]};
-type Diagnostic={oauth:boolean;details:string;httpStatus?:number;lastEvent?:string;lastEventAt?:string;mode:Mode};
+type Diagnostic={oauth:boolean;details:string;httpStatus?:number;lastEvent?:string;lastEventAt?:string;mode:Mode;pendingIntake?:number;lastIntakeAt?:string;lastIntakeError?:string};
 const base='/admin/ifood-logistics';
 const labels={OFF:'Desativado',TEST:'Ativo · Aplicativo de teste',LIVE:'Ativo · Produção'};
 const message=(e:unknown)=>e instanceof Error?e.message:'Não foi possível consultar Logistics.';
@@ -86,6 +86,9 @@ export function IfoodLogisticsPanel(){
           <p>OAuth: {diagnostic.oauth?'Token obtido':'Falha'}</p>
           <p>Detalhes do pedido Logistics: {diagnostic.details==='VERIFIED'?'Acesso confirmado':diagnostic.details==='NOT_CHECKED'?'Aguardando primeiro pedido':diagnostic.details==='DENIED'?'Acesso negado':'Falha na consulta'}{diagnostic.httpStatus?' · HTTP '+diagnostic.httpStatus:''}</p>
           <p>Último evento: {diagnostic.lastEvent||'Nenhum evento registrado'} {diagnostic.lastEventAt&&' · '+new Date(diagnostic.lastEventAt).toLocaleString('pt-BR')}</p>
+          <p>Eventos aguardando importação: {diagnostic.pendingIntake??0}</p>
+          {diagnostic.lastIntakeAt&&<p>Último processamento: {new Date(diagnostic.lastIntakeAt).toLocaleString('pt-BR')}</p>}
+          {diagnostic.lastIntakeError&&<p role="status" className="text-warning">{diagnostic.lastIntakeError}</p>}
           <p className="text-xs text-text-secondary">O módulo Merchant não é exigido para este diagnóstico. A autorização real de cada operação é validada pelo iFood.</p>
         </div>}
         {notice&&<p role="status" className="text-success">{notice}</p>}
