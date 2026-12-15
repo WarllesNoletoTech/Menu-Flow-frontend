@@ -1,4 +1,5 @@
 'use client';
+import {useAuth} from '../AuthProvider';
 import { customerWhatsAppHref } from '../../lib/whatsapp';
 
 import Link from 'next/link';
@@ -556,6 +557,37 @@ function OrderReceiptPrint({ order }: { order: Order }) {
   );
 }
 
+function EmployeeCard({order,reload}:{order:Order;reload:()=>Promise<void>}){
+  const {user}=useAuth(),{request}=useDashboard();
+  const [updating,setUpdating]=useState(false),[error,fail]=useState('');
+  const available=order.fulfillment==='TABLE'?[]:(actions[order.status]??[]).filter(([status])=>{
+    if(status==='DELIVERED_TO_TABLE'||(order.fulfillment==='DELIVERY'&&status==='COMPLETED'&&order.status==='READY')||
+      (status==='OUT_FOR_DELIVERY'&&order.fulfillment!=='DELIVERY'))return false;
+    return user?.permissions?.includes(['REJECTED','CANCELLED'].includes(status)?'ORDERS_CANCEL':'ORDERS_UPDATE');
+  });
+  async function update(status:string){
+    const critical=['REJECTED','CANCELLED'].includes(status);
+    const reason=critical?window.prompt('Informe o motivo para recusar ou cancelar o pedido.')?.trim():undefined;
+    if(critical&&!reason)return;
+    setUpdating(true);fail('');
+    try{await request('/employee/orders/'+order._id+'/status',{method:'PATCH',body:JSON.stringify({status,reason})});await reload()}
+    catch(e){fail(e instanceof Error?e.message:'Confira o andamento antes de repetir.')}
+    finally{setUpdating(false)}
+  }
+  return <article className="mf-card space-y-3 p-4">
+    <header className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">#{order.orderNumber}</h3>
+      <StatusBadge>{orderStatus[order.status]??'Em andamento'}</StatusBadge></header>
+    <p className="text-sm">{order.fulfillment==='TABLE'?'Mesa':order.fulfillment==='PICKUP'?'Retirada':'Entrega'} · {new Date(order.createdAt).toLocaleString('pt-BR')}</p>
+    {order.items.map((item,i)=><div key={i}><b>{item.quantity}× {item.productName}</b>
+      {item.addons?.length>0&&<p>{item.addons.map(a=>a.name).join(', ')}</p>}
+      {item.observation&&<p className="text-sm text-text-secondary">{item.observation}</p>}</div>)}
+    {user?.permissions?.includes('ORDERS_PRICES')&&<strong>{money(order.totalCents??Math.round(order.total*100))}</strong>}
+    {error&&<p role="alert" className="text-danger">{error}</p>}
+    <div className="flex flex-wrap gap-2">{available.map(([key,label])=>
+      <button className="mf-button min-h-11" disabled={updating} key={key} onClick={()=>void update(key)}>{label}</button>)}</div>
+  </article>
+}
+
 function EmployeeOrders() {
   const { request } = useDashboard();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -612,7 +644,7 @@ function EmployeeOrders() {
           </select>
         </label>
       </div>
-      <OrderResults title={group ? groups[group].label : 'Pedidos do estabelecimento'} orders={orders} empty={group ? groups[group].empty : 'Nenhum pedido disponível'} loading={loading} render={(order, now) => <OrderCard key={order._id} order={order} now={now} />} />
+      <OrderResults title={group ? groups[group].label : 'Pedidos do estabelecimento'} orders={orders} empty={group ? groups[group].empty : 'Nenhum pedido disponível'} loading={loading} render={(order) => <EmployeeCard key={order._id} order={order} reload={()=>load(true)}/>}  />
       {group && <nav aria-label="Paginação dos pedidos" className="flex flex-wrap items-center justify-center gap-3">
         <button type="button" className="mf-button" disabled={loading || page <= 1} onClick={() => { generation.current++; setLoading(true); setPage(value => Math.max(1, value - 1)); }}>Anterior</button>
         <span className="text-sm text-text-secondary">Página {page}</span>

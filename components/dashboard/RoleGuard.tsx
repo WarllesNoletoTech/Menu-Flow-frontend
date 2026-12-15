@@ -2,7 +2,7 @@
 import { ReactNode, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { Role } from '../../lib/auth';
-import { dashboardForRole } from '../../lib/auth';
+import { dashboardForRole, canVisit, landing } from '../../lib/auth';
 import { useAuth } from '../AuthProvider';
 
 export function RoleGuard({ allowedRole, children }: { allowedRole: Role; children: ReactNode }) {
@@ -13,7 +13,7 @@ export function RoleGuard({ allowedRole, children }: { allowedRole: Role; childr
   const router = useRouter();
   const pathname = usePathname();
 
-  const wrongPanel=allowedRole==='EMPLOYEE' && (user?.employeePosition==='COURIER')!==(pathname==='/entregador');
+  const wrongPanel=allowedRole==='EMPLOYEE' && !!user && !canVisit(user,pathname);
   useEffect(() => {
     if (loading) return;
     if (!user) {
@@ -21,7 +21,7 @@ export function RoleGuard({ allowedRole, children }: { allowedRole: Role; childr
       router.replace(`${loginPath}?returnTo=${encodeURIComponent(pathname)}`);
       return;
     }
-    if(user.role==='EMPLOYEE' && wrongPanel){router.replace(user.employeePosition==='COURIER'?'/entregador':'/funcionario');return}
+    if(user.role==='EMPLOYEE' && wrongPanel){router.replace(landing(user));return}
     if (user.role !== allowedRole) {
       // Uma sessão de cliente e uma sessão operacional podem coexistir. Em caso
       // de inconsistência, redirecionamos apenas dentro do mesmo escopo.

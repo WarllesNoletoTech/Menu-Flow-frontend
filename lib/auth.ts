@@ -1,7 +1,7 @@
 'use client';
 
 export type Role = 'SUPER_ADMIN' | 'RESTAURANT_ADMIN' | 'EMPLOYEE' | 'CUSTOMER';
-export type User = { id: string; name: string; email?: string; phone?: string; reportWhatsapp?: string; role: Role; restaurantId?: string; employeePosition?: 'WAITER'|'KITCHEN'|'BAR'|'CASHIER'|'MANAGER'|'COURIER'|'OTHER'; permissions?: string[] };
+export type User = { home?:string; id: string; name: string; email?: string; phone?: string; reportWhatsapp?: string; role: Role; restaurantId?: string; employeePosition?: 'WAITER'|'KITCHEN'|'BAR'|'CASHIER'|'MANAGER'|'COURIER'|'STOCK'|'ATTENDANT'|'OTHER'; permissions?: string[] };
 export type AuthSession = { accessToken: string; user: User };
 export type AuthScope = 'STAFF' | 'CUSTOMER';
 
@@ -142,4 +142,21 @@ export function loginDestination(role: Role, requested: string | null) {
   const pathname = path.split(/[?#]/, 1)[0];
   if (pathname === '/cliente/login' || pathname.includes('%') || pathname.split('/').some(part => part === '.' || part === '..') || /[\x00-\x1f\x7f]/.test(path)) return fallback;
   return pathname === base || pathname.startsWith(base + '/') ? path : fallback;
+}
+
+const staffRoutes:Record<string,string> = {
+  '/funcionario/mesas':'TABLES_VIEW', '/funcionario/pedidos':'ORDERS_VIEW', '/funcionario/estoque':'STOCK_VIEW'
+};
+export function canVisit(user:User,path:string){
+  if(user.role!=='EMPLOYEE')return true;
+  if(user.employeePosition==='COURIER')return path==='/entregador';
+  if(['/funcionario','/funcionario/conta','/funcionario/instalar-app'].includes(path))return true;
+  return !!staffRoutes[path] && !!user.permissions?.includes(staffRoutes[path]);
+}
+export function landing(user:User,requested:string|null=null){
+  if(user.role!=='EMPLOYEE')return loginDestination(user.role,requested);
+  if(user.employeePosition==='COURIER')return '/entregador';
+  const path=loginDestination('EMPLOYEE',requested);
+  if(path!=='/funcionario'&&canVisit(user,path.split(/[?#]/)[0]))return path;
+  return user.home&&canVisit(user,user.home)?user.home:'/funcionario';
 }

@@ -1,4 +1,5 @@
 'use client';
+import {canVisit} from '../../lib/auth';
 
 import Link from 'next/link';
 import {
@@ -37,7 +38,7 @@ const NAV_GROUPS: Record<Role, Array<{ title: string; routes: string[] }>> = {
     { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/integracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
   ],
   EMPLOYEE: [
-    { title: 'Operação', routes: ['/funcionario', '/funcionario/mesas', '/funcionario/pedidos'] },
+    { title: 'Operação', routes: ['/funcionario', '/funcionario/mesas', '/funcionario/pedidos','/funcionario/estoque'] },
     { title: 'Conta', routes: ['/funcionario/instalar-app', '/funcionario/conta'] },
   ],
   CUSTOMER: [{ title: 'Cliente', routes: ['/cliente', '/cliente/pedidos', '/cliente/enderecos', '/cliente/conta', '/'] }],
@@ -67,10 +68,6 @@ function iconFor(href: string, role: Role) {
   if (href.endsWith('/configuracoes')) return Settings;
   if (href.endsWith('/instalar-app')) return Smartphone;
   return ArrowUpRight;
-}
-
-function canViewOperation(permissions?: string[], position?: string) {
-  return Boolean(permissions?.includes('TABLES_VIEW') || ['KITCHEN', 'BAR', 'CASHIER'].includes(position ?? ''));
 }
 
 function isCurrent(pathname: string, href: string, role: Role) {
@@ -160,7 +157,7 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
   const groups = NAV_GROUPS[role].map(({ title, routes }) => ({
     title,
     entries: routes.flatMap((href) => {
-      if (role === 'EMPLOYEE' && ['/funcionario/mesas', '/funcionario/instalar-app'].includes(href) && !canViewOperation(user?.permissions, user?.employeePosition)) return [];
+      if(role==='EMPLOYEE'&&user&&!canVisit(user,href))return [];
       const entry = dashboardMenus[role].find((item) => item.href === href);
       return entry ? [entry] : [];
     }),

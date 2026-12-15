@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { roleLabel } from '../../lib/auth';
 import { useAuth } from '../AuthProvider';
+import {canVisit} from '../../lib/auth';
 import { userMenuItems } from '../dashboard/config';
 
 export function UserMenu({ returnTo = '/', audience = 'staff', signInLabel = 'Entrar' }: { returnTo?: string; audience?: 'staff' | 'customer'; signInLabel?: string }) {
@@ -34,7 +35,7 @@ export function UserMenu({ returnTo = '/', audience = 'staff', signInLabel = 'En
 
   const firstName = user.name?.trim().split(' ')[0] || 'Conta';
   const initial = firstName.charAt(0).toUpperCase();
-  const items = userMenuItems(user.role).filter((item) => !(user.role === 'EMPLOYEE' && ['/funcionario/mesas', '/funcionario/instalar-app'].includes(item.href) && !user.permissions?.includes('TABLES_VIEW') && !['KITCHEN','BAR','CASHIER'].includes(user.employeePosition ?? '')));
+  const items = userMenuItems(user.role).filter(item=>canVisit(user,item.href));
 
   function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {

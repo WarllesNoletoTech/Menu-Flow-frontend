@@ -143,6 +143,12 @@ export default function EmpresaPage() {
       actions={<Link href="/empresa/pedidos" className="mf-button mf-button--primary">Ver pedidos <ArrowUpRight size={16} /></Link>}
     />
 
+    <nav className="flex flex-wrap gap-2" aria-label="Atalhos da operação">
+      <Link className="mf-button" href="/empresa/pedidos?status=pending">Novos pedidos {live&&count(pending)}</Link>
+      <Link className="mf-button" href="/empresa/pedidos?status=in-progress">Em preparo {live&&count(lookup(liveStatuses,'PREPARING'))} · Prontos {live&&count(lookup(liveStatuses,'READY'))}</Link>
+      {settings?.tableServiceEnabled&&<Link className="mf-button" href="/empresa/mesas">Mesas e caixa</Link>}
+      <Link className="mf-button" href="/empresa/funcionarios">Equipe e acessos</Link>
+    </nav>
     <div className="mf-card flex flex-wrap items-end justify-between gap-4 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm font-semibold">

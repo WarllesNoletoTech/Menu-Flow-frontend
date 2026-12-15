@@ -38,11 +38,11 @@ function TrialCard({order,request,driver,load}:{order:Order;request:Request;driv
     <p>{labels[order.step]||'Estado desconhecido'}{order.terminal?' · '+order.terminal:''}</p>
     <p className="text-xs">Responsável: Menu Flow Logistics (homologação, sem entrega real)</p>
     {order.pending&&<p role="status">Aguardando confirmação oficial: {actions[order.pending]}{order.pendingAt?' · '+when(order.pendingAt):''}</p>}
-    {order.lastHttp!=null&&<p>Última resposta HTTP: {order.lastHttp}</p>}
-    {order.verifiedAt&&<p className="text-success">Código verificado pela API em {when(order.verifiedAt)}</p>}
+    {!driver&&order.lastHttp!=null&&<p>Última resposta HTTP: {order.lastHttp}</p>}
+    {order.verifiedAt&&<p className="text-success">Código verificado pelo iFood em {when(order.verifiedAt)}</p>}
     {order.error&&<p role="alert" className="text-danger">{order.error}</p>}
     {error&&<p role="alert" className="text-danger">{error}</p>}
-    <button type="button" className="mf-button" disabled={busy||!!order.terminal} onClick={()=>void inspect()}>Consultar detalhes Logistics</button>
+    <button type="button" className="mf-button" disabled={busy||!!order.terminal} onClick={()=>void inspect()}>Conferir pedido</button>
     {details&&<div className="space-y-1 rounded-xl bg-background p-3">
       <p>Cliente: {details.customer} · {details.orderTiming}</p><p>{details.address}</p>
       {details.items.map((i,n)=><p key={n}>{i.quantity}× {i.name||'Item de teste'}</p>)}
@@ -56,11 +56,11 @@ function TrialCard({order,request,driver,load}:{order:Order;request:Request;driv
         !!(order.retryAt&&Date.parse(order.retryAt)>Date.now())}>{actions[next]}</button>
     </form>}
     {!driver&&next&&next!=='assignDriver'&&<p>A próxima etapa deve ser executada pelo motoboy de teste.</p>}
-    {order.step===5&&!next&&!order.pending&&!order.terminal&&<p>Aguardando evento DELIVERY_DROP_CODE_REQUESTED ou conclusão oficial.</p>}
-    <details><summary className="cursor-pointer font-semibold">Eventos e operações</summary>
+    {order.step===5&&!next&&!order.pending&&!order.terminal&&<p>Aguardando solicitação de código ou conclusão pelo iFood.</p>}
+    {!driver&&<details><summary className="cursor-pointer font-semibold">Eventos e operações</summary>
       {order.operations.map((op,i)=><p key={i}>{when(op.at)} · {op.action} · HTTP {op.http??'—'} · {op.confirmedAt?'Confirmado em '+when(op.confirmedAt):'Sem confirmação'}</p>)}
       {order.events.map(e=><p key={e.id}>{when(e.at)} · {e.code}</p>)}
-    </details>
+    </details>}
   </article>;
 }
 export function IfoodLogisticsTrial({request,driver=false}:{request:Request;driver?:boolean}){
@@ -68,12 +68,16 @@ export function IfoodLogisticsTrial({request,driver=false}:{request:Request;driv
   const [diagnostic,setDiagnostic]=useState<{oauth:boolean;merchantAccess:boolean;httpStatus?:number;permissions:string}>();
   const load=useCallback(async()=>{try{setData(await request<Result>(path));setError('');}
     catch(e){setError(e instanceof Error?e.message:'Não foi possível consultar Logistics.');}},[request]);
-  useEffect(()=>{void load();const timer=setInterval(()=>{if(!document.hidden)void load();},10000);return()=>clearInterval(timer);},[load]);
+  useEffect(()=>{void load()},[load]);
+  useEffect(()=>{
+    const timer=setInterval(()=>{if(!document.hidden&&navigator.onLine)void load()},data?.enabled?10000:120000);
+    return()=>clearInterval(timer);
+  },[load,data?.enabled]);
   if(!data?.enabled)return null; // legacy sessions only; normal orders use JobCard
   return <Panel title="iFood Logistics · Homologação">
     {!data?.enabled?<p className="text-sm">{error||'Nenhuma sessão ativa para esta loja. Solicite ao administrador geral a ativação em Integrações → iFood Logistics.'}</p>:<>
       <p className="text-sm">Ambiente exclusivo de homologação. Não faça entregas físicas. Não há repasses ou notificações reais.</p>
-      <p className="break-all text-xs">Merchant ID: {data.merchantId} · Webhook independente</p>
+      {!driver&&<p className="break-all text-xs">Merchant ID: {data.merchantId} · Webhook independente</p>}
       <div className="flex flex-wrap gap-2">
         <button className="mf-button" type="button" onClick={()=>void load()}>Atualizar eventos</button>
         {!driver&&<button className="mf-button" type="button" disabled={busy} onClick={async()=>{

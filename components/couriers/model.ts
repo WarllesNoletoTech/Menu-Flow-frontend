@@ -79,6 +79,7 @@ export type Config = {
 export type Snapshot = {
   config?: Config;
   store: string;
+  storePhone?:string;
   pickup: string;
   available?: boolean;
   jobs: Job[];

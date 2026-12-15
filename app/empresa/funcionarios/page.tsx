@@ -10,35 +10,15 @@ import { ChartCard } from '../../../components/ui/charts';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Pagination, Panel, StatusBadge } from '../../../components/ui/dashboard';
 
 import { ProfileFields,initial,Profile } from '../../../components/couriers/ProfileFields';
-type Position = 'WAITER'|'KITCHEN'|'BAR'|'CASHIER'|'MANAGER'|'COURIER'|'OTHER';
+type Position = 'WAITER'|'KITCHEN'|'BAR'|'CASHIER'|'MANAGER'|'COURIER'|'STOCK'|'ATTENDANT'|'OTHER';
 type Form = { courier?:Profile; name: string; email: string; phone: string; password: string; confirmPassword: string; active: boolean; employeePosition: Position; permissions: string[] };
-const TABLE_PERMISSIONS = [
-  ['TABLES_VIEW','Visualizar mesas'],
-  ['TABLES_OPEN','Abrir mesa'],
-  ['TABLES_ORDER','Adicionar pedidos'],
-  ['TABLES_KITCHEN','Operar cozinha / marcar pronto'],
-  ['TABLES_DELIVER','Entregar pedido na mesa'],
-  ['TABLES_CANCEL','Cancelar pedido de mesa'],
-  ['TABLES_TRANSFER','Transferir/juntar mesas e trocar garçom'],
-  ['TABLES_REQUEST_BILL','Solicitar conta'],
-  ['TABLES_PAYMENT','Registrar pagamentos'],
-  ['TABLES_PRINT','Imprimir pedidos e contas'],
-  ['TABLES_DISCOUNT','Aplicar desconto'],
-  ['TABLES_CLOSE','Fechar mesa'],
-] as const;
-const PRESETS: Record<Position,string[]> = {
-  WAITER: ['TABLES_VIEW','TABLES_OPEN','TABLES_ORDER','TABLES_DELIVER','TABLES_TRANSFER','TABLES_REQUEST_BILL'],
-  KITCHEN: ['TABLES_VIEW','TABLES_KITCHEN','TABLES_PRINT'],
-  BAR: ['TABLES_VIEW','TABLES_KITCHEN','TABLES_PRINT'],
-  CASHIER: ['TABLES_VIEW','TABLES_PAYMENT','TABLES_PRINT','TABLES_DISCOUNT','TABLES_CLOSE'],
-  MANAGER: TABLE_PERMISSIONS.map(([value])=>value),
-  COURIER: [], OTHER: [],
-};
-const POSITION_LABEL: Record<Position,string> = { WAITER:'Garçom', KITCHEN:'Cozinha', BAR:'Bar', CASHIER:'Caixa', MANAGER:'Gerente', COURIER:'Motoboy / Entregador', OTHER:'Outro' };
+import {PermissionEditor,type Options} from '../../../components/empresa/PermissionEditor';
+const POSITION_LABEL: Record<Position,string> = { WAITER:'Garçom', KITCHEN:'Cozinha', BAR:'Bar', CASHIER:'Caixa', MANAGER:'Gerente', STOCK:'Estoquista', ATTENDANT:'Atendente', COURIER:'Motoboy / Entregador', OTHER:'Outro' };
 const blank: Form = { name: '', email: '', phone: '', password: '', confirmPassword: '', active: true, employeePosition: 'OTHER', permissions: [] };
 
 export default function Page() {
-  const { request, settings } = useEmpresa();
+  const {request}=useEmpresa();
+  const [options,setOptions]=useState<Options>();
   const [items, setItems] = useState<Employee[]>([]);
   const [form, setForm] = useState<Form>(blank);
   const [editing, setEditing] = useState<string>();
@@ -63,7 +43,8 @@ export default function Page() {
     setLoading(true);
     setError('');
     try {
-      setItems(await request<Employee[]>('/restaurants/me/users'));
+      const [users,rules]=await Promise.all([request<Employee[]>('/restaurants/me/users'),request<Options>('/restaurants/me/permissions')]);
+      setItems(users);setOptions(rules);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível carregar os funcionários.');
     } finally {
@@ -73,7 +54,7 @@ export default function Page() {
   useEffect(() => { void load(); }, [load]);
 
   function choosePosition(position: Position) {
-    setForm({ ...form, employeePosition: position, permissions: PRESETS[position] });
+    setForm({ ...form, employeePosition: position, permissions: options?.presets[position]??[] });
   }
 
   function togglePermission(permission: string) {
@@ -185,14 +166,13 @@ export default function Page() {
           <label className="text-sm font-semibold">Função<select className="field" value={form.employeePosition} onChange={event => choosePosition(event.target.value as Position)}>{Object.entries(POSITION_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <PasswordField label={editing ? 'Nova senha (opcional)' : 'Senha'} required={!editing} minLength={8} autoComplete="new-password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} />
           <PasswordField label={editing ? 'Confirmar nova senha' : 'Confirmar senha'} required={!editing} minLength={8} autoComplete="new-password" value={form.confirmPassword} onChange={event => setForm({ ...form, confirmPassword: event.target.value })} />
-          {(editing || form.employeePosition==="COURIER") && <label className="text-sm font-semibold">Status<select className="field" value={String(form.active)} onChange={event => setForm({ ...form, active: event.target.value === 'true' })}><option value="true">Ativo</option><option value="false">Bloqueado</option></select></label>}
+          <label className="text-sm font-semibold">Status<select className="field" value={String(form.active)} onChange={event => setForm({ ...form, active: event.target.value === 'true' })}><option value="true">Ativo</option><option value="false">Bloqueado</option></select></label>
         </div>
          {form.employeePosition==='COURIER' && <ProfileFields value={form.courier??initial} change={courier=>setForm({...form,courier})}/>}
-        {form.employeePosition!=='COURIER' && settings?.tableServiceEnabled && <fieldset className="rounded-xl border border-border p-3"><legend className="px-2 text-sm font-semibold">Permissões do salão</legend><p className="mb-3 text-sm text-text-secondary">Ao selecionar uma função, as permissões sugeridas são preenchidas e podem ser ajustadas.</p>
-          <div className="grid gap-2 sm:grid-cols-2">{TABLE_PERMISSIONS.map(([value, label]) => <label key={value} className="flex items-center gap-3 rounded-lg bg-background p-3 text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={() => togglePermission(value)}/>{label}</label>)}</div>
-        </fieldset>}
+        {form.employeePosition!=='COURIER'&&options&&<PermissionEditor options={options} selected={form.permissions}
+          toggle={togglePermission} restore={()=>choosePosition(form.employeePosition)}/>}
         {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
-        <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => setFormOpen(false)} disabled={busy} className="mf-button">Cancelar</button><button disabled={busy} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar funcionário'}</button></div>
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => setFormOpen(false)} disabled={busy} className="mf-button">Cancelar</button><button disabled={busy||!options} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar funcionário'}</button></div>
       </form>
     </Dialog>}
     {confirming && <Dialog title="Excluir funcionário" description={'Confirme a exclusão de ' + confirming.name + '. O histórico de operações será preservado.'} onClose={() => { if (!busy) setConfirming(undefined); }}>

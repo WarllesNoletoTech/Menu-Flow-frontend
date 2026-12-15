@@ -7,7 +7,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { AuthFrame } from '../../components/auth/AuthFrame';
 import { PasswordField } from '../../components/auth/PasswordField';
 import { useAuth } from '../../components/AuthProvider';
-import { dashboardForRole, loginDestination, type User, safeReturnTo } from '../../lib/auth';
+import { dashboardForRole, landing, type User, safeReturnTo } from '../../lib/auth';
 import { apiUrl } from '../../lib/api';
 import { RequestTimeoutError, withRequestDeadline } from '../../lib/request-deadline';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
@@ -57,7 +57,7 @@ export default function LoginPage() {
       }
       setSession({ accessToken: body.accessToken, user: body.user });
       const requested = new URLSearchParams(window.location.search).get('returnTo');
-      const destination = body.user.employeePosition==='COURIER'?'/entregador':loginDestination(body.user.role, requested);
+      const destination = landing(body.user,requested);
       if (body.user.role === 'RESTAURANT_ADMIN' || destination.startsWith('/empresa')) window.location.replace(destination);
       else router.replace(destination);
     } catch (cause) {

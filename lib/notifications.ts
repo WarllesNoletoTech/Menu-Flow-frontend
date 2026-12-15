@@ -1,5 +1,7 @@
 'use client';
 
+import {apiUrl} from './api';
+import {getSession as staffSession} from './auth';
 import { authenticatedRequest } from './authenticated-request';
 import {
   identifyCurrentStaffInOneSignal,
@@ -148,10 +150,21 @@ export async function unsubscribeCurrentDevice() {
  * Ao sair da conta operacional, remove o vínculo deste Subscription ID com o
  * usuário no backend e no OneSignal. A sessão de cliente nunca chama esta rotina.
  */
-export async function detachPushSubscriptionOnLogout(_accessToken: string) {
-  const state = await oneSignalPushState().catch(() => null);
-  await removeCurrentOneSignalSubscription(state?.subscriptionId);
-  await logoutOperationalOneSignal();
+export async function detachPushSubscriptionOnLogout(accessToken: string) {
+  navigator.serviceWorker?.controller?.postMessage({type:'MF_LOGOUT'});
+  // The caller clears storage immediately. Never read the next account's token for this DELETE.
+  const state=await oneSignalPushState().catch(()=>null);
+  if(state?.subscriptionId) {
+    try {
+      await fetch(apiUrl('/notifications/onesignal/subscriptions'),{
+        method:'DELETE',keepalive:true,cache:'no-store',signal:AbortSignal.timeout(6000),
+        headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
+        body:JSON.stringify({subscriptionId:state.subscriptionId,deviceId:currentDeviceId()}),
+      });
+    }catch{ /* A later registration also transfers device ownership. */ }
+  }
+  const current=staffSession();
+  if(!current||current.accessToken===accessToken)await logoutOperationalOneSignal();
 }
 
 export async function syncStaffPushIfAllowed() {

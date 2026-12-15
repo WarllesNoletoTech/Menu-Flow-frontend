@@ -25,6 +25,14 @@ const invoiceLabels: Record<string, string> = {
 
 export default function AdminPage() {
   const { request } = useDashboard();
+  const [health,report]=useState('');
+  async function checkHealth(){
+    report('Verificando…');
+    try{
+      const status=await request<{database:string}>('/health',{signal:AbortSignal.timeout(6000)});
+      report(status.database==='ok'?'API e banco respondendo':'Banco sem confirmação');
+    }catch{report('Sem resposta da API ou do banco. Confira o serviço e tente novamente.')}
+  }
   const [preset, setPreset] = useState<AdminDatePreset>('THIS_MONTH');
   const [draft, setDraft] = useState<AdminAnalyticsFilter>(() => adminDateRange('THIS_MONTH'));
   const [filter, setFilter] = useState(draft);
@@ -72,7 +80,13 @@ export default function AdminPage() {
       </div>}
     />
 
-    <Panel title="Filtros de análise" description="Horário de Brasília. Semana de terça a segunda." actions={
+    <nav aria-label="Operação da plataforma" className="flex flex-wrap items-center gap-2">
+      <button className="mf-button" disabled={health==='Verificando…'} onClick={checkHealth}><Activity size={17}/>Verificar serviço</button>
+      <Link className="mf-button" href="/admin/integracoes">Integrações</Link>
+      <Link className="mf-button" href="/admin/suporte">Chamados</Link>
+      <span className="text-sm font-semibold" role="status">{health}</span>
+    </nav>
+    <Panel title="Filtros de análise"  description="Horário de Brasília. Semana de terça a segunda." actions={
       <div className="lg:hidden"><button type="button" className="mf-button" aria-expanded={filtersExpanded} aria-controls="admin-filters" onClick={() => setFiltersExpanded(value => !value)}>
         <ListFilter size={16} aria-hidden="true" /> {filtersExpanded ? 'Ocultar filtros' : 'Abrir filtros'}
       </button></div>
