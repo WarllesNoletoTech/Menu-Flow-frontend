@@ -4,6 +4,7 @@ import {useDashboard} from '../../../components/dashboard/DashboardContext';
 import {Panel,StatusBadge,LoadingState} from '../../../components/ui/dashboard';
 import {AdminLogistics} from '../../../components/couriers/Logistics';
 import {IfoodLogisticsSessionPanel} from './IfoodLogisticsSessionPanel';
+import {IfoodLogisticsEvidencePanel} from './IfoodLogisticsEvidencePanel';
 type Mode='OFF'|'TEST'|'LIVE';
 import {timeLabel,type Integrations} from './useIntegrationData';
 type Diagnostic={oauth:boolean;details:string;httpStatus?:number;lastEvent?:string;lastEventAt?:string;mode:Mode;pendingIntake?:number;lastIntakeAt?:string;lastIntakeError?:string};
@@ -104,6 +105,7 @@ export function IfoodLogisticsPanel({data}:{data:Integrations}){
       <div className="divide-y divide-border">{config?.stores.filter(s=>s.merchantId||s.mode!=='OFF').map(s=><div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" key={s.id}><div><strong>{s.name}</strong><p className="break-all text-xs text-text-secondary">{s.merchantId}</p></div><StatusBadge tone={s.mode==='OFF'?'neutral':'success'}>{labels[s.mode]}</StatusBadge></div>)}</div>
       {!config?.stores.some(s=>s.merchantId)&&<p className="text-sm">Cadastre o primeiro Merchant ID no formulário acima.</p>}
     </Panel>
+    <IfoodLogisticsEvidencePanel/>
     <details><summary className="cursor-pointer text-sm font-semibold">Histórico técnico de sessões</summary><IfoodLogisticsSessionPanel/></details>
   </div>;
 }
