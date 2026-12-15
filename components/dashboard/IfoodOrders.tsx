@@ -6,7 +6,7 @@ import { Dialog, StatusBadge } from '../ui/dashboard';
 import { refreshOrders } from './useOrderFeed';
 import { rappidexStatusLabel, type IfoodAction, type IfoodSummary } from '../../lib/order-channels';
 
-const owners={OWN:'Frota própria',MANUAL:'Entrega manual',RAPPIDEX:'Rappidex',IFOOD:'Entrega iFood',UNRESOLVED:'Responsabilidade logística pendente',NONE:'Sem entrega'};
+const owners={OWN:'Entregadores Menu Flow',MANUAL:'Entrega manual',RAPPIDEX:'Rappidex',IFOOD:'Entrega iFood',UNRESOLVED:'Entrega pendente',NONE:'Sem entrega'};
 const stages:Record<string,string>={WAITING:'Aguardando liberação',FREE:'Entrega livre',ASSIGNED:'Entregador atribuído',
   PICKED:'Pedido coletado',OUT:'Saiu para entrega',ARRIVED:'Chegou ao destino',VERIFYING:'Aguardando confirmação',DONE:'Entrega concluída',CANCELLED:'Entrega cancelada'};
 const price = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -74,18 +74,20 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
         {order.driverName&&<strong>{order.driverName}</strong>}
       </div>
       {order.deliveryError&&<p className="text-sm text-danger">{order.deliveryError}</p>}
-      {order.logisticsError&&<p className="text-sm text-danger">{order.logisticsError}</p>}
+      {order.logisticsError&&order.restaurantName&&<p className="text-sm text-danger">{order.logisticsError.replaceAll('da Rappidex','do Rappidex')}</p>}
+      {order.logisticsError&& !order.restaurantName&&order.logisticsOwner!=='UNRESOLVED'&&<p className="text-sm text-danger">{order.logisticsError.replaceAll('da Rappidex','do Rappidex')}</p>}
       {order.release&&ready&&order.logisticsOwner==='OWN'&&!order.restaurantName&&<ReleaseDelivery key={order.release.id} job={order.release}/>}
-      {order.rappidexStatus && <div className="flex flex-wrap items-center gap-2">
+      {order.rappidexStatus && (order.rappidexStatus!=='DESVINCULADO'||!!order.restaurantName) && <div className="flex flex-wrap items-center gap-2">
         <strong>Rappidex</strong>
         <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : ['FINALIZADO','DESVINCULADO'].includes(order.rappidexStatus) ? 'success' : 'info'}>
           {order.rappidexStatus === 'PENDENTE' ? 'Livres · Aguardando motoboy' : rappidexStatusLabel[order.rappidexStatus] || order.rappidexStatus}
         </StatusBadge>
       </div>}
       {ready && order.deliveredBy === 'IFOOD' && <p>Acompanhe a coleta pelo iFood.</p>}
-      {order.rappidexStatus === 'DESVINCULADO' && <p className="text-xs text-text-secondary">Logística Rappidex encerrada sem corrida; o pedido no iFood permanece ativo conforme seu próprio status.</p>}
-      {ready && order.logisticsOwner==='UNRESOLVED' &&
-        <p className="text-xs text-text-secondary">A atribuição está bloqueada até a confirmação do responsável pela entrega.</p>}
+      {order.restaurantName && order.rappidexStatus === 'DESVINCULADO' && <p className="text-xs text-text-secondary">Logística Rappidex encerrada sem corrida; o pedido no iFood permanece ativo conforme seu próprio status.</p>}
+      {order.logisticsOwner==='UNRESOLVED' &&
+        <p className="text-xs text-text-secondary">{order.restaurantName?'Aguardando confirmação do responsável pela entrega.':'A entrega será disponibilizada assim que a administração confirmar a modalidade.'}</p>}
+      {ready && order.logisticsOwner==='MANUAL' && !order.actions.includes('dispatch')&&<p className="text-xs">Entrega manual. Acompanhe as movimentações no Gestor iFood.</p>}
       {ready && manageable && order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' &&
         <p>{order.homologation || order.test ? 'Não realize entrega física. O despacho será comunicado à API do iFood.' : 'Informe a saída somente quando o entregador retirar o pedido.'}</p>}
       {manageable ? <IfoodControls key={order.eventId} order={order} /> :

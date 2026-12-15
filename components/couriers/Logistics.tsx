@@ -7,18 +7,22 @@ import {LoadingState,Panel,StatusBadge} from '../ui/dashboard';
 import {bindingLabel,bindingTone,deliveryMode} from '../../lib/logistics-routing';
 import {Config,errorText,modes} from './model';
 
-function CurrentRouting({value}:{value:Config}){
+function CurrentRouting({value,technical=false}:{value:Config;technical?:boolean}){
   const routing=value.routing;
   const resolved=value.automatic?deliveryMode(routing?.menuFlow,value.enabled):value.mode;
   return <div className="space-y-3 rounded-xl border border-border p-4 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <strong>{value.automatic?'Direcionamento automático':'Modalidade definida pela administração'}</strong>
-      <StatusBadge tone={bindingTone(routing?.menuFlow)}>{bindingLabel(routing?.menuFlow)}</StatusBadge>
+      <StatusBadge tone="info">{modes[resolved]}</StatusBadge>
     </div>
     <p>Cardápio digital, WhatsApp e pedidos manuais: <strong>{modes[resolved]}</strong></p>
-    {routing?.merchantId&&<p>iFood · entrega própria: <strong>{value.automatic?modes[deliveryMode(routing.ifood,value.enabled)]:modes[value.mode]}</strong> · {bindingLabel(routing.ifood)}</p>}
+    {routing?.merchantId&&<p>iFood · entrega própria: <strong>{value.automatic?modes[deliveryMode(routing.ifood,value.enabled)]:modes[value.mode]}</strong></p>}
     <p>Entregas realizadas pelo iFood permanecem com o iFood. Pedidos já vinculados ou atribuídos mantêm o responsável.</p>
-    <p className="text-xs text-text-secondary">{routing?.checkedAt?'Última consulta à Rappidex: '+new Date(routing.checkedAt).toLocaleString('pt-BR'):'Vínculo remoto não confirmado. Falha de comunicação não autoriza transferência de pedidos.'}</p>
+    {technical&&<details className="text-xs text-text-secondary"><summary className="cursor-pointer">Diagnóstico de integração</summary>
+      <p className="my-2"><StatusBadge tone={bindingTone(routing?.menuFlow)}>{bindingLabel(routing?.menuFlow)}</StatusBadge></p>
+      {routing?.merchantId&&<p>Vínculo iFood: {bindingLabel(routing.ifood)}</p>}
+      <p>{routing?.checkedAt?'Última consulta ao Rappidex: '+new Date(routing.checkedAt).toLocaleString('pt-BR'):'Vínculo remoto não confirmado. Falha de comunicação não autoriza transferência de pedidos.'}</p>
+    </details>}
   </div>;
 }
 
@@ -60,11 +64,11 @@ export function AdminLogistics({restaurantId,onSaved}:{restaurantId:string;onSav
   }
   async function save(){
     if(!form||!value||busy||changed)return;
-    if(form.mode!==value.mode&&!window.confirm('Alterar a modalidade? As entregas atribuídas mantêm o responsável atual.'))return;
+    if(form.mode!==value.mode&&!window.confirm('Alterar a modalidade? Pedidos sem responsável serão reavaliados; entregas vinculadas ou atribuídas mantêm o responsável atual.'))return;
     setBusy(true);setFailure('');setNotice('');
     try{
       await request(path,{method:'PATCH',body:JSON.stringify(form)});
-      setDraft(undefined);setNotice('Configurações salvas pela administração.');
+      setDraft(undefined);setNotice('Configurações salvas. Pedidos sem responsável serão reavaliados.');
       await refresh();onSaved?.();
     }catch(e){setFailure(errorText(e));await refresh();}
     finally{setBusy(false);}
@@ -72,7 +76,7 @@ export function AdminLogistics({restaurantId,onSaved}:{restaurantId:string;onSav
   return <div className="space-y-4 text-sm">
     {error&&<p role="alert" className="text-danger">{error}</p>}
     {!value||!form?!error&&<LoadingState/>:<>
-      <CurrentRouting value={value}/>
+      <CurrentRouting value={value} technical/>
       <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
         <fieldset disabled={busy} className="space-y-4">
           <label className="block font-semibold">Modalidade de entrega

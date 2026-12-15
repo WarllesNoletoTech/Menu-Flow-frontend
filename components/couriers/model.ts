@@ -1,10 +1,10 @@
 import type {BindingState} from '../../lib/logistics-routing';
 export const modes: Record<string, string> = {
-  OWN: 'Entregadores próprios — Menu Flow',
-  RAPPIDEX: 'Integração Rappidex',
-  MANUAL: 'Gerenciamento manual',
-  LEGACY: 'Rappidex • verificação no aceite',
-  UNKNOWN:'Aguardando confirmação da Rappidex',
+  OWN: 'App de entregadores Menu Flow',
+  RAPPIDEX: 'Rappidex',
+  MANUAL: 'Entrega manual',
+  LEGACY: 'Modalidade não definida',
+  UNKNOWN:'Aguardando confirmação do Rappidex',
 };
 export const money = (value = 0) => (value / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const when = (value: string) =>

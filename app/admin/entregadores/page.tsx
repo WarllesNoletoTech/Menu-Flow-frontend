@@ -17,6 +17,7 @@ type Admin = {
     enabled: boolean;
     override?: boolean;
     mode: string;
+    revision:number;
     drivers: number;
     stats?: { active: number; done: number; errors: number };
     failures: string[];
@@ -54,6 +55,14 @@ export default function Page() {
       wait(false);
     }
   }
+  async function selectMode(shop:Admin['shops'][number],next:string){
+    if(busy||!next||!window.confirm('Alterar modalidade de entrega para '+modes[next]+'? Pedidos sem responsável serão reavaliados. Entregas já vinculadas não serão transferidas.'))return;
+    wait(true);fail('');
+    try{
+      await request('/couriers/admin/'+shop.id+'/mode',{method:'PATCH',body:JSON.stringify({mode:next,revision:shop.revision})});
+      await load();
+    }catch(e){fail(errorText(e));await load();}finally{wait(false);}
+  }
   const renderPlan=(p:Admin['plans'][number])=><label key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3 text-sm">
     <span className="min-w-0">
       <strong>{p.name}</strong> <StatusBadge tone={p.isDefault?'success':'neutral'}>{p.isDefault?'Plano padrão':'Plano adicional'}</StatusBadge>
@@ -87,7 +96,7 @@ export default function Page() {
           </Panel>
           <Panel
             title="Estabelecimentos"
-            description="Configure a logística de cada loja. O vínculo Rappidex é atualizado automaticamente a cada 15 segundos enquanto o painel está visível."
+            description="Escolha como cada estabelecimento realiza suas entregas. A escolha vale para novos pedidos e pedidos ainda sem responsável."
             actions={
               <select
                 aria-label="Modalidade"
@@ -125,13 +134,21 @@ export default function Page() {
                     </p>
                     {data.automatic&&<div className="mt-1"><StatusBadge tone={bindingTone(remote.get(s.id)?.rappidexState)}>{bindingLabel(remote.get(s.id)?.rappidexState)}</StatusBadge></div>}
                     {!!s.stats?.errors && <p className="text-danger">{s.stats.errors} despachos pendentes</p>}
-                    {s.failures.map((m, i) => (
-                      <p key={i} className="text-danger">
-                        {m}
-                      </p>
-                    ))}
+                    {!!s.failures.length&&<details className="mt-2">
+                      <summary className="cursor-pointer text-warning">{s.failures.length} pendência(s) de entrega</summary>
+                      {s.failures.map((m,i)=><p key={i} className="text-danger">{m.replaceAll('da Rappidex','do Rappidex')}</p>)}
+                    </details>}
                   </div>
-                  <div className="flex flex-wrap items-end gap-3"><label>
+                  <div className="flex flex-wrap items-end gap-3"><label className="min-w-0">
+                    Modalidade de entrega
+                    <select aria-label={'Modalidade de entrega · '+s.name} className="field" disabled={busy}
+                      value={['MANUAL','OWN','RAPPIDEX'].includes(s.mode)?s.mode:''} onChange={e=>void selectMode(s,e.target.value)}>
+                      <option value="" disabled>Selecionar modalidade</option>
+                      <option value="MANUAL">Entrega manual</option>
+                      <option value="OWN" disabled={!s.enabled}>App de entregadores Menu Flow</option>
+                      <option value="RAPPIDEX">Rappidex</option>
+                    </select>
+                  </label><label>
                     Acesso da loja
                     <select
                       disabled={busy}
@@ -145,7 +162,7 @@ export default function Page() {
                       <option value="true">Habilitar</option>
                       <option value="false">Desabilitar</option>
                     </select>
-                  </label><button type="button" className="mf-button mf-button--primary" disabled={busy} onClick={()=>select({id:s.id,name:s.name})}>Configurar logística</button></div>
+                  </label><button type="button" className="mf-button mf-button--primary" disabled={busy} onClick={()=>select({id:s.id,name:s.name})}>Configurações avançadas</button></div>
                 </div>
               ))}
           </Panel>
