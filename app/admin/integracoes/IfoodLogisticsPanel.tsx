@@ -32,10 +32,12 @@ export function IfoodLogisticsPanel({data}:{data:Integrations}){
       {data.activity.error?<div role="alert">{data.activity.error} <button type="button" className="mf-button" onClick={()=>void load()}>Tentar novamente</button></div>:!config&&!error?<LoadingState/>:<div className="space-y-4 text-sm">
         <div className="flex flex-wrap gap-2">
           <StatusBadge tone={config?.configured?'success':'warning'}>{config?.configured?'Credenciais Logistics configuradas':'Credenciais Logistics pendentes'}</StatusBadge>
-          <StatusBadge tone="neutral">{config?.pdvConfigured?'PDV também configurado':'Logistics independente do PDV'}</StatusBadge>
+          <StatusBadge tone={config?.applicationMode==='conflict'?'warning':'neutral'}>{config?.applicationMode==='conflict'?'Credenciais incompatíveis':config?.sharedApplication?'Aplicativo compartilhado com PDV':config?.pdvConfigured?'Aplicativos independentes':'Logistics independente do PDV'}</StatusBadge>
           <StatusBadge tone={config?.rappidexAvailable?'success':'warning'}>{config?.rappidexAvailable?'Conexão Rappidex configurada':'Conexão Rappidex pendente'}</StatusBadge>
           <button type="button" className="mf-button" onClick={()=>void load()} disabled={busy}>Atualizar</button>
         </div>
+        {config?.sharedApplication&&<p>PDV e Logistics compartilham uma única entrada de eventos. Para produção, configure os dois aplicativos homologados separadamente.</p>}
+        {config?.applicationMode==='conflict'&&<p role="alert" className="text-danger">Confira os pares de Client ID e Client Secret no servidor. Eles devem ser integralmente iguais no ambiente compartilhado ou diferentes nos aplicativos independentes.</p>}
         {!config?.rappidexAvailable&&<p className="text-warning">Para entregas próprias sem Rappidex, confirme a exclusividade do Merchant ID.</p>}
         <p>Cadastre o Merchant ID autorizado no aplicativo Logistics. Após a confirmação, a entrega aguarda o pedido ficar pronto. O PDV libera a corrida conforme a modalidade da loja.</p>
         <p>O ambiente isolado não gera cobranças, repasses ou notificações reais. Só selecione produção depois de homologar e autorizar o aplicativo de produção.</p>
@@ -66,17 +68,17 @@ export function IfoodLogisticsPanel({data}:{data:Integrations}){
               <input className="field font-normal" maxLength={120} value={storeName} onChange={e=>setStoreName(e.target.value)} disabled={busy}/>
             </label>
             <p className="break-all text-xs">{labels[store.mode]} · {store.pdvEnabled?'PDV vinculado':'Sem vínculo PDV ativo'}</p>
-            <p className="text-xs text-text-secondary">Webhook: configure /integrations/ifood/logistics/webhook no aplicativo Logistics. A autorização do Merchant ID deve ser feita no portal iFood. Se já houver um Merchant vinculado, desative e desvincule as integrações antes de substituí-lo.</p>
+            <p className="text-xs text-text-secondary">Webhook: configure {config?.sharedApplication?'/integrations/ifood/webhook':'/integrations/ifood/logistics/webhook'} no portal iFood. A autorização do Merchant ID deve ser feita no portal iFood. Se já houver um Merchant vinculado, desative e desvincule as integrações antes de substituí-lo.</p>
             <label className="block font-semibold">Aplicativo Logistics
               <select className="field font-normal" value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as Mode);approve(false);}}>
                 <option value="TEST">Ativar · Ambiente isolado</option>
-                <option value="LIVE">Ativar · Aplicativo de produção</option>
+                <option value="LIVE" disabled={config?.applicationMode==='shared'}>Ativar · Aplicativo de produção</option>
                 <option value="OFF">Desativar integração</option>
               </select>
             </label>
             {mode==='LIVE'&&<label className="flex items-start gap-2"><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>Confirmo que as credenciais cadastradas pertencem ao aplicativo de produção homologado e autorizado para esta loja.</label>}
             <div className="flex flex-wrap gap-2">
-              <button className="mf-button mf-button--primary" disabled={busy||mode==='LIVE'&&!approved||mode!=='OFF'&&(!config?.configured||!merchant.trim())}>Salvar integração Logistics</button>
+              <button className="mf-button mf-button--primary" disabled={busy||mode==='LIVE'&&(!approved||config?.applicationMode==='shared')||mode!=='OFF'&&(!config?.configured||!merchant.trim())}>Salvar integração Logistics</button>
               <button type="button" className="mf-button" disabled={busy||store.mode==='OFF'} onClick={async()=>{
                 wait(true);fail('');diagnose(undefined);
                 try{diagnose(await request<Diagnostic>(base+'/operational/'+store.id+'/diagnostic'));}catch(e){fail(message(e));}finally{wait(false);}

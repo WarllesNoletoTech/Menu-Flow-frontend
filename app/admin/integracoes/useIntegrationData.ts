@@ -8,7 +8,7 @@ import type { RappidexStore } from './RappidexPanel';
 export type IntegrationStore = {id:string;name:string;merchantId:string;storeName:string;pdvEnabled:boolean;mode:'OFF'|'TEST'|'LIVE';
   logisticsMode?:string;autoRelease:boolean;drivers:number;received:number;pending:number;errors:number;unresolved:number;
   lastImport?:string;lastPdv?:string;lastLogistics?:string;lastRemote?:string;lastEvent?:string;lastWebhook?:string;exclusiveUntil?:string};
-export type OperationalConfig={configured:boolean;pdvConfigured:boolean;rappidexAvailable:boolean;stores:IntegrationStore[];eventMode:string;polling:boolean};
+export type OperationalConfig={configured:boolean;pdvConfigured:boolean;rappidexAvailable:boolean;stores:IntegrationStore[];eventMode:string;polling:boolean;applicationMode?:'shared'|'independent'|'conflict';sharedApplication?:boolean};
 export const timeLabel=(value?:string)=>value?new Date(value).toLocaleString('pt-BR'):'Sem registro';
 export type Binding = {
   pdvEnabled: boolean; pdvConfigured: boolean; pdvManageAll: boolean;
