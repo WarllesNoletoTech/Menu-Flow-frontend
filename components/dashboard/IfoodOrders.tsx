@@ -23,7 +23,7 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
   const manageable = !!order.eventId && !order.restaurantName && order.manageable === true;
   const ready = order.status === 'Pronto para retirada' && order.orderType === 'DELIVERY';
   const tone = pending ? 'warning' : order.status === 'Cancelado' ? 'danger' : order.status === 'Concluído' ? 'success' : 'info';
-  return <article className="mf-card min-w-0 space-y-4 border-l-4 border-l-[#ea1d2c] p-4 sm:p-5">
+  return <article className="mf-card mf-order-card min-w-0 space-y-4 border-l-4 border-l-[#ea1d2c] p-4 sm:p-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h3 className="break-all font-heading text-lg font-extrabold">#{order.displayId}</h3>

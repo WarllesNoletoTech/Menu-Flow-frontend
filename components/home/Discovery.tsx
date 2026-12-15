@@ -102,7 +102,7 @@ export function Discovery() {
         </div>
         <HomeBannerCarousel banners={banners} />
 
-        <div className="mt-7 rounded-2xl border border-border bg-background p-4 sm:p-5">
+        <div className="mf-panel mt-7 p-4 sm:p-5">
           <div className="grid gap-3 sm:grid-cols-[minmax(9rem,15rem)_1fr]">
             <CitySelector cities={cities} value={city} onChange={selectCity} />
             <SearchBar value={search} onChange={setSearch} />

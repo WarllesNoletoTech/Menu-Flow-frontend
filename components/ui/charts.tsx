@@ -10,6 +10,8 @@ export function ChartCard({ title, description, data, format = (value) => value.
 }) {
   const [focused, setFocused] = useState<number>();
   const descriptionId = useId();
+  const seriesId = 'mf-series-' + descriptionId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const areaId = seriesId + '-area';
   const points = useMemo(() => data.filter(({ value }) => Number.isFinite(value)), [data]);
   const selected = focused === undefined ? undefined : points[focused];
   const maximum = Math.max(1, ...points.map(({ value }) => value));
@@ -26,14 +28,27 @@ export function ChartCard({ title, description, data, format = (value) => value.
       </p>
       <div className="mf-chart relative h-36 min-w-0">
         <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+          <defs>
+            <linearGradient id={seriesId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="var(--mf-chart-strong)" />
+              <stop offset="100%" stopColor="var(--mf-chart-soft)" />
+            </linearGradient>
+            <linearGradient id={areaId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="var(--mf-chart-area)" stopOpacity=".2" />
+              <stop offset="100%" stopColor="var(--mf-chart-area)" stopOpacity=".025" />
+            </linearGradient>
+          </defs>
           {[0, 1, 2, 3].map((row) => <path key={row} d={`M0 ${10 + row * (height - 20) / 3}h1000`} stroke="var(--mf-border)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />)}
           {variant === 'bars' ? points.map((point, index) => {
             const width = Math.min(75, 650 / points.length);
-            return <rect key={index} x={dot(index) - width / 2} y={Math.min(origin, y(point.value))} width={width} height={Math.max(1, Math.abs(origin - y(point.value)))} rx={Math.min(6, width / 3)} fill={focused === index ? 'var(--mf-emerald)' : 'var(--mf-mint)'} />;
-          }) : <polyline points={points.map((point, index) => `${dot(index)},${y(point.value)}`).join(' ')} fill="none" stroke="var(--mf-emphasis)" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+            return <rect key={index} x={dot(index) - width / 2} y={Math.min(origin, y(point.value))} width={width} height={Math.max(1, Math.abs(origin - y(point.value)))} rx={Math.min(6, width / 3)} className="mf-chart-series" fill={focused === index ? 'var(--mf-chart-strong)' : `url(#${seriesId})`} />;
+          }) : <>
+            {points.length > 1 && <polygon points={`${dot(0)},${origin} ${points.map((point, index) => `${dot(index)},${y(point.value)}`).join(' ')} ${dot(points.length - 1)},${origin}`} fill={`url(#${areaId})`} />}
+            <polyline points={points.map((point, index) => `${dot(index)},${y(point.value)}`).join(' ')} fill="none" stroke="var(--mf-chart-strong)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </>}
         </svg>
         <div className="absolute inset-0 flex" aria-describedby={descriptionId}>
-          {points.map((point, index) => <button type="button" key={index} className="relative min-w-0 flex-1 rounded-md border-0 bg-transparent focus-visible:outline-offset-[-2px]" aria-label={`${point.label} ${format(point.value)}`} onMouseEnter={() => setFocused(index)} onFocus={() => setFocused(index)} onClick={() => setFocused(index)}>
+          {points.map((point, index) => <button type="button" key={index} className="mf-chart-hit relative min-w-0 flex-1 rounded-md border-0 bg-transparent focus-visible:outline-offset-[-2px]" aria-label={`${point.label} ${format(point.value)}`} onMouseEnter={() => setFocused(index)} onFocus={() => setFocused(index)} onClick={() => setFocused(index)}>
             {variant === 'line' && <span aria-hidden className={`absolute left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ${focused === index ? 'bg-accent ring-2 ring-primary' : 'bg-primary'}`} style={{ top: `${y(point.value) / height * 100}%` }} />}
           </button>)}
         </div>

@@ -14,7 +14,7 @@ export function RestaurantCard({ restaurant }: { restaurant: PublicRestaurant })
   const isRestaurant = restaurant.establishmentType === 'RESTAURANT';
 
   return (
-    <article className="group min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-sm transition hover:border-primary/35 hover:shadow-soft">
+    <article className="mf-store-card group min-w-0 overflow-hidden rounded-[20px] border border-border bg-surface shadow-sm transition hover:border-primary/35 hover:shadow-soft">
       <Link href={`/${restaurant.slug}`} className="flex h-full flex-col focus-visible:outline-offset-[-3px]">
         <div className="relative aspect-[16/8] overflow-hidden bg-[var(--mf-mint)]">
           {desktopBanner ? (

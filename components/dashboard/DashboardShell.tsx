@@ -17,6 +17,7 @@ import { DashboardNotifications } from '../notifications/DashboardNotifications'
 import { DashboardProvider } from './DashboardContext';
 import { dashboardMenus, panelNames, type DashboardItem } from './config';
 import { acquireScrollLock } from '../../lib/modal-lifecycle';
+import { useEntranceMotion } from '../ui/useEntranceMotion';
 
 type Establishment = { name: string; slug?: string; open?: boolean; acceptingOrders?: boolean };
 type Theme = 'light' | 'dark';
@@ -91,6 +92,8 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
   const auth = useAuth();
   const user = role === 'CUSTOMER' ? auth.customerUser : auth.user;
   const pathname = usePathname();
+  const content = useRef<HTMLElement>(null);
+  useEntranceMotion(content, pathname);
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -249,7 +252,7 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
           </div>
           {typeof acceptingOrders === 'boolean' && <div className="px-3 pb-2 md:hidden"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{acceptingOrders ? 'Recebendo pedidos' : 'Pedidos pausados'}</span></div>}
         </header>
-        <main id="conteudo-painel" tabIndex={-1} className="mf-shell-content mx-auto w-full min-w-0 max-w-[1700px] px-3 pb-10 pt-5 outline-none sm:px-6 sm:pt-7 xl:px-8">
+        <main ref={content} id="conteudo-painel" tabIndex={-1} className="mf-shell-content mx-auto w-full min-w-0 max-w-[1700px] px-3 pb-10 pt-5 outline-none sm:px-6 sm:pt-7 xl:px-8">
           {children}
         </main>
       </div>

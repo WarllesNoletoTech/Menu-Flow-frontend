@@ -8,7 +8,7 @@ export function PageHeader({ title, description, actions, className = '' }: {
   title: string; description?: string; actions?: ReactNode; className?: string;
 }) {
   return (
-    <header className={`flex min-w-0 flex-wrap items-end justify-between gap-4 ${className}`}>
+    <header className={`mf-page-heading flex min-w-0 flex-wrap items-end justify-between gap-4 ${className}`}>
       <div className="min-w-0">
         <h1 className="text-2xl font-extrabold tracking-tight text-text-primary sm:text-[2rem]">{title}</h1>
         {description && <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-text-secondary">{description}</p>}
@@ -24,7 +24,7 @@ export function Panel({ title, description, actions, children, className = '' }:
   return (
     <section className={`mf-panel min-w-0 p-4 sm:p-5 ${className}`}>
       {(title || description || actions) && (
-        <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <header className="mf-panel-heading mb-4 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             {title && <h2 className="text-base font-extrabold text-text-primary sm:text-lg">{title}</h2>}
             {description && <p className="mt-1 text-sm leading-relaxed text-text-secondary">{description}</p>}
@@ -41,7 +41,7 @@ export function MetricCard({ label, value, icon, detail, className = '' }: {
   label: string; value: ReactNode; icon?: ReactNode; detail?: ReactNode; className?: string;
 }) {
   return (
-    <div className={`mf-card min-w-0 space-y-2 px-4 py-4 sm:px-5 ${className}`}>
+    <div className={`mf-card mf-metric-card min-w-0 space-y-2 px-4 py-4 sm:px-5 ${className}`}>
       <div className="mf-metric-heading flex min-h-10 items-center gap-2.5">
         {icon && <span className="mf-icon-box" aria-hidden>{icon}</span>}
         <p className="text-sm font-medium leading-snug text-text-secondary">{label}</p>
@@ -63,11 +63,11 @@ const toneClass = {
 const toneIcons = { neutral: Circle, success: Check, warning: AlertCircle, danger: X, info: Info };
 export function StatusBadge({ children, tone = 'neutral' }: { children: ReactNode; tone?: StatusTone }) {
   const Icon = toneIcons[tone];
-  return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${toneClass[tone]}`}><Icon aria-hidden size={13} className="shrink-0" />{children}</span>;
+  return <span className={`mf-status-badge inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${toneClass[tone]}`}><Icon aria-hidden size={13} className="shrink-0" />{children}</span>;
 }
 
 export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
-  return <div className="grid min-h-32 place-items-center px-4 py-7 text-center"><div className="max-w-sm space-y-2"><span className="mf-icon-box mx-auto" aria-hidden><Inbox size={20} /></span><h3 className="font-bold">{title}</h3>{description && <p className="text-sm text-text-secondary">{description}</p>}{action}</div></div>;
+  return <div className="mf-empty-state grid min-h-32 place-items-center px-4 py-7 text-center"><div className="max-w-sm space-y-2"><span className="mf-icon-box mx-auto" aria-hidden><Inbox size={20} /></span><h3 className="font-bold">{title}</h3>{description && <p className="text-sm text-text-secondary">{description}</p>}{action}</div></div>;
 }
 
 export function ErrorState({ description, retry }: { description: string; retry?: () => void }) {

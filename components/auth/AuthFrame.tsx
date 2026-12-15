@@ -5,9 +5,9 @@ import { BrandLogo } from '../BrandLogo';
 
 export function AuthFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4 py-5 sm:px-8 sm:py-9">
-      <section className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface shadow-soft md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <aside className="relative isolate min-h-[9rem] overflow-hidden bg-sidebar p-5 text-white sm:p-7 md:min-h-[36rem] md:p-9 lg:p-12">
+    <main className="mf-auth-shell flex min-h-[100dvh] items-center justify-center bg-background px-4 py-5 sm:px-8 sm:py-9">
+      <section className="mf-auth-card grid w-full max-w-5xl overflow-hidden rounded-3xl border border-border bg-surface shadow-soft md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <aside className="mf-auth-brand relative isolate min-h-[9rem] overflow-hidden bg-sidebar p-5 text-white sm:p-7 md:min-h-[36rem] md:p-9 lg:p-12">
           <div className="pointer-events-none absolute -bottom-[22rem] -right-[15rem] hidden size-[39rem] -rotate-[32deg] rounded-[45%] border-[5rem] border-primary md:block" aria-hidden="true" />
           <div className="relative">
             <Link href="/" aria-label="Menu Flow — página inicial" className="inline-block rounded-lg"><BrandLogo variant="wordmark" tone="dark" priority className="w-44 sm:w-52" /></Link>

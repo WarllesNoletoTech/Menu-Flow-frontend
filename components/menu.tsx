@@ -593,7 +593,7 @@ function MenuHeader({ restaurant, slug, tableQr, tableQrToken }: { restaurant: R
   const mobileBanner = restaurant.bannerMobileUrl || desktopBanner;
 
   return (
-    <header id="topo-cardapio" className="border-b border-border bg-surface">
+    <header id="topo-cardapio" className="mf-menu-header border-b border-border bg-surface">
       <div className="border-b border-border">
         <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
           <Link href="/#explorar" aria-label="Explorar estabelecimentos no Menu Flow" className="flex shrink-0 items-center">

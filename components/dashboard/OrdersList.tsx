@@ -385,7 +385,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
     && !(rappidexAssigned && status === 'CANCELLED'));
 
   return (
-    <article className={`mf-card min-w-0 space-y-4 p-4 sm:p-5 ${early ? 'border-l-4 border-l-accent' : ''}`}>
+    <article className={`mf-card mf-order-card min-w-0 space-y-4 p-4 sm:p-5 ${early ? 'border-l-4 border-l-accent' : ''}`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

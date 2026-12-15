@@ -49,7 +49,7 @@ function IntegrationCenter() {
 
   return <section className="space-y-5">
     <PageHeader title="Integrações" description="Gerencie o atendimento, os vínculos das lojas e a logística de entregas." />
-    <nav aria-label="Integrações" className="mf-card grid grid-cols-2 gap-1 p-1.5 sm:grid-cols-3 xl:grid-cols-6 [@media(min-height:600px)]:sticky [@media(min-height:600px)]:top-[calc(76px+env(safe-area-inset-top,0px))] z-20">
+    <nav aria-label="Integrações" className="mf-card mf-tab-strip grid grid-cols-2 gap-1 p-1.5 sm:grid-cols-3 xl:grid-cols-6 [@media(min-height:600px)]:sticky [@media(min-height:600px)]:top-[calc(76px+env(safe-area-inset-top,0px))] z-20">
       {tabs.map(({ id, label, icon: Icon }) => <button type="button" key={id} onClick={() => navigate(id)}
         aria-current={id === current ? 'page' : undefined} aria-controls={'integracao-' + id}
         className={'flex min-h-11 items-center justify-center gap-2 rounded-[10px] px-1 text-sm font-bold ' +

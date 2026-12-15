@@ -96,7 +96,7 @@ export function JobCard({
   const candidates = data.people.filter((p) => p.active && p.available && p.count < p.limit && p.id !== j.driver);
   const closed = !!j.closed;
   return (
-    <article className="mf-card min-w-0 space-y-3 break-words p-4 text-sm">
+    <article className="mf-card mf-job-card min-w-0 space-y-3 break-words p-4 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <strong className="text-lg">#{j.number}</strong>
         <StatusBadge
@@ -120,7 +120,7 @@ export function JobCard({
       {driver && !closed && !j.test && ['FREE', 'ASSIGNED'].includes(j.stage) && data.pickup && (
         <MapLinks address={data.pickup} />
       )}
-      <div className="rounded-xl bg-background p-3">
+      <div className="mf-job-destination rounded-xl bg-background p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
           <span>{j.neighborhood || 'Destino'}</span>
           <span className="text-success">{j.test?'Teste · sem repasse':(j.price == null ? 'A definir' : money(j.price))+' por entrega'}</span>

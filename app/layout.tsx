@@ -7,6 +7,7 @@ import { PwaRegister } from '../components/pwa/PwaRegister';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/montserrat';
 import './globals.css';
+import './visual-polish.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://menuflowapps.com'),

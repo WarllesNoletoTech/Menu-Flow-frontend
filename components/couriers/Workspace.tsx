@@ -24,6 +24,7 @@ import { useAuth } from '../AuthProvider';
 import { BrandLogo } from '../BrandLogo';
 import { useDashboard } from '../dashboard/DashboardContext';
 import { ChartCard } from '../ui/charts';
+import { useEntranceMotion } from '../ui/useEntranceMotion';
 import { EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../ui/dashboard';
 import { useOrderSocket } from '../../lib/order-socket';
 import { getSession } from '../../lib/auth';
@@ -101,6 +102,8 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     [pending,lock]=useState<Set<string>>(new Set()),
     [error, fail] = useState(''),
     [notice, ok] = useState('');
+  const driverHeader = useRef<HTMLElement>(null);
+  useEntranceMotion(driverHeader, driver && data ? index : -1);
   const [filter, apply] = useState(''),
     [page, go] = useState(1),
     [stale, warn] = useState('');
@@ -265,12 +268,12 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     <section
       className={
         driver
-          ? 'mx-auto min-h-screen max-w-xl space-y-4 bg-background px-4 pb-28 pt-4 text-text-primary'
+          ? 'mf-courier-shell mx-auto min-h-screen max-w-xl space-y-4 bg-background px-4 pb-28 pt-4 text-text-primary'
           : 'space-y-5'
       }
     >
       {driver ? (
-        <header className="space-y-4 rounded-2xl bg-sidebar p-4 text-white">
+        <header ref={driverHeader} className="mf-courier-header space-y-4 rounded-3xl bg-sidebar p-4 text-white sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <BrandLogo variant="wordmark" tone="dark" className="w-28" />
             <div className="flex items-center">
@@ -307,7 +310,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
         aria-label="Seções de entrega"
         className={
           driver
-            ? 'fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-xl grid-cols-5 border-t border-border bg-surface px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 shadow-soft'
+            ? 'mf-courier-nav fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-xl grid-cols-5 border-t border-border bg-surface px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 shadow-soft'
             : 'flex flex-wrap gap-2'
         }
       >
@@ -413,7 +416,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
             ].map(([label, n], i) => (
               <button key={label} onClick={() => tab(i + 1)} className="mf-card p-4 text-left">
                 <span className="text-xs font-semibold text-text-secondary">{label}</span>
-                <strong className="mt-1 block text-xl">{n}</strong>
+                <strong className="mf-metric-value mt-1 block text-xl font-extrabold tabular-nums">{n}</strong>
               </button>
             ))}
           </div>

@@ -47,10 +47,10 @@ export default function HomePage() {
   const demoUrl = commercialWhatsAppUrl(process.env.NEXT_PUBLIC_MENU_FLOW_WHATSAPP);
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="mf-portal min-h-screen bg-background">
       <Header />
 
-      <section className="relative isolate overflow-hidden bg-sidebar text-white">
+      <section className="mf-portal-hero relative isolate overflow-hidden bg-sidebar text-white">
         <div className="pointer-events-none absolute -bottom-[27rem] -right-[15rem] hidden size-[55rem] -rotate-[36deg] rounded-[45%] border-[9rem] border-primary lg:block" aria-hidden="true" />
         <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-5 py-9 sm:px-8 sm:py-14 lg:min-h-[620px] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-12 lg:px-[5%] lg:py-20 xl:gap-20">
           <div className="relative min-w-0">
@@ -87,7 +87,7 @@ export default function HomePage() {
         <h2 id="features-title" className="max-w-4xl text-balance text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">Uma operação mais simples, do início ao fim.</h2>
         <div className="mt-6 grid gap-3 sm:mt-8 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {features.map(({ icon: Icon, title, description }) => (
-            <article key={title} className="flex items-start gap-4 rounded-2xl border border-border bg-surface p-4 sm:block sm:p-6">
+            <article key={title} className="mf-card flex items-start gap-4 p-4 sm:block sm:p-6">
               <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--mf-mint)] text-primary sm:size-12"><Icon size={23} aria-hidden="true" /></span>
               <div className="min-w-0 sm:mt-4">
                 <h3 className="text-base font-bold text-text-primary sm:text-xl">{title}</h3>

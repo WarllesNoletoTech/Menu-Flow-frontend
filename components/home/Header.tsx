@@ -26,7 +26,7 @@ export function Header() {
   }
 
   return (
-    <header className="relative z-30 border-b border-border bg-white text-sidebar">
+    <header className="mf-portal-header relative z-30 border-b border-border bg-white text-sidebar">
       <div className="mx-auto flex min-h-[68px] max-w-[1440px] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-8 lg:min-h-[94px] lg:px-[3%] xl:px-[5%]">
         <Link href="/" aria-label="Menu Flow — página inicial" className="shrink-0 rounded-md">
           <BrandLogo variant="wordmark" priority className="w-[clamp(8.75rem,15vw,15.5rem)]" />
