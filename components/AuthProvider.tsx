@@ -7,6 +7,7 @@ import {
   clearSession,
   getCustomerSession,
   getSession,
+  STAFF_SESSION_KEY,
   saveCustomerSession,
   saveSession,
   User,
@@ -54,12 +55,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
-    setUser(session.user);
-    setAuthError('');
+    // A cold start must first validate the stored account with the server.
     try {
       const verified = await authenticatedRequest<User>('/auth/me', undefined, 'STAFF');
       if (revision !== staffRevision.current || getSession()?.accessToken !== session.accessToken) return;
       if (verified.role === 'CUSTOMER') throw new ApiError('Sessão operacional inválida.', 401);
+      setAuthError('');
       saveSession({ ...session, user: verified });
       setUser(verified);
       void syncStaffPushIfAllowed();
@@ -113,6 +114,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
     void refreshCustomer();
   }, [refresh, refreshCustomer]);
+
+  useEffect(() => {
+    const expire = () => {
+      staffRevision.current++;
+      setLoading(false);
+      setAuthError('');
+      setUser(null);
+    };
+    const token = getSession()?.accessToken;
+    function changed(event: StorageEvent) {
+      if (event.key !== null && event.key !== STAFF_SESSION_KEY) return;
+      // Never revive this tab's copy after logout in another tab.
+      try { sessionStorage.removeItem(STAFF_SESSION_KEY); } catch { /* storage unavailable */ }
+      if (user && getSession()?.accessToken !== token) {
+        expire();
+        window.location.reload();
+      }
+    }
+    window.addEventListener('menu-flow:staff-expired', expire);
+    window.addEventListener('storage', changed);
+    return () => {
+      window.removeEventListener('menu-flow:staff-expired', expire);
+      window.removeEventListener('storage', changed);
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (user?.role !== 'EMPLOYEE' && !authError) return;
+    let timer: number | undefined;
+    const revalidate = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden && navigator.onLine) timer = window.setTimeout(() => void refresh(), 250);
+    };
+    window.addEventListener('online', revalidate);
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', revalidate);
+      document.removeEventListener('visibilitychange', revalidate);
+    };
+  }, [user?.role, authError, refresh]);
 
   const loginCustomer = useCallback((session: AuthSession) => {
     if (session.user.role !== 'CUSTOMER') return;

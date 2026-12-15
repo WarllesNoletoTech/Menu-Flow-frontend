@@ -7,23 +7,10 @@ import { WhatsappHandoffAlert } from './WhatsappHandoffAlert';
 import { BackgroundRefresh } from '../../lib/background-refresh';
 import { IfoodWidgetOverlay } from './IfoodWidgetOverlay';
 import { useAuth } from '../AuthProvider';
-import { getSession, STAFF_SESSION_KEY } from '../../lib/auth';
 import { useOrderSocket } from '../../lib/order-socket';
 
 export function EmpresaShell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  useEffect(() => {
-    if (!user) return;
-    const token = getSession()?.accessToken;
-    function changed(event: StorageEvent) {
-      if (event.key !== null && event.key !== STAFF_SESSION_KEY) return;
-      // A staff logout in another tab must not restore this tab's old session.
-      try { sessionStorage.removeItem(STAFF_SESSION_KEY); } catch { /* storage unavailable */ }
-      if (getSession()?.accessToken !== token) window.location.replace('/login');
-    }
-    window.addEventListener('storage', changed);
-    return () => window.removeEventListener('storage', changed);
-  }, [user]);
   return <EmpresaProvider key={user?.id + '/' + user?.restaurantId}><CompanyDashboard>{children}</CompanyDashboard></EmpresaProvider>;
 }
 

@@ -49,3 +49,20 @@ test('cancelled response cannot clear the current session even if HTTP status is
  const b=setup(t);const controller=new AbortController();const pending=authenticatedRequest('/auth/me',{signal:controller.signal});
  controller.abort();b.respond(401,{});await assert.rejects(pending,{name:'AbortError'});assert.equal(auth.getSession().accessToken,'old');
 });
+
+test('401 operacional notifica a interface após limpar a sessão, sem encerrar a do cliente', async t => {
+  const b = setup(t);
+  const previous = global.window;
+  global.window = new EventTarget();
+  t.after(() => { global.window = previous; });
+  let expired = 0;
+  window.addEventListener('menu-flow:staff-expired', () => {
+    expired++;
+    assert.equal(auth.getSession(), null);
+  });
+  const pending = authenticatedRequest('/orders');
+  b.respond(401, {});
+  await assert.rejects(pending, { status: 401 });
+  assert.equal(expired, 1);
+  assert.equal(auth.getCustomerSession().accessToken, 'customer');
+});
