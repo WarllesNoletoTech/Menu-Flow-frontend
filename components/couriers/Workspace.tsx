@@ -1,5 +1,8 @@
 'use client';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { BackgroundRefresh } from '../../lib/background-refresh';
+import { withRequestDeadline } from '../../lib/request-deadline';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
@@ -30,11 +33,11 @@ import {
   subscribeCurrentDevice,
   updateNotificationPreferences,
 } from '../../lib/notifications';
-import { Logistics } from './Logistics';
+const Logistics=dynamic(()=>import('./Logistics').then(m=>m.Logistics));
 import { IfoodLogisticsTrial } from './IfoodLogisticsTrial';
 import { JobCard } from './JobCard';
-import { FinancePanel } from './FinancePanel';
-import { Manual } from './Manual';
+const FinancePanel=dynamic(()=>import('./FinancePanel').then(m=>m.FinancePanel));
+const Manual=dynamic(()=>import('./Manual').then(m=>m.Manual));
 import { methods } from './ProfileFields';
 import { Mutation, Snapshot, errorText, money, when, running, modes, Person } from './model';
 
@@ -95,53 +98,70 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
   const tabs = driver ? mobileTabs : shopTabs;
   const [index, tab] = useState(0),
     [data, set] = useState<Snapshot>(),
-    [busy, lock] = useState(false),
+    [pending,lock]=useState<Set<string>>(new Set()),
     [error, fail] = useState(''),
     [notice, ok] = useState('');
   const [filter, apply] = useState(''),
     [page, go] = useState(1),
     [stale, warn] = useState('');
   const historyFilter = !driver && [4, 5].includes(index) ? '&stage=' + (index === 4 ? 'DONE' : 'CANCELLED') : '';
-  const revision = useRef(0);
-  const load = useCallback(async () => {
-    const token = ++revision.current;
-    try {
-      const d = await request<Snapshot>('/couriers?page=' + page + '&' + filter + historyFilter);
-      if (token === revision.current) {
-        set(d);
-        warn('');
-      }
-    } catch (e) {
-      if (token === revision.current) warn(errorText(e));
-    }
-  }, [request, filter, page, historyFilter]);
-  useEffect(() => {
+  const [offline,setOffline]=useState(false);
+  const inProgress=useRef(new Set<string>());
+  const queue=useRef(new BackgroundRefresh());
+  const view=driver?['active','active','active','history','earnings','alerts','profile'][index]:'';
+  const scope='/couriers?page='+page+'&'+filter+historyFilter+(view?'&view='+view:'');
+  const [loaded,setLoaded]=useState('');
+  const load=useCallback((fresh=false)=>{
+    if(!navigator.onLine){setOffline(true);return Promise.resolve()}
+    return queue.current.run(scope,async ({signal,isCurrent})=>{
+      try{
+        const result=await withRequestDeadline(s=>request<Snapshot>(scope,{signal:s}),signal);
+        if(isCurrent()){set(result);setLoaded(scope);warn('')}
+      }catch(e){if(isCurrent())warn(errorText(e))}
+    },fresh);
+  },[request,scope]);
+  const latest=useRef(load);
+  useEffect(()=>{latest.current=load},[load]);
+  const timer=useRef<number|undefined>(undefined);
+  const schedule=useCallback(()=>{
+    if(document.hidden||timer.current!==undefined)return;
+    timer.current=window.setTimeout(()=>{timer.current=undefined;void load(true)},180);
+  },[load]);
+  useEffect(()=>{
+    if(!driver)return;
+    const shortcut=new URLSearchParams(location.search).get('aba');
+    if(shortcut)tab(({livres:1,minhas:2,ganhos:4} as Record<string,number>)[shortcut]??0);
+  },[driver]);
+  useEffect(()=>{
+    warn('');
     void load();
-    const refresh = () => {
-      if (!document.hidden) void load();
+    const refresh=()=>{if(!document.hidden)void load()};
+    const down=()=>{setOffline(true);queue.current.cancel()};
+    const up=()=>{setOffline(false);void load(true)};
+    const interval=setInterval(refresh,view==='active'||!driver?25000:60000);
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('online',up);window.addEventListener('offline',down);
+    return ()=>{
+      queue.current.cancel();clearTimeout(timer.current);timer.current=undefined;
+      clearInterval(interval);document.removeEventListener('visibilitychange',refresh);
+      window.removeEventListener('online',up);window.removeEventListener('offline',down);
     };
-    const interval = setInterval(refresh, 25000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      revision.current++;
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [load]);
-  useOrderSocket(load, 'STAFF', load);
-  const mutate: Mutation = async (path, body, success = 'Solicitação registrada.', method = 'POST') => {
-    if (busy) return;
-    lock(true);
-    fail('');
-    ok('');
-    try {
-      await request(path, { method, body: JSON.stringify(body) });
+  },[load,view,driver]);
+  useOrderSocket(schedule,'STAFF',schedule);
+  const mutate:Mutation=async (path,body,success='Solicitação registrada.',method='POST')=>{
+    if(!navigator.onLine){setOffline(true);return}
+    if(inProgress.current.has(path))return;
+    inProgress.current.add(path);lock(new Set(inProgress.current));fail('');ok('');
+    try{
+      await withRequestDeadline(signal=>request(path,{method,signal,body:JSON.stringify(body)}),undefined,35000);
       ok(success);
-    } catch (e) {
-      fail(errorText(e));
-    } finally {
-      await load();
-      lock(false);
+    }catch(e){
+      const text=errorText(e);
+      if(!text.startsWith('Código de entrega incorreto.'))fail(text);
+    }finally{
+      clearTimeout(timer.current);timer.current=undefined;
+      await latest.current(true);
+      inProgress.current.delete(path);lock(new Set(inProgress.current));
     }
   };
   async function push() {
@@ -177,7 +197,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     }
   }
   if (!data)
-    return stale ? <ErrorState description={stale} retry={load} /> : <LoadingState label="Carregando entregas" />;
+    return stale||offline ? <ErrorState description={offline?'Sem conexão. Seus dados serão atualizados ao reconectar.':stale} retry={()=>void load()} /> : <LoadingState label="Carregando entregas" />;
   const { jobs, people, gains, stats, config } = data;
   const free = jobs.filter((j) => j.stage === 'FREE'),
     waiting = jobs.filter((j) => j.stage === 'WAITING'),
@@ -221,7 +241,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
   );
   const status = (
     <button
-      disabled={busy}
+      disabled={offline||pending.has('/couriers/availability')}
       role="switch"
       aria-checked={!!data.available}
       className={
@@ -254,13 +274,13 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           <div className="flex items-center justify-between gap-2">
             <BrandLogo variant="wordmark" tone="dark" className="w-28" />
             <div className="flex items-center">
-              <button className="p-3" aria-label="Atualizar" onClick={load}>
+              <button className="p-3" aria-label="Atualizar" onClick={()=>void load(true)}>
                 <RefreshCw size={18} />
               </button>
-              <button className="p-3" aria-label="Notificações" onClick={() => tab(5)}>
+              <button className="p-3" aria-label="Notificações" onClick={() => {go(1);tab(5)}}>
                 <Bell size={20} />
               </button>
-              <button className="p-3" aria-label="Meu perfil" onClick={() => tab(6)}>
+              <button className="p-3" aria-label="Meu perfil" onClick={() => {go(1);tab(6)}}>
                 <UserRound size={20} />
               </button>
             </div>
@@ -324,6 +344,8 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           );
         })}
       </nav>
+      {offline&&<p role="alert" className="rounded-xl bg-warning/10 p-3 font-semibold">Sem conexão. Mostrando os últimos dados recebidos. Aguarde a reconexão.</p>}
+      {loaded!==scope&&!offline&&!stale&&<p role="status">Atualizando…</p>}
       {(error || stale) && (
         <ErrorState
           description={error || stale}
@@ -380,7 +402,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           <button className="mf-button">Filtrar</button>
         </form>
       )}
-      {overview && driver && (
+      {overview && driver && loaded===scope && (
         <>
           <div className="grid grid-cols-2 gap-3">
             {[
@@ -420,7 +442,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           />
         </>
       )}
-      {rows &&
+      {rows && loaded===scope &&
         (rows.length ? (
           <div className={'grid items-start gap-3 ' + (driver ? '' : 'lg:grid-cols-2 2xl:grid-cols-3')}>
             {rows.map((j) => (
@@ -429,7 +451,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
                 j={j}
                 data={data}
                 driver={driver}
-                busy={busy}
+                busy={offline||loaded!==scope||pending.has('/couriers/jobs/'+j.id)}
                 mutate={mutate}
               />
             ))}
@@ -461,7 +483,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
       )}
       {!driver && index === 9 && <Logistics />}
       {!driver&&finance&&<FinancePanel key={'finance-'+index} initial={{start:data.start,end:data.end}} reportOnly={index===8}/>}
-      {driver&&finance && (
+      {driver&&finance && loaded===scope && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {Object.entries({
@@ -507,7 +529,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           </Panel>
         </>
       )}
-      {pagination}
+      {loaded===scope&&pagination}
       {(driver ? index === 5 : overview) && (
         <Panel
           title="Notificações"

@@ -30,7 +30,7 @@ export default function InstallMerchantAppPage() {
               {installed ? <StatusBadge tone="success">Aplicativo instalado neste dispositivo</StatusBadge>
                 : standalone && runtimeMode !== 'lojista' ? <StatusBadge tone="warning">Abra no navegador para instalar</StatusBadge>
                   : canInstall ? <button type="button" onClick={() => void startInstall()} className="mf-button mf-button--primary"><Download size={18} aria-hidden /> Instalar Menu Flow Lojista</button>
-                    : <button type="button" onClick={() => window.location.reload()} className="mf-button">Preparar instalação</button>}
+                    : <p>Veja como instalar pelo navegador abaixo.</p>}
             </div>
             {message && <p role="status" className="mt-3 text-sm text-text-secondary">{message}</p>}
           </div>

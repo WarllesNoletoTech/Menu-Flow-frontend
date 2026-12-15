@@ -65,7 +65,10 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
   if (!response.ok) {
     if (response.status === 401) {
       if (scope === 'CUSTOMER') clearCustomerSession();
-      else clearSession();
+      else {
+        clearSession();
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('menu-flow:staff-expired'));
+      }
     }
     const detail = Array.isArray(result?.message) ? result?.message[0] : result?.message;
     throw new ApiError(detail || fallback[response.status] || 'Não foi possível concluir a operação.', response.status);

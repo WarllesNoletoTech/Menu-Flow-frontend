@@ -90,8 +90,6 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
 
   const can = useCallback((permission: string) => {
     if (ownerMode || user?.role === 'RESTAURANT_ADMIN' || user?.permissions?.includes(permission)) return true;
-    if (['KITCHEN','BAR'].includes(user?.employeePosition ?? '') && ['TABLES_VIEW','TABLES_KITCHEN','TABLES_PRINT'].includes(permission)) return true;
-    if (user?.employeePosition === 'CASHIER' && ['TABLES_VIEW','TABLES_PAYMENT','TABLES_PRINT','TABLES_CLOSE'].includes(permission)) return true;
     return false;
   }, [ownerMode, user?.employeePosition, user?.permissions, user?.role]);
   const setPaymentCents = (cents: number) => setPayment((current) => ({ ...current, amount: (Math.max(0, cents) / 100).toFixed(2) }));
@@ -136,14 +134,14 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   }, []);
 
   const loadSupport = useCallback(async () => {
-    if (!user?.restaurantId) return;
+    if (!user?.restaurantId||(!can('TABLES_ORDER')&&!can('TABLES_TRANSFER'))) return;
     const [menu, staff] = await Promise.all([
       authenticatedRequest<{ categories: Category[]; products: Product[] }>(`/restaurants/${user.restaurantId}/menu`).catch(() => ({ categories: [], products: [] })),
       authenticatedRequest<Waiter[]>('/table-service/waiters').catch(() => []),
     ]);
     setCatalog(menu);
     setWaiters(staff);
-  }, [user?.restaurantId]);
+  }, [user?.restaurantId,can]);
   const refreshPrinter = useCallback(async () => {
     const [printer, recent] = await Promise.all([
       authenticatedRequest<PrinterSettings>('/printer/settings').catch(() => undefined),
@@ -153,7 +151,8 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     setRecentPrintJobs(recent);
   }, []);
 
-  const canCashAccess = ownerMode || user?.role === 'RESTAURANT_ADMIN' || ['CASHIER','MANAGER'].includes(user?.employeePosition ?? '') || Boolean(user?.permissions?.some((permission) => ['TABLES_PAYMENT','TABLES_CLOSE','TABLES_DISCOUNT'].includes(permission)));
+  const canCashAccess = can('CASH_VIEW');
+  const sectorOnly=!ownerMode&&['KITCHEN','BAR'].includes(user?.employeePosition??'');
   const loadCash = useCallback(async (silent = false) => {
     if (!canCashAccess) return;
     try {
@@ -167,8 +166,8 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   useEffect(() => { void load(); void loadSupport(); void refreshPrinter(); void loadCash(); }, [load, loadSupport, refreshPrinter, loadCash]);
   useEffect(() => {
     if (ownerMode) return;
-    if (['KITCHEN','BAR'].includes(user?.employeePosition ?? '')) { setWorkspace('KITCHEN'); setProductionFilter(user?.employeePosition === 'BAR' ? 'BAR' : 'KITCHEN'); }
-    else if (user?.employeePosition === 'CASHIER') setWorkspace('CASHIER');
+    if (sectorOnly) { setWorkspace('KITCHEN'); setProductionFilter(user?.employeePosition === 'BAR' ? 'BAR' : 'KITCHEN'); }
+    else if (user?.employeePosition === 'CASHIER'&&(canCashAccess||can('TABLES_PAYMENT'))) setWorkspace('CASHIER');
     else setWorkspace('TABLES');
   }, [ownerMode, user?.employeePosition, user?.permissions]);
   useEffect(() => {
@@ -482,9 +481,10 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   const activeTables = (data?.tables ?? []).filter((table) => table.active);
   const occupiedTables = activeTables.filter((table) => sessionByTable.has(table._id));
   const paymentTables = occupiedTables.filter((table) => sessionByTable.get(table._id)?.status === 'AWAITING_PAYMENT');
-  const showProduction = can('TABLES_KITCHEN');
-  const showCashier = can('TABLES_PAYMENT') || can('TABLES_PRINT');
+  const showProduction = sectorOnly||can('TABLES_KITCHEN');
+  const showCashier = !sectorOnly&&(canCashAccess||can('TABLES_PAYMENT'));
 
+  if (!data && message)return <div role="alert" className="mf-card p-5">{message} <button className="mf-button" onClick={()=>void load()}>Tentar novamente</button></div>;
   if (!data) return <section className="space-y-4">
     <PageHeader title="Operação da loja" />
     <LoadingState label="Carregando mesas e operação" />
@@ -492,22 +492,22 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
   </section>;
 
   return <section className="mx-auto max-w-[1450px] space-y-5">
-    <PageHeader title="Operação da loja" description="Acompanhe o salão, a fila de produção e o caixa." actions={<>
+    <PageHeader title={sectorOnly?(user?.employeePosition==="BAR"?"Pedidos do bar":"Fila da cozinha"):workspace==="CASHIER"?"Caixa":"Operação da loja"} description={sectorOnly?"Pedidos em preparo por ordem de chegada.":undefined} actions={<>
       {ownerMode && <button type="button" onClick={() => setOwnerSetupOpen(true)} className="mf-button"><Settings2 size={17} aria-hidden /> Configurar mesas</button>}
       {ownerMode && <button type="button" onClick={() => setPrinterSetupOpen(true)} className="mf-button"><Printer size={17} aria-hidden /> Impressão</button>}
       <button type="button" onClick={() => void Promise.all([load(), loadSupport(), refreshPrinter()])} className="mf-button" disabled={refreshing}><RefreshCw size={16} aria-hidden /> {refreshing ? 'Atualizando…' : 'Atualizar'}</button>
     </>} />
-    <div className="grid gap-3 mf-metric-grid">
+    {!sectorOnly&&<div className="grid gap-3 mf-metric-grid">
       <MetricCard icon={<Armchair size={19} />} label="Mesas disponíveis" value={Math.max(0, activeTables.length - occupiedTables.length)} detail={`${activeTables.length} mesas ativas`} />
       <MetricCard icon={<ListChecks size={19} />} label="Mesas ocupadas" value={occupiedTables.length} detail={activeTables.length ? `${new Intl.NumberFormat('pt-BR', { style: 'percent' }).format(occupiedTables.length / activeTables.length)} de ocupação` : undefined} />
       <MetricCard icon={<Wallet size={19} />} label="Aguardando pagamento" value={paymentTables.length} />
       <MetricCard icon={showProduction ? <ChefHat size={19} /> : <Printer size={19} />} label={showProduction ? 'Itens na fila de produção' : 'Impressora'} value={showProduction ? productionQueue.length : printerSettings?.connected ? 'Online' : 'Offline'} />
-    </div>
-    <nav className="mf-panel flex flex-wrap gap-2 p-2" aria-label="Setores da operação">
+    </div>}
+    {!sectorOnly&&<nav className="mf-panel flex flex-wrap gap-2 p-2" aria-label="Setores da operação">
       <WorkspaceTab active={workspace === 'TABLES'} onClick={() => setWorkspace('TABLES')} icon={<Armchair size={17} />} label="Mesas" badge={String(occupiedTables.length)} />
       {showProduction && <WorkspaceTab active={workspace === 'KITCHEN'} onClick={() => setWorkspace('KITCHEN')} icon={<ChefHat size={17} />} label="Produção" badge={String(productionQueue.length)} />}
       {showCashier && <WorkspaceTab active={workspace === 'CASHIER'} onClick={() => setWorkspace('CASHIER')} icon={<CreditCard size={17} />} label="Caixa" badge={String(cashierQueue.length)} />}
-    </nav>
+    </nav>}
 
     {message&&!hasModalOpen&&<InlineNotice message={message} onClose={()=>setMessage('')} />}
     {!data.settings.tableServiceEnabled && <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4"><strong>Controle de mesas desativado.</strong><p className="mt-1 text-sm text-stone-600">O administrador precisa liberar o recurso para este estabelecimento.</p></div>}
@@ -551,12 +551,12 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
     </>}
 
     {workspace==='KITCHEN'&&<>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/80 p-3 shadow-sm">
+      {!sectorOnly&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/80 p-3 shadow-sm">
         <div className="flex flex-wrap gap-2">{([['ALL','Tudo'],['KITCHEN','Cozinha'],['BAR','Bar']] as const).map(([value,label])=><button key={value} type="button" onClick={()=>{setProductionFilter(value);setProductionPage(1)}} className={`rounded-xl px-4 py-2 text-sm font-black ${productionFilter===value?'bg-ink text-white':'border bg-white'}`}>{label}<span className="ml-2 text-xs opacity-60">{productionQueue.filter((item)=>value==='ALL'||item.sector===value).length}</span></button>)}</div>
         <div className="text-right"><strong className="text-sm">Pedidos entram direto aqui</strong><p className="text-xs text-stone-500">Impressão automática ao enviar pelo garçom.</p></div>
-      </div>
+      </div>}
       <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
-        {productionSlice.map(({session,order,sector,items})=><article key={`${order._id}-${sector}`} className="mf-card p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-text-secondary">{sessionTableName(session,data.tables)} · {order.orderNumber}</p><h3 className="mt-1 flex items-center gap-2 text-lg font-extrabold"><ChefHat size={18} aria-hidden />{sector === 'BAR' ? 'Bar' : 'Cozinha'}</h3><p className="mt-1 text-xs text-text-secondary"><Clock3 size={13} className="mr-1 inline" aria-hidden />{elapsedSince(order.createdAt)}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-black ${sector==='BAR'?'bg-primary/10 text-primary':'bg-accent/10 text-accent'}`}>Em preparo</span></div><div className="mt-3 grid gap-2">{items.slice(0,5).map((item,index)=><div key={index} className="rounded-xl bg-background px-3 py-2 text-sm"><b>{item.quantity}x {item.productName}</b>{item.addons?.length?<p className="text-[11px] text-stone-500">+ {item.addons.map((addon)=>addon.name).join(', ')}</p>:null}{item.observation&&<p className="text-xs font-black text-danger">OBS: {item.observation}</p>}</div>)}{items.length>5&&<p className="text-xs font-bold text-stone-500">+ {items.length-5} item(ns)</p>}</div><div className="mt-3 grid grid-cols-2 gap-2"><button type="button" disabled={busy} onClick={()=>void printOrder(session,order,sector)} className="rounded-xl border px-3 py-2 font-black">Reimprimir</button><button type="button" disabled={busy} onClick={()=>void markReady(session,order,sector)} className="rounded-xl bg-success px-3 py-2 font-black text-white">Pronto</button></div></article>)}
+        {productionSlice.map(({session,order,sector,items})=><article key={`${order._id}-${sector}`} className="mf-card p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-text-secondary">{sessionTableName(session,data.tables)} · {order.orderNumber}</p><h3 className="mt-1 flex items-center gap-2 text-lg font-extrabold"><ChefHat size={18} aria-hidden />{sector === 'BAR' ? 'Bar' : 'Cozinha'}</h3><p className="mt-1 text-xs text-text-secondary"><Clock3 size={13} className="mr-1 inline" aria-hidden />{elapsedSince(order.createdAt)} {Date.now()-Date.parse(order.createdAt)>1200000&&<strong className="text-danger"> · Há mais de 20 min</strong>}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-black ${sector==='BAR'?'bg-primary/10 text-primary':'bg-accent/10 text-accent'}`}>Em preparo</span></div><div className="mt-3 grid gap-2">{items.map((item,index)=><div key={index} className="rounded-xl bg-background px-3 py-2 text-sm"><b>{item.quantity}x {item.productName}</b>{item.addons?.length?<p className="text-[11px] text-stone-500">+ {item.addons.map((addon)=>addon.name).join(', ')}</p>:null}{item.observation&&<p className="text-xs font-black text-danger">OBS: {item.observation}</p>}</div>)}</div><div className="mt-3 grid grid-cols-2 gap-2">{can("TABLES_PRINT")&&<button type="button" disabled={busy} onClick={()=>void printOrder(session,order,sector)} className="rounded-xl border px-3 py-2 font-black">Reimprimir</button>}{can("TABLES_KITCHEN")&&<button type="button" disabled={busy} onClick={()=>void markReady(session,order,sector)} className="rounded-xl bg-success px-3 py-2 font-black text-white">Pronto</button>}</div></article>)}
         {!productionSlice.length&&<div className="rounded-2xl border border-dashed bg-white p-10 text-center text-stone-500 lg:col-span-2 xl:col-span-3"><strong className="block text-ink">Produção em dia</strong><span className="text-sm">Novos pedidos aparecem e imprimem automaticamente.</span></div>}
       </div>
       <Pager page={visibleProductionPage} pages={productionPages} setPage={setProductionPage}/>
@@ -568,8 +568,8 @@ export function TablesWorkspace({ ownerMode = false }: { ownerMode?: boolean }) 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="text-[10px] font-black uppercase tracking-[.18em] text-primary">Controle de caixa</p><h2 className="mt-1 text-lg font-black">{cash?.shift ? 'Caixa aberto' : 'Caixa fechado'}</h2><p className="mt-1 text-xs text-stone-500">Abertura, suprimento, sangria, conferência, fechamento e impressão sem sair da operação.</p></div>
           <div className="flex flex-wrap gap-2">
-            {!cash?.shift&&<><button type="button" onClick={()=>{setCashForm({amount:'0',note:''});setCashAction('OPEN')}} className="rounded-xl bg-success px-4 py-2.5 text-xs font-black text-white">Abrir caixa</button>{cash?.lastClosed&&<button type="button" onClick={()=>void printCashSummary()} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Último fechamento</button>}</>}
-            {cash?.shift&&<><button type="button" onClick={()=>{setCashForm({amount:'',note:''});setCashAction('SUPPLY')}} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Suprimento</button><button type="button" onClick={()=>{setCashForm({amount:'',note:''});setCashAction('WITHDRAWAL')}} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Sangria</button><button type="button" onClick={()=>setCashAction('HISTORY')} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Operações</button><button type="button" onClick={()=>void printCashSummary()} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Imprimir</button><button type="button" onClick={()=>{setCashDeclared((cash.summary.expectedCashCents/100).toFixed(2));setCashForm({amount:'',note:''});setCashAction('CLOSE')}} className="rounded-xl bg-ink px-4 py-2.5 text-xs font-black text-white">Fechar caixa</button></>}
+            {!cash?.shift&&<><button disabled={!can('CASH_SHIFT')} type="button" onClick={()=>{setCashForm({amount:'0',note:''});setCashAction('OPEN')}} className="rounded-xl bg-success px-4 py-2.5 text-xs font-black text-white">Abrir caixa</button>{cash?.lastClosed&&<button type="button" onClick={()=>void printCashSummary()} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Último fechamento</button>}</>}
+            {cash?.shift&&<><button disabled={!can('CASH_SUPPLY')} type="button" onClick={()=>{setCashForm({amount:'',note:''});setCashAction('SUPPLY')}} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Suprimento</button><button disabled={!can('CASH_WITHDRAW')} type="button" onClick={()=>{setCashForm({amount:'',note:''});setCashAction('WITHDRAWAL')}} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Sangria</button><button type="button" onClick={()=>setCashAction('HISTORY')} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Operações</button><button type="button" onClick={()=>void printCashSummary()} className="rounded-xl border bg-white px-3 py-2.5 text-xs font-black">Imprimir</button><button disabled={!can('CASH_SHIFT')} type="button" onClick={()=>{setCashDeclared((cash.summary.expectedCashCents/100).toFixed(2));setCashForm({amount:'',note:''});setCashAction('CLOSE')}} className="rounded-xl bg-ink px-4 py-2.5 text-xs font-black text-white">Fechar caixa</button></>}
           </div>
         </div>
         {cash?.shift?<>

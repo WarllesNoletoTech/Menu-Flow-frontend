@@ -19,8 +19,8 @@ type Order = {
   createdAt?: string;
   totalCents?: number;
   total?: number;
-  restaurantId?: { name?: string; tradeName?: string } | string;
-  items?: Array<{ productName: string; quantity: number }>;
+  restaurantId?: { slug?:string;name?: string; tradeName?: string } | string;
+  items?: Array<{ productId?:string;productName: string; quantity: number;addons?:{name:string}[] }>;
 };
 
 const labels: Record<string, string> = {
@@ -160,6 +160,22 @@ function OrderCard({ order }: { order: Order }) {
   const HeadingIcon = order.fulfillment === 'DELIVERY' ? Truck : ShoppingBag;
   const itemCount = (order.items ?? []).reduce((count, item) => count + item.quantity, 0);
   const store = storeName(order);
+  const slug=typeof order.restaurantId==='object'?order.restaurantId?.slug:undefined;
+  const [repeatError,fail]=useState('');
+  function repeat(){
+    if(!slug||!order.items?.length||!/^[a-z0-9-]+$/i.test(slug))return;
+    try{
+      const key='menu-flow-cart:'+slug;
+      const stored=JSON.parse(sessionStorage.getItem(key)??'[]');
+      if(stored.length||sessionStorage.getItem('menu-flow-checkout-attempt:'+slug)){
+        fail('Você já tem um carrinho ou uma confirmação em andamento. Confira a loja antes de repetir.');return;
+      }
+      // Resolve add-ons against the current menu. Never replay a previous checkout or price.
+      const draft=order.items.map(item=>({productId:item.productId,quantity:item.quantity,addonNames:item.addons?.map(a=>a.name)}));
+      sessionStorage.setItem(key,JSON.stringify(draft));
+      location.assign('/'+encodeURIComponent(slug));
+    }catch{fail('Para repetir o pedido, permita o armazenamento no navegador.')}
+  }
 
   return (
     <article className="mf-card flex min-w-0 flex-col p-5">
@@ -180,6 +196,8 @@ function OrderCard({ order }: { order: Order }) {
       </div>
       <footer className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         {typeof total === 'number' && Number.isFinite(total) && <span className="text-lg font-extrabold tabular-nums text-text-primary">{money.format(total)}</span>}
+        {slug&&group==='completed'&&order.fulfillment!=='TABLE'&&!!order.items?.length&&<button className="mf-button" onClick={repeat}>Repetir pedido</button>}
+        {repeatError&&<p role="alert">{repeatError} <Link href={'/'+slug} className="underline">Abrir cardápio</Link></p>}
         {order.orderNumber && order.publicToken && <Link href={`/acompanhar/${encodeURIComponent(order.orderNumber)}?token=${encodeURIComponent(order.publicToken)}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-text-primary hover:border-success">Acompanhar pedido <ArrowUpRight aria-hidden="true" className="h-4 w-4" /></Link>}
       </footer>
     </article>

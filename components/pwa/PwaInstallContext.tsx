@@ -8,7 +8,7 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-export type InstallMode = 'lojista' | 'garcom' | 'entregador' | 'cliente';
+export type InstallMode = 'admin' | 'lojista' | 'garcom' | 'entregador' | 'cliente';
 
 type PwaInstallContextValue = {
   canInstall: boolean;
@@ -23,6 +23,7 @@ const PwaInstallContext = createContext<PwaInstallContextValue | null>(null);
 const RUNTIME_MODE_KEY = 'menu-flow.pwa-runtime-mode';
 
 function routeMode(pathname: string): InstallMode {
+  if (pathname === '/admin'||pathname.startsWith('/admin/'))return 'admin';
   if (pathname === '/empresa' || pathname.startsWith('/empresa/') || pathname === '/app/empresa' || pathname.startsWith('/app/empresa/')) return 'lojista';
   if (pathname === '/entregador') return 'entregador';
   if (pathname === '/funcionario' || pathname.startsWith('/funcionario/')) return 'garcom';
@@ -38,14 +39,16 @@ function isStandaloneMode() {
 function detectRuntimeMode(standalone: boolean): InstallMode | null {
   if (!standalone || typeof window === 'undefined') return null;
   const marker = new URLSearchParams(window.location.search).get('pwa');
-  if (marker === 'lojista' || marker === 'garcom' || marker === 'entregador') {
+  if (marker === 'admin'||marker==='cliente'||marker === 'lojista' || marker === 'garcom' || marker === 'entregador') {
     try { sessionStorage.setItem(RUNTIME_MODE_KEY, marker); } catch { /* noop */ }
     return marker;
   }
   try {
     const stored = sessionStorage.getItem(RUNTIME_MODE_KEY);
-    if (stored === 'lojista' || stored === 'garcom' || stored === 'entregador' || stored === 'cliente') return stored;
-    sessionStorage.setItem(RUNTIME_MODE_KEY, 'cliente');
+    if (stored === 'admin'||stored === 'lojista' || stored === 'garcom' || stored === 'entregador' || stored === 'cliente') return stored;
+    const mode=routeMode(location.pathname);
+    sessionStorage.setItem(RUNTIME_MODE_KEY,mode);
+    return mode;
   } catch { /* noop */ }
   return 'cliente';
 }
@@ -101,11 +104,12 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     mode,
     install: async () => {
       if (!installEvent || eventMode !== mode || standalone) return 'unavailable';
-      await installEvent.prompt();
-      const choice = await installEvent.userChoice;
       setInstallEvent(null);
       setEventMode(null);
-      return choice.outcome;
+      try {
+        await installEvent.prompt();
+        return (await installEvent.userChoice).outcome;
+      } catch { return 'unavailable'; }
     },
   }), [eventMode, installEvent, mode, runtimeMode, standalone]);
 

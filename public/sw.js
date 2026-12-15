@@ -1,7 +1,8 @@
-const CACHE_NAME = 'menu-flow-pwa-v9';
+const CACHE_NAME = 'menu-flow-pwa-v10';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [
   OFFLINE_URL,
+  '/manifest-admin.webmanifest',
   '/manifest.webmanifest',
   '/manifest-lojista.webmanifest',
   '/manifest-garcom.webmanifest',
@@ -77,6 +78,10 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'MF_LOGOUT') {
+    event.waitUntil(writePushConfig(null).catch(() => undefined));
+    return;
+  }
   if (event.data?.type !== 'MF_PUSH_CONFIG') return;
   const publicKey = typeof event.data.publicKey === 'string' ? event.data.publicKey : '';
   const renewUrl = typeof event.data.renewUrl === 'string' ? event.data.renewUrl : '';
@@ -113,26 +118,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (
-    url.pathname === '/manifest.webmanifest' ||
-    url.pathname === '/manifest-lojista.webmanifest' ||
-    url.pathname === '/manifest-garcom.webmanifest' ||
-    url.pathname === '/manifest-entregador.webmanifest' ||
-    url.pathname.startsWith('/assets/branding/')
-  ) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        });
-      })
-    );
-  }
+  if (!PRECACHE.includes(url.pathname) || url.search || request.headers.has('Authorization')) return;
+  event.respondWith((async () => {
+    const cache=await caches.open(CACHE_NAME);
+    if (url.pathname.endsWith('.webmanifest')) {
+      try {
+        const response=await fetch(request,{cache:'no-cache'});
+        if(response.ok&&!response.redirected)await cache.put(request,response.clone());
+        return response;
+      } catch { return (await cache.match(request)) || Response.error(); }
+    }
+    return (await cache.match(request)) || fetch(request);
+  })());
 });
 
 async function pullPendingPushMessages() {

@@ -1,0 +1,77 @@
+{
+  "id": "/pwa/menu-flow-admin",
+  "name": "Menu Flow Admin",
+  "short_name": "MF Admin",
+  "description": "Estabelecimentos, cobranças e suporte da plataforma.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/admin?pwa=admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#F5F7F9",
+  "theme_color": "#0F141A",
+  "categories": [
+    "business",
+    "food",
+    "productivity"
+  ],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/assets/branding/menu-flow-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/branding/menu-flow-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/branding/menu-flow-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Estabelecimentos",
+      "url": "/admin/restaurantes",
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Chamados",
+      "url": "/admin/suporte",
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Integrações",
+      "url": "/admin/integracoes",
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    }
+  ]
+}

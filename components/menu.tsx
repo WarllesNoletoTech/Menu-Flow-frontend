@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, ArrowUp, CakeSlice, ChevronDown, Clock3, CupSoda, Image as ImageIcon, MapPin, Minus, Pizza, Plus, Sandwich, Search, ShoppingBag, Star, Truck, Utensils, X } from 'lucide-react';
+import { Heart, ArrowRight, ArrowUp, CakeSlice, ChevronDown, Clock3, CupSoda, Image as ImageIcon, MapPin, Minus, Pizza, Plus, Sandwich, Search, ShoppingBag, Star, Truck, Utensils, X } from 'lucide-react';
 import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from '../lib/api';
 import { paymentMethodLabel } from '../lib/payment-methods';
@@ -116,6 +116,22 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
   const [tableConfirmation, setTableConfirmation] = useState<{ orderNumber: string; status: string }>();
   const [pricingRevision, setPricingRevision] = useState(0);
   const [menuQuery, setMenuQuery] = useState('');
+  const favoriteKey='menu-flow.favorites.'+(user?.id??'guest')+'.'+slug;
+  const [favorites,saveFavorites]=useState<string[]>([]);
+  const [onlyFavorites,filterFavorites]=useState(false);
+  useEffect(()=>{
+    filterFavorites(false);
+    try{
+      const values=JSON.parse(localStorage.getItem(favoriteKey)??'[]');
+      saveFavorites(Array.isArray(values)?values.filter(id=>typeof id==='string'):[]);
+    }catch{saveFavorites([])}
+  },[favoriteKey]);
+  function favorite(id:string){
+    const next=favorites.includes(id)?favorites.filter(value=>value!==id):[...favorites,id];
+    saveFavorites(next);
+    try{localStorage.setItem(favoriteKey,JSON.stringify(next))}
+    catch{setMessage('O navegador não permitiu salvar os favoritos neste dispositivo.')}
+  }
   const menuScope = tableQrToken ? `${slug}:mesa:${tableQrToken}` : slug;
   const cartPrefix = `menu-flow-cart:${menuScope}`;
   const cartKey = tableQrToken ? `${cartPrefix}:${tableQr?.sessionId ?? 'fechada'}` : cartPrefix;
@@ -148,7 +164,7 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
           const stored = JSON.parse(sessionStorage.getItem(storedCartKey) ?? '[]') as StoredCartItem[];
           const restored = stored.flatMap((item) => {
             const product = result.products.find((candidate) => candidate._id === item.productId);
-            if (!product || !Number.isInteger(item.quantity) || item.quantity < 1) return [];
+            if (!product || product.available===false || !Number.isInteger(item.quantity) || item.quantity < 1) return [];
             const addons = restoreMenuAddons(product.addonGroups ?? [], item.addons ?? item.addonNames ?? []);
             return addons ? [{ ...product, quantity: item.quantity, addons, observation: typeof item.observation === 'string' ? item.observation.slice(0, 500) : '' }] : [];
           });
@@ -215,13 +231,14 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
   }, [categories, products]);
   const filteredCategories = useMemo(() => {
     const query = menuQuery.trim().toLocaleLowerCase('pt-BR');
-    if (!query) return visibleCategories;
+    if (!query&&!onlyFavorites) return visibleCategories;
     return visibleCategories.flatMap((category) => {
       const categoryMatches = category.name.toLocaleLowerCase('pt-BR').includes(query);
-      const categoryProducts = category.products.filter((product) => categoryMatches || product.name.toLocaleLowerCase('pt-BR').includes(query) || product.description?.toLocaleLowerCase('pt-BR').includes(query));
+      const categoryProducts = category.products.filter(product=>(!onlyFavorites||favorites.includes(product._id))&&
+        (categoryMatches||product.name.toLocaleLowerCase('pt-BR').includes(query)||product.description?.toLocaleLowerCase('pt-BR').includes(query)));
       return categoryProducts.length ? [{ ...category, products: categoryProducts }] : [];
     });
-  }, [menuQuery, visibleCategories]);
+  }, [menuQuery, visibleCategories,onlyFavorites,favorites]);
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
   const add = (product: Product, addons: MenuAddonSelection[] = [], observation = '') => setCart((items) => {
     const normalizedObservation = observation.trim().slice(0, 500);
@@ -451,8 +468,9 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
                     <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-text-secondary" />
                     <input type="search" value={menuQuery} onChange={(event) => setMenuQuery(event.target.value)} placeholder="Buscar no cardápio" className="field !mt-0 !pl-11" />
                   </label>
-                  {filteredCategories.length > 0 && (
+                  {(filteredCategories.length > 0 || onlyFavorites) && (
                     <nav aria-label="Categorias" className="scrollbar-none mt-3 flex min-w-0 gap-2 overflow-x-auto pb-1">
+                      <button type="button" className="mf-button shrink-0" aria-pressed={onlyFavorites} onClick={()=>filterFavorites(v=>!v)}><Heart size={16} fill={onlyFavorites?'currentColor':'none'}/>{onlyFavorites?'Mostrar todos':'Favoritos'}</button>
                       {filteredCategories.map((category) => (
                         <a key={category._id} href={`#${category._id}`} className="inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-background px-3 text-sm font-semibold text-text-primary hover:border-success hover:bg-success/10">
                           <CategoryIcon name={category.name} />
@@ -468,7 +486,7 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
                     <Search aria-hidden="true" className="h-7 w-7 text-success" />
                     <h3 className="mt-4 text-lg font-bold">Nenhum produto encontrado</h3>
                     <p className="mt-1 text-sm text-text-secondary">Busque por outro nome ou categoria.</p>
-                    <button type="button" onClick={() => setMenuQuery('')} className="mt-4 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Limpar busca</button>
+                    <button type="button" onClick={() => {setMenuQuery('');filterFavorites(false)}} className="mt-4 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Limpar busca</button>
                   </div>
                 ) : filteredCategories.map((category) => (
                   <section id={category._id} key={category._id} className="scroll-mt-32 pt-6 sm:pt-8">
@@ -481,7 +499,7 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
                     </header>
                     <div className="grid gap-3 xl:grid-cols-2">
                       {category.products.map((product) => (
-                        <ProductCard key={product._id} product={product} open={tableQr ? Boolean(tableQr.sessionId) : restaurant.canAcceptOrdersNow} add={() => { setSelectedProduct(product); setSelectedAddons([]); setSelectedObservation(''); }} />
+                        <ProductCard key={product._id} product={product} liked={favorites.includes(product._id)} favorite={()=>favorite(product._id)} open={tableQr ? Boolean(tableQr.sessionId) : restaurant.canAcceptOrdersNow} add={() => { setSelectedProduct(product); setSelectedAddons([]); setSelectedObservation(''); }} />
                       ))}
                     </div>
                   </section>
@@ -663,12 +681,13 @@ function EmptyMenu() {
   );
 }
 
-function ProductCard({ product, open, add }: { product: Product; open: boolean; add: () => void }) {
+function ProductCard({ product, open, add, liked, favorite }: { liked:boolean;favorite:()=>void;product: Product; open: boolean; add: () => void }) {
   const hasPromotion = product.promotionalPrice != null && product.promotionalPrice < product.price;
   return (
     <article className={`mf-card grid min-w-0 grid-cols-[minmax(0,1fr)_5.5rem] gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_7rem] sm:p-4 ${product.featured ? 'border-success/40' : ''}`}>
       <div className="flex min-w-0 flex-col">
         <div className="mb-2 flex flex-wrap gap-1.5">
+          <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-background text-text-primary" aria-label={'Favoritar '+product.name} aria-pressed={liked} onClick={favorite}><Heart size={19} fill={liked?'currentColor':'none'}/></button>
           {product.featured && <span className="inline-flex items-center gap-1 rounded-md bg-lime/35 px-2 py-1 text-[11px] font-bold text-text-primary"><Star aria-hidden="true" className="h-3 w-3" />Destaque</span>}
           {hasPromotion && <span className="rounded-md bg-success/10 px-2 py-1 text-[11px] font-bold text-success">Oferta</span>}
         </div>

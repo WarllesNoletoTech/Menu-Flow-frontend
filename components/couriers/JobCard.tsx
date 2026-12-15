@@ -106,13 +106,15 @@ export function JobCard({
         </StatusBadge>
       </header>
       <p className="text-xs font-semibold text-text-secondary">
-        {origin[j.source] || j.source} · {when(j.closed || j.ready)}{j.logistics?' · Logistics':''}{j.test?' · Ambiente isolado':''}
+        {origin[j.source] || j.source} · {when(j.closed || j.ready)}{j.test?' · Ambiente isolado':''}
       </p>
       <div className="flex items-start gap-2">
         <Store size={17} className="mt-0.5 shrink-0" />
         <div>
           <strong>{data.store}</strong>
-          <p>{data.pickup}</p>
+          {data.pickup&&<p>{data.pickup}</p>}
+          {driver&&!closed&&!j.test&&data.storePhone&&/^\d{10,13}$/.test(data.storePhone)&&
+            <a className="inline-flex min-h-11 items-center gap-2 font-semibold underline" href={'tel:+'+(data.storePhone.length<12?'55':'')+data.storePhone}><Phone size={15}/> Ligar para a loja</a>}
         </div>
       </div>
       {driver && !closed && !j.test && ['FREE', 'ASSIGNED'].includes(j.stage) && data.pickup && (
@@ -189,12 +191,12 @@ export function JobCard({
                 onChange={(e) => enter(e.target.value)}
               />
               {wrongCode&&<span id={codeErrorId} role="alert" className="mt-2 block rounded-lg bg-danger/10 p-2 font-semibold text-danger">
-                <AlertTriangle className="mr-1 inline" size={16}/> Código incorreto. Confira o código com o cliente e tente novamente.
+                <AlertTriangle className="mr-1 inline" size={16}/> Código incorreto! Confira com o cliente e tente novamente.
               </span>}
             </label>
           )}
           <button disabled={busy || !!j.logistics?.pending || retryBlocked || (!j.logistics&&!!j.error)} className="mf-button mf-button--primary min-h-12 w-full">
-            {retryBlocked?'Tente novamente em '+remaining+'s':next[1]} <ChevronRight size={18} />
+            {busy?'Aguarde…':retryBlocked?'Tente novamente em '+remaining+'s':next[1]} <ChevronRight size={18} />
           </button>
         </form>
       )}

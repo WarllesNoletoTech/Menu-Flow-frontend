@@ -1,4 +1,6 @@
 import type { NextConfig } from 'next';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const configuredHosts = (process.env.IMAGE_HOSTS ?? '')
   .split(',')
@@ -6,6 +8,8 @@ const configuredHosts = (process.env.IMAGE_HOSTS ?? '')
   .filter(Boolean);
 
 const config: NextConfig = {
+  outputFileTracingRoot: existsSync(resolve(__dirname, '../package.json')) &&
+    existsSync(resolve(__dirname, '../Menu-Flow-backend/package.json')) ? resolve(__dirname, '..') : __dirname,
   images: {
     // Production deployments must explicitly allow the upload/CDN hosts. Existing
     // URL fields remain readable while operators migrate assets to those hosts.
@@ -46,7 +50,7 @@ const config: NextConfig = {
         ]
       },
       {
-        source: '/manifest-entregador.webmanifest',
+        source: '/manifest-:app(admin|entregador).webmanifest',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' },
           { key: 'Content-Type', value: 'application/manifest+json; charset=utf-8' }

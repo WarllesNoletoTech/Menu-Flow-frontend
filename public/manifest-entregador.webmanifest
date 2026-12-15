@@ -1,12 +1,12 @@
 {
   "id": "/pwa/menu-flow-entregador",
   "name": "Menu Flow Entregador",
-  "short_name": "MF Entregas",
+  "short_name": "MF Entregador",
   "description": "Corridas e ganhos dos entregadores da loja.",
   "lang": "pt-BR",
   "dir": "ltr",
   "start_url": "/entregador?pwa=entregador",
-  "scope": "/",
+  "scope": "/entregador",
   "display": "standalone",
   "background_color": "#F5F7F9",
   "theme_color": "#0F141A",
@@ -34,6 +34,44 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Entregas livres",
+      "url": "/entregador?aba=livres",
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Minhas entregas",
+      "url": "/entregador?aba=minhas",
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Meus ganhos",
+      "url": "/entregador?aba=ganhos",
+      "icons": [
+        {
+          "src": "/assets/branding/menu-flow-icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     }
   ]
 }
