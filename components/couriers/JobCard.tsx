@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ChevronRight,
@@ -78,7 +78,21 @@ export function JobCard({
     ? (!j.closed&&j.stage!=='WAITING'&&!j.logistics.pending&&(j.logistics.step!==5||j.logistics.codeRequested)?logisticSteps[j.logistics.step]:undefined)
     :steps[j.stage];
   const needsCode = j.stage === 'ARRIVED' && (j.logistics?j.logistics.codeRequested:j.code);
-  const retryBlocked=!!(j.logistics?.retryAt&&Date.parse(j.logistics.retryAt)>Date.now());
+  const [clock,setClock]=useState(()=>Date.now());
+  const retryAt=j.logistics?.retryAt?Date.parse(j.logistics.retryAt):0;
+  useEffect(()=>{
+    setClock(Date.now());
+    if(!Number.isFinite(retryAt)||retryAt<=Date.now())return;
+    const timer=window.setInterval(()=>{
+      const now=Date.now();setClock(now);
+      if(now>=retryAt)window.clearInterval(timer);
+    },1000);
+    return ()=>window.clearInterval(timer);
+  },[retryAt]);
+  const remaining=Number.isFinite(retryAt)?Math.max(0,Math.ceil((retryAt-clock)/1000)):0;
+  const retryBlocked=remaining>0;
+  const wrongCode=!!(driver&&needsCode&&j.error?.startsWith('Código de entrega incorreto.'));
+  const codeErrorId='delivery-code-error-'+j.id;
   const candidates = data.people.filter((p) => p.active && p.available && p.count < p.limit && p.id !== j.driver);
   const closed = !!j.closed;
   return (
@@ -142,13 +156,13 @@ export function JobCard({
           </div>
         )}
       </div>
-      {(j.late || j.issue || j.error) && (
+      {(j.late || j.issue || (j.error&&!wrongCode)) && (
         <div className="rounded-lg bg-warning/10 p-2">
           <AlertTriangle className="inline" size={16} /> {j.late ? 'Atraso • ' : ''}
-          {j.issue} {j.error}
+          {j.issue} {!wrongCode&&j.error}
         </div>
       )}
-      {j.logistics?.pending&& !closed&&<p role="status" className="text-text-secondary">Aguardando confirmação oficial do iFood: {j.logistics.pending}</p>}
+      {j.logistics?.pending&& !closed&&<p role="status" className="text-text-secondary">{j.logistics.pending==='verifyDeliveryCode'?'Confirmando a entrega no iFood. Não é necessário reenviar o código.':'Aguardando confirmação oficial do iFood.'}</p>}
       {j.logistics?.step===5&&!j.logistics.codeRequested&&!closed&&<p role="status">Aguardando código solicitado ou conclusão oficial do iFood.</p>}
       {j.logistics?.verified&&!closed&&<p role="status" className="text-success">Código verificado. Aguardando conclusão do iFood.</p>}
       {driver && next && (
@@ -163,7 +177,9 @@ export function JobCard({
             <label>
               Código do cliente
               <input
-                className="field"
+                className={wrongCode?'field border-danger':'field'}
+                aria-invalid={wrongCode}
+                aria-describedby={wrongCode?codeErrorId:undefined}
                 required
                 autoComplete="off"
                 inputMode="numeric"
@@ -172,10 +188,13 @@ export function JobCard({
                 value={code}
                 onChange={(e) => enter(e.target.value)}
               />
+              {wrongCode&&<span id={codeErrorId} role="alert" className="mt-2 block rounded-lg bg-danger/10 p-2 font-semibold text-danger">
+                <AlertTriangle className="mr-1 inline" size={16}/> Código incorreto. Confira o código com o cliente e tente novamente.
+              </span>}
             </label>
           )}
           <button disabled={busy || !!j.logistics?.pending || retryBlocked || (!j.logistics&&!!j.error)} className="mf-button mf-button--primary min-h-12 w-full">
-            {next[1]} <ChevronRight size={18} />
+            {retryBlocked?'Tente novamente em '+remaining+'s':next[1]} <ChevronRight size={18} />
           </button>
         </form>
       )}
