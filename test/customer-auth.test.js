@@ -37,14 +37,21 @@ test('checkout accepts only a valid customer session and the original account wh
 });
 
 test('customer login returns to the same menu, table or history without login loops or staff panels', () => {
-  assert.equal(customerReturnTo(null), '/cliente');
+  assert.equal(customerReturnTo(null), '/#explorar');
   assert.equal(customerReturnTo('/forno-da-praca'), '/forno-da-praca');
   assert.equal(customerReturnTo('/forno-da-praca/mesa/table-token?checkout=1#sacola'), '/forno-da-praca/mesa/table-token?checkout=1#sacola');
   assert.equal(customerReturnTo('/cliente/pedidos'), '/cliente/pedidos');
   for (const path of ['/cliente/login', '/cliente/login/?register=1', '/x/../cliente/login', '/x/%2e%2e/cliente/login', '/%63liente/login', '/admin', '/empresa/pedidos', '/x/../funcionario']) {
-    assert.equal(customerReturnTo(path), '/cliente', path);
+    assert.equal(customerReturnTo(path), '/#explorar', path);
   }
   for (const path of ['https://outside.invalid', '//outside.invalid', '/\n/outside.invalid', '/\\outside.invalid']) {
-    assert.equal(customerReturnTo(path), '/', path);
+    assert.equal(customerReturnTo(path), '/#explorar', path);
   }
+});
+
+test('customer defaults to stores and never loops into a login or an operational app', () => {
+  for (const path of ['/', '/#explorar', '/login', '/entregador', '/loja/login', '/empresa%2fpedidos', '/cliente/unknown', '/api/auth', '/%2fhostile.invalid', '/loja/mesa/%2e%2e', '/cliente/login?returnTo=/loja'])
+    assert.equal(customerReturnTo(path), '/#explorar', path);
+  assert.equal(customerReturnTo('/caf%C3%A9'), '/caf%C3%A9');
+  assert.equal(customerReturnTo('/acompanhar/MF123?token=example'), '/acompanhar/MF123?token=example');
 });

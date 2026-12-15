@@ -7,7 +7,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { AuthFrame } from '../../components/auth/AuthFrame';
 import { PasswordField } from '../../components/auth/PasswordField';
 import { useAuth } from '../../components/AuthProvider';
-import { dashboardForRole, landing, type User, safeReturnTo } from '../../lib/auth';
+import { authenticatedSession, landing, type User, safeReturnTo } from '../../lib/auth';
 import { apiUrl } from '../../lib/api';
 import { RequestTimeoutError, withRequestDeadline } from '../../lib/request-deadline';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
@@ -47,7 +47,8 @@ export default function LoginPage() {
         return { response, body };
       }, controller.signal);
       if (controller.signal.aborted) return;
-      if (!response.ok || !body?.accessToken || !body.user || !Object.prototype.hasOwnProperty.call(dashboardForRole, body.user.role)) {
+      const session = authenticatedSession(body);
+      if (!response.ok || !session) {
         const message = Array.isArray(body?.message) ? body.message[0] : body?.message;
         setError(response.status === 401 ? 'E-mail ou senha inválidos. Verifique seus dados e tente novamente.'
           : response.status === 429 ? 'Muitas tentativas. Aguarde um minuto e tente novamente.'
@@ -55,10 +56,10 @@ export default function LoginPage() {
           : message ?? 'Não foi possível entrar. Tente novamente.');
         return;
       }
-      setSession({ accessToken: body.accessToken, user: body.user });
+      setSession(session);
       const requested = new URLSearchParams(window.location.search).get('returnTo');
-      const destination = landing(body.user,requested);
-      if (body.user.role === 'RESTAURANT_ADMIN' || destination.startsWith('/empresa')) window.location.replace(destination);
+      const destination = landing(session.user,requested);
+      if (session.user.role === 'RESTAURANT_ADMIN' || destination.includes('#')) window.location.replace(destination);
       else router.replace(destination);
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof RequestTimeoutError

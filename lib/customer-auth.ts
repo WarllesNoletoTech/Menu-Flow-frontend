@@ -1,4 +1,5 @@
-import { safeReturnTo, type AuthSession } from './auth';
+import { authenticatedSession, type AuthSession } from './auth';
+export { customerReturnTo } from './auth';
 
 export type CustomerAuthMode = 'login' | 'register';
 
@@ -17,9 +18,8 @@ export function customerAuthPayload(mode: CustomerAuthMode, form: FormData) {
 }
 
 export function customerAuthSession(data: unknown, expectedCustomerId?: string): AuthSession {
-  const value = data as Partial<AuthSession> | null;
-  if (!value || typeof value.accessToken !== 'string' || !value.accessToken ||
-    value.user?.role !== 'CUSTOMER' || typeof value.user.id !== 'string' || !value.user.id || typeof value.user.name !== 'string') {
+  const value = authenticatedSession(data);
+  if (!value || value.user.role !== 'CUSTOMER') {
     throw new Error('Entre com uma conta de cliente para continuar.');
   }
   if (expectedCustomerId && value.user.id !== expectedCustomerId) {
@@ -28,13 +28,3 @@ export function customerAuthSession(data: unknown, expectedCustomerId?: string):
   return { accessToken: value.accessToken, user: value.user };
 }
 
-export function customerReturnTo(value: string | null) {
-  if (!value) return '/cliente';
-  const destination = safeReturnTo(value);
-  try {
-    const url = new URL(destination, 'https://menu-flow.invalid');
-    const pathname = decodeURIComponent(url.pathname).replace(/\/+$/, '') || '/';
-    if (pathname === '/cliente/login' || /^\/(?:admin|empresa|funcionario)(?:\/|$)/.test(pathname)) return '/cliente';
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch { return '/cliente'; }
-}

@@ -71,8 +71,8 @@ test('login unificado redireciona os quatro perfis e impede retorno a outro pain
   assert.equal(auth.loginDestination('RESTAURANT_ADMIN','/admin'),'/empresa/pedidos');
   assert.equal(auth.loginDestination('EMPLOYEE','/funcionario/mesas'),'/funcionario/mesas');
   assert.equal(auth.loginDestination('CUSTOMER','/cliente/pedidos'),'/cliente/pedidos');
-  assert.equal(auth.loginDestination('CUSTOMER','/cliente/login'),'/cliente');
-  for(const bad of ['//evil.test','/cliente/../admin','/cliente/%2e%2e/admin','/cliente\\evil'])assert.equal(auth.loginDestination('CUSTOMER',bad),'/cliente');
+  assert.equal(auth.loginDestination('CUSTOMER','/cliente/login'),'/#explorar');
+  for(const bad of ['//evil.test','/cliente/../admin','/cliente/%2e%2e/admin','/cliente\\evil'])assert.equal(auth.loginDestination('CUSTOMER',bad),'/#explorar');
 });
 
 test('retorno do login rejeita controles removidos pelo navegador antes da navegação', () => {
@@ -108,4 +108,28 @@ test('retorno do login preserva cardápio, QR, consulta e fragmento locais váli
     assert.equal(auth.safeReturnTo(value), value);
     assert.equal(new URL(auth.safeReturnTo(value), 'https://menuflowapps.com').origin, 'https://menuflowapps.com');
   }
+});
+
+test('all login surfaces use the same authenticated role and respect employee permissions', () => {
+  const cases = [
+    ['SUPER_ADMIN', {}, '/admin'],
+    ['RESTAURANT_ADMIN', {}, '/empresa/pedidos'],
+    ['EMPLOYEE', {employeePosition:'WAITER',home:'/funcionario/mesas',permissions:['TABLES_VIEW']}, '/funcionario/mesas'],
+    ['EMPLOYEE', {employeePosition:'STOCK',home:'/funcionario/estoque',permissions:['STOCK_VIEW']}, '/funcionario/estoque'],
+    ['EMPLOYEE', {employeePosition:'COURIER'}, '/entregador'],
+    ['CUSTOMER', {}, '/#explorar'],
+  ];
+  for (const [role,extra,expected] of cases) {
+    const session = auth.authenticatedSession({accessToken:'token',user:{id:'id',name:'User',role,...extra}});
+    assert.ok(session);
+    assert.equal(auth.landing(session.user),expected);
+    assert.equal(auth.landing(session.user,'/cliente/login'),expected);
+  }
+  assert.equal(auth.landing(customer.user,'/forno-da-praca'),'/forno-da-praca');
+  for (const bad of [null,{}, {accessToken:'token',user:{role:'UNKNOWN',id:'id',name:'User'}},{accessToken:'',user:customer.user}])
+    assert.equal(auth.authenticatedSession(bad),null);
+  auth.saveSession(merchant);
+  auth.saveSession(customer);
+  assert.equal(auth.getSession().accessToken,'merchant-token');
+  assert.equal(auth.getCustomerSession().accessToken,'customer-token');
 });

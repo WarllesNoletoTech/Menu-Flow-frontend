@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuthFrame } from '../../../../components/auth/AuthFrame';
 import { CustomerAuthForm } from '../../../../components/auth/CustomerAuthForm';
-import { customerReturnTo, type CustomerAuthMode } from '../../../../lib/customer-auth';
+import { landing } from '../../../../lib/auth';
+import { type CustomerAuthMode } from '../../../../lib/customer-auth';
 
 export default function CustomerLoginPage() {
   const router = useRouter();
@@ -13,9 +14,11 @@ export default function CustomerLoginPage() {
   useEffect(() => { if (new URLSearchParams(window.location.search).get('register') === '1') setMode('register'); }, []);
 
   return (
-    <AuthFrame title={mode === 'register' ? 'Crie sua conta' : 'Minha conta'} description={mode === 'register' ? 'Cadastre seus dados para fazer pedidos e salvar endereços.' : 'Entre para fazer pedidos, acompanhar seu histórico e usar endereços salvos.'}>
-      <CustomerAuthForm initialMode={mode} onModeChange={setMode} onAuthenticated={() => {
-        router.replace(customerReturnTo(new URLSearchParams(window.location.search).get('returnTo')));
+    <AuthFrame title={mode === 'register' ? 'Crie sua conta' : 'Entre no Menu Flow'} description={mode === 'register' ? 'Cadastre seus dados para fazer pedidos e salvar endereços.' : 'Use seu e-mail e senha. Identificamos automaticamente se você é cliente, lojista, funcionário ou administrador.'}>
+      <CustomerAuthForm initialMode={mode} onModeChange={setMode} onAuthenticated={session => {
+        const destination = landing(session.user, new URLSearchParams(window.location.search).get('returnTo'));
+        if (session.user.role === 'RESTAURANT_ADMIN' || destination.includes('#')) window.location.replace(destination);
+        else router.replace(destination);
       }} />
     </AuthFrame>
   );

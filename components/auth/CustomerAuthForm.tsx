@@ -4,7 +4,7 @@ import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { apiUrl } from '../../lib/api';
 import { withRequestDeadline } from '../../lib/request-deadline';
-import { type AuthSession } from '../../lib/auth';
+import { authenticatedSession, landing, type AuthSession } from '../../lib/auth';
 import { customerAuthPayload, customerAuthSession, type CustomerAuthMode } from '../../lib/customer-auth';
 import { useAuth } from '../AuthProvider';
 import { PasswordField } from './PasswordField';
@@ -17,9 +17,9 @@ type Props = {
   onModeChange?: (mode: CustomerAuthMode) => void;
 };
 
-/** The same customer-only sign in is used by the account page and checkout. */
+/** Universal sign-in. Registration and order confirmation remain customer-only. */
 export function CustomerAuthForm({ initialMode = 'login', expectedCustomerId, checkout = false, onAuthenticated, onModeChange }: Props) {
-  const { loginCustomer } = useAuth();
+  const { login: setSession } = useAuth();
   const [mode, setMode] = useState<CustomerAuthMode>(initialMode);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -52,13 +52,25 @@ export function CustomerAuthForm({ initialMode = 'login', expectedCustomerId, ch
       if (!response.ok) {
         const detail = data && typeof data === 'object' && 'message' in data ? data.message : undefined;
         const message = Array.isArray(detail) ? detail[0] : detail;
-        throw new Error(response.status === 429 ? 'Muitas tentativas. Aguarde um minuto e tente novamente.'
+        throw new Error(response.status === 401 ? 'E-mail ou senha inválidos. Verifique seus dados e tente novamente.'
+          : response.status === 429 ? 'Muitas tentativas. Aguarde um minuto e tente novamente.'
           : response.status >= 500 ? 'O servidor está temporariamente indisponível. Tente novamente.'
           : typeof message === 'string' ? message : 'Não foi possível entrar. Tente novamente.');
       }
-      const session = customerAuthSession(data, expectedCustomerId);
-      loginCustomer(session);
-      onAuthenticated(session);
+      const session = register ? customerAuthSession(data, expectedCustomerId) : authenticatedSession(data);
+      if (!session) throw new Error('Não foi possível validar seu acesso. Tente novamente.');
+      if (session.user.role === 'CUSTOMER') {
+        // A pending order must still be resumed by its original customer.
+        customerAuthSession(session, expectedCustomerId);
+        setSession(session);
+        onAuthenticated(session);
+      } else {
+        // Never attach an operational account to a customer order or call the
+        // checkout continuation. Save only the staff session and open its home.
+        setSession(session);
+        if (checkout) window.location.replace(landing(session.user));
+        else onAuthenticated(session);
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Não foi possível conectar. Tente novamente.');
     } finally {

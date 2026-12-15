@@ -23,6 +23,17 @@ export const roleLabel: Record<Role, string> = {
   CUSTOMER: 'Cliente',
 };
 
+/** Interpret the authenticated identity returned by the API, never the login page or a role selected by the browser. */
+export function authenticatedSession(data: unknown): AuthSession | null {
+  if (!data || typeof data !== 'object') return null;
+  const value = data as Partial<AuthSession>;
+  if (typeof value.accessToken !== 'string' || !value.accessToken.trim() ||
+      !value.user || typeof value.user.id !== 'string' || !value.user.id ||
+      typeof value.user.name !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(dashboardForRole, value.user.role)) return null;
+  return { accessToken: value.accessToken, user: value.user };
+}
+
 function parseSession(value: string | null): AuthSession | null {
   if (!value) return null;
   try {
@@ -134,8 +145,35 @@ export function safeReturnTo(value: string | null) {
   }
 }
 
-/** Only allow a protected return path belonging to the authenticated role. */
+export const CUSTOMER_STORE_HOME = '/#explorar';
+
+/** Keep intentional customer deep links, never open an operational panel or another login. */
+export function customerReturnTo(value: string | null) {
+  const destination = safeReturnTo(value);
+  try {
+    const url = new URL(destination, 'https://menu-flow.invalid');
+    const rawPath = decodeURIComponent(destination.split(/[?#]/, 1)[0]);
+    if (rawPath.split('/').some(part => part === '.' || part === '..')) return CUSTOMER_STORE_HOME;
+    const pathname = decodeURIComponent(url.pathname).replace(/\/+$/, '') || '/';
+    if (pathname === '/' || pathname.includes('\\') || pathname.includes('%') ||
+      /[\x00-\x1f\x7f]/.test(pathname) || pathname.includes('//') ||
+      pathname.split('/').some(part => part === '.' || part === '..')) return CUSTOMER_STORE_HOME;
+    if (['/cliente','/cliente/pedidos','/cliente/enderecos','/cliente/conta'].includes(pathname))
+      return `${url.pathname}${url.search}${url.hash}`;
+    const parts = pathname.slice(1).split('/');
+    if (/^(admin|empresa|funcionario|entregador|login|cliente|api|_next)$/i.test(parts[0]) ||
+      parts.some(part => /^login$/i.test(part))) return CUSTOMER_STORE_HOME;
+    const slug = /^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u;
+    const publicLink = (parts.length === 1 && slug.test(parts[0])) ||
+      (parts.length === 3 && slug.test(parts[0]) && parts[1] === 'mesa' && !!parts[2]) ||
+      (parts.length === 2 && parts[0] === 'acompanhar' && !!parts[1]);
+    return publicLink ? `${url.pathname}${url.search}${url.hash}` : CUSTOMER_STORE_HOME;
+  } catch { return CUSTOMER_STORE_HOME; }
+}
+
+/** Only allow an intentional return path belonging to the authenticated role. */
 export function loginDestination(role: Role, requested: string | null) {
+  if (role === 'CUSTOMER') return customerReturnTo(requested);
   const fallback = dashboardForRole[role];
   const path = safeReturnTo(requested);
   const base = fallback.split('/').slice(0, 2).join('/');
