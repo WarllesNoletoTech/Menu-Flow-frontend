@@ -1,5 +1,6 @@
 'use client';
 
+import {OwnerManagement} from '../../../components/ifood/Management';
 import {IfoodLogisticsStatus} from '../../../components/empresa/IfoodLogisticsStatus';
 import {IfoodLogisticsTrial} from '../../../components/couriers/IfoodLogisticsTrial';
 import {Logistics} from '../../../components/couriers/Logistics';
@@ -20,6 +21,7 @@ export default function MerchantIntegrationsPage() {
       <h2 id="ifood-integration" className="font-heading text-lg font-extrabold">iFood PDV</h2>
       <IfoodConnectivityPanel key={establishment._id} request={request} restaurantId={establishment._id} path="/restaurants/me/ifood-connectivity" />
       <IfoodLogisticsStatus/>
+      <OwnerManagement key={establishment._id} request={request}/>
       <h2 className="font-heading text-lg font-extrabold">Widget iFood</h2>
       <IfoodSettings />
       <IfoodLogisticsTrial key={'logistics-'+establishment._id} request={request}/>
