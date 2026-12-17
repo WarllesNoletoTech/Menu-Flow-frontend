@@ -19,7 +19,7 @@ import { dashboardMenus, panelNames, type DashboardItem } from './config';
 import { acquireScrollLock } from '../../lib/modal-lifecycle';
 import { useEntranceMotion } from '../ui/useEntranceMotion';
 
-type Establishment = { name: string; slug?: string; open?: boolean; canAcceptOrdersNow?:boolean; acceptingOrders?: boolean };
+type Establishment = { name: string; slug?: string; open?: boolean; canAcceptOrdersNow?:boolean; acceptingOrders?: boolean; openingStatus?: { status: string } };
 type Theme = 'light' | 'dark';
 
 const PANEL_ROOT: Record<Role, string> = {
@@ -172,7 +172,10 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
   const notifications = role === 'SUPER_ADMIN' || role === 'RESTAURANT_ADMIN' ? `${root}/notificacoes` : undefined;
   const initial = user?.name.trim().charAt(0).toUpperCase() || 'U';
   const acceptingOrders = establishment?.canAcceptOrdersNow ?? establishment?.acceptingOrders ?? establishment?.open;
-  const receptionLabel = acceptingOrders ? 'Recebendo pedidos' : establishment?.open ? 'Fora do horário' : 'Pedidos pausados';
+  const receptionLabel = acceptingOrders ? 'Recebendo pedidos'
+    : !establishment?.open ? 'Pedidos pausados'
+    : establishment.openingStatus?.status === 'UNCONFIGURED' ? 'Horários não definidos'
+    : 'Fora do horário';
   const switchTheme = () => {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);

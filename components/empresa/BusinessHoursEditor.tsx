@@ -19,7 +19,17 @@ export function normalizeBusinessDays(receivedDays?: BusinessDay[]): BusinessDay
   return names.map((_, dayOfWeek) => savedByDay.get(dayOfWeek) ?? emptyDay(dayOfWeek));
 }
 
-export function BusinessHoursEditor({ request, endpoint }: { request: <T>(path: string, init?: RequestInit) => Promise<T>; endpoint: string }) {
+function scheduleKey(days: BusinessDay[]) {
+  return JSON.stringify(normalizeBusinessDays(days).map(day => [
+    day.dayOfWeek, day.isOpen, day.periods.map(period => [period.openTime, period.closeTime]),
+  ]));
+}
+
+export function BusinessHoursEditor({ request, endpoint, onSaved }: {
+  request: <T>(path: string, init?: RequestInit) => Promise<T>;
+  endpoint: string;
+  onSaved?: () => Promise<void>;
+}) {
   const [days, setDays] = useState<BusinessDay[]>([]);
   const [timezone, setTimezone] = useState('America/Sao_Paulo');
   const [configured, setConfigured] = useState(false);
@@ -67,12 +77,20 @@ export function BusinessHoursEditor({ request, endpoint }: { request: <T>(path: 
     setBusy(true);
     setMessage('');
     try {
-      const saved = await request<Response>(endpoint, { method: 'PATCH', cache: 'no-store', body: JSON.stringify({ days }) });
-      applyResponse(saved);
+      await request<Response>(endpoint, { method: 'PATCH', cache: 'no-store', body: JSON.stringify({ days }) });
       // Confirm the persisted representation instead of trusting React state or only the PATCH response.
       const confirmed = await request<Response>(endpoint, { cache: 'no-store' });
+      if (confirmed.days?.length !== 7 || scheduleKey(confirmed.days) !== scheduleKey(days)) {
+        setMessage('A agenda consultada é diferente da enviada. Confira os horários antes de salvar novamente.');
+        return;
+      }
       applyResponse(confirmed);
-      setMessage('Horários de funcionamento atualizados com sucesso.');
+      try {
+        await onSaved?.();
+        setMessage('Horários de funcionamento atualizados com sucesso.');
+      } catch {
+        setMessage('Horários salvos. Atualize a situação da loja em Pedidos.');
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Não foi possível atualizar os horários.');
     } finally {
@@ -91,7 +109,7 @@ export function BusinessHoursEditor({ request, endpoint }: { request: <T>(path: 
         <MetricCard label="Fuso horário" value={timezone} className="[&>p]:text-base sm:[&>p]:text-lg" />
       </div>
       <Panel title="Agenda semanal" description="Adicione um ou mais turnos a cada dia aberto.">
-        <div className="divide-y divide-border">
+        <fieldset disabled={busy} className="min-w-0 divide-y divide-border">
           {days.map((day, index) => <article key={day.dayOfWeek} className="grid min-w-0 gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
             <div>
               <h2 className="font-bold">{names[day.dayOfWeek]}</h2>
@@ -109,7 +127,7 @@ export function BusinessHoursEditor({ request, endpoint }: { request: <T>(path: 
               <button type="button" className="mf-button" onClick={() => change(index, { ...day, periods: [...day.periods, { openTime: '08:00', closeTime: '18:00' }] })}><Plus size={17} aria-hidden /> Adicionar período</button>
             </div> : <p className="self-center text-sm text-text-secondary">Fechado para pedidos</p>}
           </article>)}
-        </div>
+        </fieldset>
       </Panel>
       <div className="flex flex-wrap items-center justify-end gap-3">
         {message && <p role="status" className="mr-auto text-sm font-semibold">{message}</p>}

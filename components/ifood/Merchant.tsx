@@ -2,11 +2,18 @@
 import { useEffect, useState } from 'react';
 import { Panel } from '../ui/dashboard';
 import { type Props, useTask } from './common';
-import { brasiliaInput, brasiliaInstant, brasiliaDate, pauseInstant } from '../../lib/ifood-brasilia';
+import {
+  brasiliaInput,
+  brasiliaInstant,
+  brasiliaDate,
+  pauseInstant,
+  verifyPause,
+  pausePeriod,
+  type IfoodPause as Pause,
+} from '../../lib/ifood-brasilia';
 
 type Shift = { dayOfWeek: string; start: string; duration: number };
 type Schedule = { version: string; shifts: Shift[] };
-type Pause = { id: string; description: string; start: string; end: string };
 function PauseState({ pause }: { pause: Pause }) {
   const start = pauseInstant(pause.start);
   const end = pauseInstant(pause.end);
@@ -193,28 +200,18 @@ export function Merchant({ base, store, request }: Props) {
               setStatus(undefined);
               setPauses(undefined);
               const rows = await readPauses();
-              const id = response?.result?.id;
-              const samePeriod = (p: Pause) =>
-                pauseInstant(p.start) === Date.parse(input.start) &&
-                pauseInstant(p.end) === Date.parse(input.end);
-              const saved = rows.find((p) =>
-                id ? p.id === id : p.description === input.description && samePeriod(p),
-              );
-              if (!saved)
+              const check = verifyPause({ ...input, id: response?.result?.id }, rows);
+              if (check.state === 'pending')
                 throw new Error(
                   'Pausa enviada, mas ainda não confirmada na lista. Clique em Listar pausas antes de repetir o cadastro.',
                 );
-              if (!samePeriod(saved))
+              if (check.state === 'different')
                 throw new Error(
-                  'O iFood retornou um horário diferente do solicitado. Pedido para ' +
-                    brasiliaDate(input.start) +
-                    ' até ' +
-                    brasiliaDate(input.end) +
-                    '. Retorno de ' +
-                    brasiliaDate(saved.start) +
-                    ' até ' +
-                    brasiliaDate(saved.end) +
-                    '. Confira a pausa no Portal do Parceiro antes de repetir.',
+                  'Horários diferentes. Solicitado de ' +
+                    pausePeriod(input) +
+                    '. O iFood listou de ' +
+                    pausePeriod(check.saved) +
+                    '. Confira no Portal do Parceiro antes de repetir.',
                 );
               return 'Horário confirmado na lista do iFood. Confira no Portal do Parceiro';
             });

@@ -50,3 +50,22 @@ export function brasiliaDate(value: string): string {
     timeStyle: 'medium',
   }).format(ms);
 }
+
+export type IfoodPause = { id: string; description: string; start: string; end: string };
+export type PauseRequest = Omit<IfoodPause, 'id'> & { id?: string };
+
+// The POST may be accepted before the new pause appears in GET. Never match by proximity alone.
+export function verifyPause(input: PauseRequest, rows: IfoodPause[]) {
+  const matches = (p: IfoodPause) =>
+    pauseInstant(p.start) === Date.parse(input.start) && pauseInstant(p.end) === Date.parse(input.end);
+  const saved = rows.find((p) =>
+    input.id ? p.id === input.id : p.description === input.description && matches(p),
+  );
+  if (!saved) return { state: 'pending' as const };
+  if (!matches(saved)) return { state: 'different' as const, saved };
+  return { state: 'confirmed' as const, saved };
+}
+
+export function pausePeriod(p: Pick<IfoodPause, 'start' | 'end'>) {
+  return brasiliaDate(p.start) + ' até ' + brasiliaDate(p.end);
+}

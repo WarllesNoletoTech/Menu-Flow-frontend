@@ -2,7 +2,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Dialog } from '../ui/dashboard';
 import { type Requester, useTask } from './common';
-import { brasiliaDate, pauseInstant } from '../../lib/ifood-brasilia';
+import {
+  brasiliaDate,
+  pauseInstant,
+  pausePeriod,
+  verifyPause,
+  type IfoodPause as Pause,
+  type PauseRequest,
+} from '../../lib/ifood-brasilia';
 
 export type Reception = {
   restaurantId: string;
@@ -13,17 +20,17 @@ export type Reception = {
   merchantId?: string;
   apps: string[];
 };
-type Pause = { id: string; description: string; start: string; end: string };
 type Props = {
   request: Requester;
   restaurantId: string;
-  onLocal?: (id: string, open: boolean, receiving: boolean) => void;
+  onLocal?: (id: string, open: boolean, receiving: boolean, hours: Reception['hours']) => void;
 };
 export function OrderReception({ request, restaurantId, onLocal }: Props) {
   const [store, show] = useState<Reception>(),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
   const [dialog, choose] = useState<'local' | 'remote'>();
+  const lastPause = useRef<{ path: string; input: PauseRequest } | undefined>(undefined);
   const lock = useRef(false);
   const update = useCallback(
     async (open?: boolean) => {
@@ -38,7 +45,7 @@ export function OrderReception({ request, restaurantId, onLocal }: Props) {
         );
         if (data.restaurantId !== restaurantId) throw new Error('A loja mudou. Recarregue a página.');
         show(data);
-        onLocal?.(restaurantId, data.open, data.receiving);
+        onLocal?.(restaurantId, data.open, data.receiving, data.hours);
       } catch (e) {
         show(undefined);
         fail(e instanceof Error ? e.message : 'Não foi possível conferir a situação da loja.');
@@ -90,6 +97,18 @@ export function OrderReception({ request, restaurantId, onLocal }: Props) {
                 ? 'Horários não definidos'
                 : 'Fora do horário de funcionamento'}
         </strong>
+        {store.hours === 'UNCONFIGURED' && (
+          <p className="mt-1 text-sm text-text-secondary">
+            {onLocal ? (
+              <a className="font-semibold underline" href="/empresa/horarios">
+                Definir horários do Menu Flow
+              </a>
+            ) : (
+              'Peça ao lojista para definir os horários do Menu Flow.'
+            )}{' '}
+            O iFood tem horários próprios.
+          </p>
+        )}
       </div>
       <button className="mf-button" disabled={busy} onClick={() => void update()}>
         {busy ? 'Conferindo…' : 'Atualizar situação'}
@@ -140,7 +159,7 @@ export function OrderReception({ request, restaurantId, onLocal }: Props) {
         </Dialog>
       )}
       {dialog === 'remote' && (
-        <RemotePauses request={request} store={store} close={() => choose(undefined)} />
+        <RemotePauses request={request} store={store} lastPause={lastPause} close={() => choose(undefined)} />
       )}
     </section>
   );
@@ -149,10 +168,12 @@ export function OrderReception({ request, restaurantId, onLocal }: Props) {
 function RemotePauses({
   request,
   store,
+  lastPause,
   close,
 }: {
   request: Requester;
   store: Reception;
+  lastPause: { current: { path: string; input: PauseRequest } | undefined };
   close: () => void;
 }) {
   const [rows, setRows] = useState<Pause[]>(),
@@ -168,7 +189,8 @@ function RemotePauses({
     '/' +
     store.merchantId +
     '/merchant/interruptions';
-  async function read() {
+  const [warning, setWarning] = useState('');
+  async function read(afterPost = false) {
     setRows(undefined);
     const result = await request<Pause[]>(path);
     if (
@@ -179,8 +201,25 @@ function RemotePauses({
     )
       throw new Error('Não foi possível conferir as pausas. Confira no Portal do Parceiro.');
     tick(Date.now());
+    const submitted = lastPause.current?.path === path ? lastPause.current.input : undefined;
+    const check = submitted && verifyPause(submitted, result);
+    if (afterPost && check?.state === 'pending') {
+      throw new Error('O iFood ainda não confirmou esse horário. Atualize as pausas antes de repetir.');
+    }
+    if (submitted && check?.state === 'different') {
+      setWarning(
+        'O horário da pausa não confere. Você pediu de ' +
+          pausePeriod(submitted) +
+          '. O iFood listou de ' +
+          pausePeriod(check.saved) +
+          '. Confira no Portal do Parceiro antes de criar outra pausa.',
+      );
+    } else {
+      setWarning('');
+      if (submitted) lastPause.current = undefined;
+    }
     setRows(result);
-    return result;
+    return { rows: result, state: check?.state };
   }
   const refresh = () =>
     run(async () => {
@@ -207,24 +246,19 @@ function RemotePauses({
       if (future?.some((p) => pauseInstant(p.start) < end))
         throw new Error('Já existe uma pausa programada nesse período. Escolha uma duração menor.');
       setRows(undefined);
+      const input = {
+        description: reason,
+        start: new Date(start).toISOString(),
+        end: new Date(end).toISOString(),
+      };
       const saved = await request<{ result?: { id?: string } }>(path, {
         method: 'POST',
-        body: JSON.stringify({
-          description: reason,
-          start: new Date(start).toISOString(),
-          end: new Date(end).toISOString(),
-        }),
+        body: JSON.stringify(input),
       });
-      const result = await read();
-      if (
-        !result.some(
-          (p) =>
-            (!saved?.result?.id || p.id === saved.result.id) &&
-            Math.abs(pauseInstant(p.start) - start) < 60000 &&
-            Math.abs(pauseInstant(p.end) - end) < 60000,
-        )
-      )
-        throw new Error('O iFood ainda não confirmou esse horário. Atualize as pausas antes de repetir.');
+      const submitted = { ...input, id: saved?.result?.id };
+      lastPause.current = { path, input: submitted };
+      const result = await read(true);
+      if (result.state !== 'confirmed') return;
       return 'Pausa confirmada pelo iFood';
     });
   }
@@ -236,7 +270,7 @@ function RemotePauses({
       setRows(undefined);
       await request(path + '/' + encodeURIComponent(p.id), { method: 'DELETE' });
       const result = await read();
-      if (result.some((r) => r.id === p.id && pauseInstant(r.end) > Date.now()))
+      if (result.rows.some((r) => r.id === p.id && pauseInstant(r.end) > Date.now()))
         throw new Error('A pausa ainda aparece no iFood. Atualize para conferir.');
       return 'Pausa encerrada. A reabertura depende dos horários e da disponibilidade no iFood';
     });
@@ -251,6 +285,14 @@ function RemotePauses({
       <div className="space-y-4 text-sm">
         <p>{store.name} · Horário de Brasília. A pausa afeta apenas o iFood.</p>
         {feedback}
+        {warning && (
+          <div className="space-y-2">
+            <p className="text-danger" role="alert">
+              {warning}
+            </p>
+            <p>O lojista pode remover a pausa em Integrações → iFood Merchant → Listar pausas.</p>
+          </div>
+        )}
         {active?.map((p) => (
           <div key={p.id} className="space-y-2 rounded-xl border border-border p-3">
             <strong className="block">Pausa ativa até {brasiliaDate(p.end)}</strong>
@@ -265,7 +307,17 @@ function RemotePauses({
             Programada de {brasiliaDate(p.start)} até {brasiliaDate(p.end)} · {p.description}
           </p>
         ))}
-        {active?.length === 0 && (
+        {rows && rows.length > 0 && (
+          <details className="break-words text-xs text-text-secondary">
+            <summary className="cursor-pointer">Horários originais da resposta do iFood</summary>
+            {rows.map((p) => (
+              <p key={p.id}>
+                {p.description} · {p.start} / {p.end}
+              </p>
+            ))}
+          </details>
+        )}
+        {!warning && active?.length === 0 && (
           <fieldset className="min-w-0 space-y-3" disabled={busy}>
             <strong className="block">Nenhuma pausa ativa</strong>
             <label className="block">
