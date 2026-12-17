@@ -1,12 +1,19 @@
 'use client';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Panel } from '../ui/dashboard';
-import { type Props, useTask } from './common';
-import { brasiliaInput, brasiliaInstant, brasiliaDate, pauseInstant } from '../../lib/ifood-brasilia';
+import { type Props, type Requester, useTask } from './common';
+import {
+  brasiliaInput,
+  brasiliaInstant,
+  brasiliaDate,
+  pauseInstant,
+  merchantWeekend,
+  verifyMerchantWeek,
+  type MerchantShift as Shift,
+  type MerchantWeek as Schedule,
+} from '../../lib/ifood-brasilia';
 import { usePauses } from './usePauses';
 
-type Shift = { dayOfWeek: string; start: string; duration: number };
-type Schedule = { version: string; shifts: Shift[] };
 type Details = {
   name: string;
   corporateName: string;
@@ -34,7 +41,44 @@ const days: Record<string, string> = {
 const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
 const time = (n: number) =>
   String(Math.floor(n / 60) % 24).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
-export function Merchant({ base, store, request }: Props) {
+export function Merchant({
+  base,
+  store,
+  request: send,
+  recording,
+}: Props & {
+  recording?: { clientId: string; merchantId: string };
+}) {
+  const [guide, setGuide] = useState(false);
+  const [activity, setActivity] = useState<{ at: string; label: string }[]>([]);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const track = !!recording;
+  const request: Requester = useCallback(
+    async <T,>(path: string, init?: RequestInit) => {
+      const result = await send<T>(path, init);
+      if (track) {
+        const method = init?.method || 'GET';
+        const label =
+          method === 'DELETE'
+            ? 'Remoção da pausa enviada'
+            : method === 'POST'
+              ? 'Cadastro da pausa enviado'
+              : method === 'PUT'
+                ? 'Agenda enviada'
+                : path.endsWith('/status')
+                  ? 'Disponibilidade consultada'
+                  : path.endsWith('/details')
+                    ? 'Detalhes consultados'
+                    : path.endsWith('/interruptions')
+                      ? 'Pausas consultadas'
+                      : 'Horários consultados';
+        const at = brasiliaDate(new Date().toISOString());
+        setActivity((prev) => [{ at, label }, ...prev].slice(0, 50));
+      }
+      return result;
+    },
+    [send, track],
+  );
   const [details, setDetails] = useState<Details>(),
     [status, setStatus] = useState<Status[]>();
   const [schedule, setSchedule] = useState<Schedule>();
@@ -44,7 +88,27 @@ export function Merchant({ base, store, request }: Props) {
   const { busy, run, feedback } = useTask();
   const hours = base + '/opening-hours',
     interruptions = base + '/interruptions';
-  const readHours = async () => setSchedule(await request<Schedule>(hours));
+  const readHours = () => request<Schedule>(hours, { cache: 'no-store' });
+  async function saveHours(draft: Schedule) {
+    await request(hours, { method: 'PUT', body: JSON.stringify(draft) });
+    setUnconfirmed(true);
+    setStatus(undefined);
+    let verified;
+    try {
+      verified = await verifyMerchantWeek(draft.shifts, readHours);
+    } catch {
+      throw new Error(
+        'Agenda enviada. A consulta falhou. Consulte os horários antes de fazer outra alteração.',
+      );
+    }
+    if (!verified)
+      throw new Error(
+        'O iFood ainda mostra horários diferentes. Consulte novamente e confira no Portal do Parceiro.',
+      );
+    setSchedule(verified);
+    setUnconfirmed(false);
+    return 'Semana confirmada pela consulta ao iFood. Confira os horários no Portal do Parceiro';
+  }
   const pauses = usePauses(request, interruptions);
   const [formError, setFormError] = useState('');
   async function createPause() {
@@ -81,6 +145,48 @@ export function Merchant({ base, store, request }: Props) {
   }
   return (
     <fieldset className="min-w-0 space-y-4 text-sm" disabled={busy}>
+      {recording && (
+        <details className="mf-card min-w-0 space-y-3 p-4" onToggle={(e) => setGuide(e.currentTarget.open)}>
+          <summary className="cursor-pointer font-bold">Roteiro de homologação Merchant</summary>
+          <p className="break-all">
+            <strong>{store}</strong> · Loja {recording.merchantId}
+          </p>
+          <p className="break-all">Client ID · {recording.clientId}</p>
+          <p>
+            Confirme que está na loja e no aplicativo de teste. As ações alteram a loja selecionada no iFood.
+          </p>
+          <ol className="list-decimal space-y-2 pl-5">
+            <li>Grave a lista de lojas, os dados completos e a disponibilidade da mesma loja.</li>
+            <li>
+              Cadastre a pausa “Teste de homologação”. O atalho começa no minuto seguinte. Quando estiver
+              ativa, liste as pausas, remova a de teste e consulte a disponibilidade novamente. Mostre cada
+              mudança no Portal do Parceiro.
+            </li>
+            <li>
+              Consulte a semana e use o atalho de sábado e domingo. Confira os outros dias, salve, consulte
+              outra vez e mostre o resultado no Portal do Parceiro.
+            </li>
+          </ol>
+          <p>
+            Envie um link por vídeo com data, hora e Client ID. Anexe ao chamado os arquivos de Logs da API →
+            HTTP Requests do Developer Portal.
+          </p>
+          {activity.length > 0 && (
+            <details>
+              <summary className="cursor-pointer font-semibold">
+                Horários das operações nesta tela · Brasília
+              </summary>
+              <ul className="mt-2 max-h-44 overflow-auto text-xs">
+                {activity.map(({ at, label }, i) => (
+                  <li key={i}>
+                    {at} · {label}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </details>
+      )}
       <Panel
         title={store}
         actions={
@@ -89,7 +195,8 @@ export function Merchant({ base, store, request }: Props) {
               className="mf-button"
               onClick={() =>
                 run(async () => {
-                  setDetails(await request<Details>(base + '/details'));
+                  setDetails(undefined);
+                  setDetails(await request<Details>(base + '/details', { cache: 'no-store' }));
                   return 'Dados consultados';
                 })
               }
@@ -100,7 +207,8 @@ export function Merchant({ base, store, request }: Props) {
               className="mf-button mf-button--primary"
               onClick={() =>
                 run(async () => {
-                  setStatus(await request<Status[]>(base + '/status'));
+                  setStatus(undefined);
+                  setStatus(await request<Status[]>(base + '/status', { cache: 'no-store' }));
                   return 'Disponibilidade consultada';
                 })
               }
@@ -272,7 +380,8 @@ export function Merchant({ base, store, request }: Props) {
             className="mf-button"
             onClick={() =>
               run(async () => {
-                await readHours();
+                setSchedule(await readHours());
+                setUnconfirmed(false);
                 return 'Agenda consultada';
               })
             }
@@ -286,74 +395,94 @@ export function Merchant({ base, store, request }: Props) {
             onSubmit={(e) => {
               e.preventDefault();
               if (confirm('Substituir a agenda semanal de ' + store + ' no iFood pelos turnos exibidos?'))
-                void run(async () => {
-                  await request(hours, { method: 'PUT', body: JSON.stringify(schedule) });
-                  setSchedule(undefined);
-                  await readHours();
-                  return 'Agenda enviada e consultada novamente. Confira no Portal do Parceiro';
-                });
+                void run(() => saveHours(schedule));
             }}
           >
-            {Object.entries(days).map(([day, name]) => (
-              <div key={day} className="border-b border-border py-3">
-                <div className="flex items-center justify-between">
-                  <strong>{name}</strong>
+            {unconfirmed && (
+              <p role="alert" className="text-warning">
+                Estes são os horários enviados. A confirmação está pendente. Clique em Consultar horários para
+                ver o que ficou salvo.
+              </p>
+            )}
+            <fieldset className="min-w-0" disabled={unconfirmed}>
+              {recording && guide && (
+                <div className="mt-2 space-y-2 rounded-xl bg-background p-3">
+                  <strong>Fim de semana da homologação</strong>
+                  <p>Sábado das 10h às 19h. Domingo das 9h às 12h, das 13h às 16h e das 17h às 23h.</p>
+                  <p>
+                    Substitui apenas os turnos de sábado e domingo no formulário. Revise a semana antes de
+                    salvar.
+                  </p>
                   <button
-                    className="mf-button"
                     type="button"
-                    onClick={() =>
-                      change([...schedule.shifts, { dayOfWeek: day, start: '09:00:00', duration: 180 }])
-                    }
+                    className="mf-button"
+                    onClick={() => change(merchantWeekend(schedule.shifts))}
                   >
-                    Adicionar turno
+                    Preencher sábado e domingo
                   </button>
                 </div>
-                {schedule.shifts.map((s, i) => {
-                  if (s.dayOfWeek !== day) return null;
-                  const from = minutes(s.start),
-                    to = from + s.duration;
-                  return (
-                    <div key={i} className="mt-2 flex flex-wrap items-center gap-2">
-                      <input
-                        className="mf-button"
-                        required
-                        type="time"
-                        aria-label={'Abertura ' + name}
-                        value={s.start.slice(0, 5)}
-                        onChange={(e) => {
-                          if (e.target.value)
-                            update(i, {
-                              start: e.target.value + ':00',
-                              duration: (to - minutes(e.target.value) + 1440) % 1440 || 1440,
-                            });
-                        }}
-                      />{' '}
-                      às
-                      <input
-                        className="mf-button"
-                        required
-                        type="time"
-                        aria-label={'Fechamento ' + name}
-                        value={time(to)}
-                        onChange={(e) => {
-                          if (e.target.value)
-                            update(i, { duration: (minutes(e.target.value) - from + 1440) % 1440 || 1440 });
-                        }}
-                      />
-                      {to >= 1440 && <span>Dia seguinte</span>}
-                      <button
-                        className="mf-button text-danger"
-                        type="button"
-                        onClick={() => change(schedule.shifts.filter((_, idx) => idx !== i))}
-                      >
-                        Excluir turno
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-            <button className="mf-button mf-button--primary mt-4">Salvar horários no iFood</button>
+              )}
+              {Object.entries(days).map(([day, name]) => (
+                <div key={day} className="border-b border-border py-3">
+                  <div className="flex items-center justify-between">
+                    <strong>{name}</strong>
+                    <button
+                      className="mf-button"
+                      type="button"
+                      onClick={() =>
+                        change([...schedule.shifts, { dayOfWeek: day, start: '09:00:00', duration: 180 }])
+                      }
+                    >
+                      Adicionar turno
+                    </button>
+                  </div>
+                  {schedule.shifts.map((s, i) => {
+                    if (s.dayOfWeek !== day) return null;
+                    const from = minutes(s.start),
+                      to = from + s.duration;
+                    return (
+                      <div key={i} className="mt-2 flex flex-wrap items-center gap-2">
+                        <input
+                          className="mf-button"
+                          required
+                          type="time"
+                          aria-label={'Abertura ' + name}
+                          value={s.start.slice(0, 5)}
+                          onChange={(e) => {
+                            if (e.target.value)
+                              update(i, {
+                                start: e.target.value + ':00',
+                                duration: (to - minutes(e.target.value) + 1440) % 1440 || 1440,
+                              });
+                          }}
+                        />{' '}
+                        às
+                        <input
+                          className="mf-button"
+                          required
+                          type="time"
+                          aria-label={'Fechamento ' + name}
+                          value={time(to)}
+                          onChange={(e) => {
+                            if (e.target.value)
+                              update(i, { duration: (minutes(e.target.value) - from + 1440) % 1440 || 1440 });
+                          }}
+                        />
+                        {to >= 1440 && <span>Dia seguinte</span>}
+                        <button
+                          className="mf-button text-danger"
+                          type="button"
+                          onClick={() => change(schedule.shifts.filter((_, idx) => idx !== i))}
+                        >
+                          Excluir turno
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              <button className="mf-button mf-button--primary mt-4">Salvar horários no iFood</button>
+            </fieldset>
           </form>
         )}
       </Panel>

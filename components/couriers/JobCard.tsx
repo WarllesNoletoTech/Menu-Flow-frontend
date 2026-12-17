@@ -9,6 +9,7 @@ import {
   Phone,
   Store,
 } from 'lucide-react';
+import { DeliveryActions } from './DeliveryActions';
 import { useDashboard } from '../dashboard/DashboardContext';
 import { Dialog, StatusBadge } from '../ui/dashboard';
 import { Job, Mutation, Snapshot, errorText, money, origin, running, when } from './model';
@@ -20,7 +21,7 @@ const steps: Record<string, [string, string]> = {
   OUT: ['ARRIVED', 'Cheguei ao destino'],
   ARRIVED: ['DONE', 'Confirmar entrega'],
 };
-type Log = { actor: string; action: string; at: string; from: string; to: string };
+type Log = { details?: {message:string;previousName?:string;nextName?:string;localOnly?:boolean}; actor: string; action: string; at: string; from: string; to: string };
 function MapLinks({ address, mapUrl }: { address: string; mapUrl?: string }) {
   const q = encodeURIComponent(address);
   return (
@@ -50,12 +51,14 @@ export function JobCard({
   driver,
   mutate,
   busy,
+  refresh,
 }: {
   j: Job;
   data: Snapshot;
   driver: boolean;
   mutate: Mutation;
   busy: boolean;
+  refresh: () => void;
 }) {
   const { request } = useDashboard();
   const [manual, price] = useState(''),
@@ -66,7 +69,8 @@ export function JobCard({
     [error, fail] = useState('');
   const path = '/couriers/jobs/' + j.id;
   const submit = (action: string, fields: object = {}) =>
-    mutate(path, { action, version: j.version, ...fields }, 'Entrega atualizada.');
+    mutate(path, { action, version: j.version, ...fields },
+      action === 'ISSUE' ? 'Problema informado à loja. O relato aparece em Pedidos e Entregadores.' : 'Entrega atualizada.');
   const d = j.destination,
     phone = d?.phone?.replace(/\D/g, '') || '',
     tel = phone.length < 12 ? '55' + phone : phone;
@@ -95,6 +99,7 @@ export function JobCard({
   const codeErrorId='delivery-code-error-'+j.id;
   const candidates = data.people.filter((p) => p.active && p.available && p.count < p.limit && p.id !== j.driver);
   const closed = !!j.closed;
+  const showIssue=driver||!j.handover;
   return (
     <article className="mf-card mf-job-card min-w-0 space-y-3 break-words p-4 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -158,10 +163,11 @@ export function JobCard({
           </div>
         )}
       </div>
-      {(j.late || j.issue || (j.error&&!wrongCode)) && (
+      {!driver && j.handover && (j.driver || j.issue) && <DeliveryActions job={j.handover} refresh={refresh} disabled={busy}/>}
+      {(j.late || (showIssue && j.issue) || (j.error&&!wrongCode)) && (
         <div className="rounded-lg bg-warning/10 p-2">
           <AlertTriangle className="inline" size={16} /> {j.late ? 'Atraso • ' : ''}
-          {j.issue} {!wrongCode&&j.error}
+          {showIssue && j.issue && <span className="[overflow-wrap:anywhere]">Problema informado{j.issueAt?' em '+when(j.issueAt):''} · {j.issue}</span>} {!wrongCode&&j.error}
         </div>
       )}
       {j.logistics?.pending&& !closed&&<p role="status" className="text-text-secondary">{j.logistics.pending==='verifyDeliveryCode'?'Confirmando a entrega no iFood. Não é necessário reenviar o código.':'Aguardando confirmação oficial do iFood.'}</p>}
@@ -203,6 +209,7 @@ export function JobCard({
       {driver && running.includes(j.stage) && (
         <details>
           <summary className="cursor-pointer font-semibold">Informar problema</summary>
+          <p className="mt-2 text-xs">A loja verá o relato em Pedidos e Entregadores. Não inclua o código de entrega.</p>
           <textarea
             className="field"
             aria-label="Descreva o problema"
@@ -213,7 +220,7 @@ export function JobCard({
           <button
             className="mf-button"
             disabled={busy || !issue.trim()}
-            onClick={() => void submit('ISSUE', { message: issue })}
+            onClick={() => void submit('ISSUE', { message: issue.trim() })}
           >
             Avisar loja
           </button>
@@ -222,7 +229,7 @@ export function JobCard({
       {!driver && (
         <>
           {j.stage==='WAITING'&&j.readyConfirmed===false&&<p>Aguardando confirmação de pedido pronto</p>}
-          {j.readyConfirmed!==false && ['WAITING', 'FREE', 'ASSIGNED'].includes(j.stage) && data.config?.enabled && (!j.logistics||!j.driver) && (
+          {j.readyConfirmed!==false && ['WAITING', 'FREE'].includes(j.stage) && data.config?.enabled && !j.driver && (
             <div className="space-y-2">
               <label>
                 Repasse manual (R$, se aplicável)
@@ -246,7 +253,7 @@ export function JobCard({
                 </option>
                 {candidates.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} · {p.count}/{p.limit}
+                    {p.name} · {p.plate || p.id.slice(-6)} · {p.count}/{p.limit}
                   </option>
                 ))}
               </select>
@@ -265,7 +272,7 @@ export function JobCard({
                   disabled={busy || !selected}
                   onClick={() => void submit('ASSIGN', { driver: selected, ...amount })}
                 >
-                  {j.driver ? 'Trocar entregador' : 'Atribuir'}
+                  Atribuir
                 </button>
               </div>
             </div>
@@ -299,11 +306,12 @@ export function JobCard({
                 {log.map((e, i) => (
                   <li key={i} className="py-3">
                     <b>
-                      {when(e.at)} · {e.action}
+                      {when(e.at)} · {({REASSIGN:'Troca de motoboy',REPLACED:'Motoboy anterior liberado',ISSUE:'Problema informado',RESOLVE_ISSUE:'Problema resolvido'} as Record<string,string>)[e.action] || e.action}
                     </b>
-                    <p>
-                      {e.from} → {e.to}
-                    </p>
+                    {e.details?.previousName && <p>{e.details.previousName} → {e.details.nextName}</p>}
+                    {e.details?.message && <p className="[overflow-wrap:anywhere]">{e.details.message}</p>}
+                    {e.details?.localOnly && <p>Troca interna no Menu Flow · vínculo no iFood preservado</p>}
+                    {e.from !== e.to && <p>{e.from} → {e.to}</p>}
                     <small>{data.people.find((p) => p.id === e.actor)?.name || e.actor}</small>
                   </li>
                 ))}

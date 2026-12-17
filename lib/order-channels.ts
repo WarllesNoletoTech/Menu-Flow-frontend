@@ -3,7 +3,7 @@ export type IfoodAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'di
 export type IfoodSummary = {
   logisticsOwner?: 'OWN'|'MANUAL'|'RAPPIDEX'|'IFOOD'|'UNRESOLVED'|'NONE';
   preparation?: {customer?:string; address?:string; neighborhood?:string; complement?:string; notes?:string; payment?:string; map?:string; minutes?:number; start?:string};
-  release?:{id:string;version:number};driverName?:string;deliveryError?:string;createdAt?:string;
+  courierJobId?:string; release?:{id:string;version:number};driverName?:string;deliveryError?:string;createdAt?:string;
   logisticsError?: string; courierStage?:string; rappidexStatus?: string; restaurantName?: string; eventId?: string; actions: IfoodAction[]; manageable?: boolean; waiting: boolean; orderType?: string; deliveredBy?: string;
   identity?:string; orderId: string; displayId: string; status: string; totalCents?: number; placedAt: string; test?: boolean; homologation?: boolean;
   subtotalCents?: number; deliveryFeeCents?: number; benefitsCents?: number;

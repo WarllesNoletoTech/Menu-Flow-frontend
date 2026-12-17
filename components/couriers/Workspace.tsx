@@ -455,6 +455,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
                 data={data}
                 driver={driver}
                 busy={offline||loaded!==scope||pending.has('/couriers/jobs/'+j.id)}
+                refresh={()=>void load(true)}
                 mutate={mutate}
               />
             ))}

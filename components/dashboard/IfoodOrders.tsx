@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { DeliveryOnOrder } from './DeliveryBoard';
 import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, StatusBadge } from '../ui/dashboard';
 import { refreshOrders } from './useOrderFeed';
@@ -36,6 +37,7 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
       <time dateTime={order.placedAt}>{new Date(order.placedAt).toLocaleString('pt-BR')}</time>
       <strong>{order.totalCents!=null?price.format(order.totalCents / 100):'Valor indisponível'}</strong>
     </div>
+    <DeliveryOnOrder id={order.courierJobId} ifood/>
     {(order.subtotalCents != null || order.deliveryFeeCents != null || order.benefitsCents != null) &&
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
         {order.subtotalCents != null && <span>Produtos {price.format(order.subtotalCents / 100)}</span>}
@@ -71,7 +73,7 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
         {order.logisticsOwner&&order.logisticsOwner!=='NONE'&&<StatusBadge tone={order.logisticsOwner==='UNRESOLVED'?'warning':'info'}>
           {owners[order.logisticsOwner]}</StatusBadge>}
         {order.courierStage&&<span>{stages[order.courierStage]??order.courierStage}</span>}
-        {order.driverName&&<strong>{order.driverName}</strong>}
+        {order.driverName&&(!order.courierJobId||['Concluído','Cancelado'].includes(order.status))&&<strong>{order.driverName}</strong>}
       </div>
       {order.deliveryError&&<p className="text-sm text-danger">{order.deliveryError}</p>}
       {order.logisticsError&&order.restaurantName&&<p className="text-sm text-danger">{order.logisticsError.replaceAll('da Rappidex','do Rappidex')}</p>}

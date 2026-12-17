@@ -26,6 +26,9 @@ export type Job = {
   driverName?: string;
   late?: boolean;
   issue?: string;
+  issueAt?: string;
+  reportedBy?: string;
+  handover?: import('./DeliveryActions').Delivery;
   error?: string;
   code?: boolean;
   test?:boolean;

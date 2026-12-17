@@ -40,3 +40,45 @@ test('sem identificador, exige motivo e período iguais', () => {
   assert.equal(verifyPause(input, [{ ...sent, description: 'Intervalo' }]).state, 'pending');
   assert.equal(verifyPause(input, [sent]).state, 'confirmed');
 });
+
+const { merchantWeekend, sameMerchantHours, verifyMerchantWeek } = require('../.test-dist/ifood-brasilia');
+test('o atalho Merchant muda só o fim de semana e nunca duplica turnos', () => {
+  const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'].map((dayOfWeek) => ({
+    dayOfWeek,
+    start: '08:00:00',
+    duration: 480,
+  }));
+  const before = [...weekdays, { dayOfWeek: 'SUNDAY', start: '06:00:00', duration: 600 }];
+  const after = merchantWeekend(before);
+  assert.equal(before.length, 6);
+  assert.deepEqual(after.slice(0, 5), weekdays);
+  assert.deepEqual(
+    after.slice(5).map((s) => [s.dayOfWeek, s.start, s.duration]),
+    [
+      ['SATURDAY', '10:00:00', 540],
+      ['SUNDAY', '09:00:00', 180],
+      ['SUNDAY', '13:00:00', 180],
+      ['SUNDAY', '17:00:00', 360],
+    ],
+  );
+  assert.deepEqual(merchantWeekend(after), after);
+  assert.equal(sameMerchantHours(before, after), false);
+  assert.equal(sameMerchantHours(after, [...after].reverse()), true);
+});
+test('a leitura Merchant aguarda propagação e não confirma dados divergentes', async () => {
+  const shifts = merchantWeekend([]);
+  const actual = { shifts: [...shifts].reverse(), version: 'new' };
+  let calls = 0;
+  const stale = { shifts: shifts.slice(1), version: 'old' };
+  const read = async () => (++calls === 3 ? actual : stale);
+  assert.deepEqual(await verifyMerchantWeek(shifts, read, async () => {}), actual);
+  assert.equal(calls, 3);
+  assert.equal(await verifyMerchantWeek(shifts, read, async () => {}), undefined);
+  assert.equal(calls, 6);
+  await assert.rejects(
+    verifyMerchantWeek(shifts, async () => {
+      throw Error('429');
+    }),
+    /429/,
+  );
+});

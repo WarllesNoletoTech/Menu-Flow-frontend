@@ -18,6 +18,7 @@ import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, StatusBadge } from '../ui/dashboard';
 import { combinedCounts, mergeOrders, orderOrigin, rappidexStatusLabel, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
 import { IfoodOrderCard, ReleaseDelivery } from './IfoodOrders';
+import { DeliveryBoard, DeliveryOnOrder } from './DeliveryBoard';
 import { useDashboard } from './DashboardContext';
 
 type RestaurantRef = string | { _id:string; name?:string; tradeName?:string; city?:string; state?:string; blocked?:boolean };
@@ -88,13 +89,13 @@ function actionErrorMessage(error: unknown) {
 export function OrdersList(props:{customer?:boolean;employee?:boolean;restaurantId?:string;admin?:boolean}) {
   if(props.admin)return <AdminOrders/>;
   if(props.restaurantId&&!props.customer&&!props.employee)return <MerchantOrders key={props.restaurantId} restaurantId={props.restaurantId}/>;
-  if (!props.customer) return <EmployeeOrders/>;
+  if (!props.customer) return <DeliveryBoard><EmployeeOrders/></DeliveryBoard>;
   return <LegacyOrders {...props}/>;
 }
 
 function MerchantOrders({restaurantId}:{restaurantId:string}) {
   const {settings} = useEmpresa();
-  return <OrderBoard restaurantId={restaurantId} preparationMinutes={settings?.preparationMinutes} />;
+  return <DeliveryBoard><OrderBoard restaurantId={restaurantId} preparationMinutes={settings?.preparationMinutes} /></DeliveryBoard>;
 }
 
 function AdminOrders() {
@@ -405,6 +406,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
         {!table && <span className="inline-flex items-center gap-1.5"><CreditCard aria-hidden size={16} />{paymentMethodLabel(o.paymentMethod)}</span>}
       </div>
 
+      {delivery && !showRestaurant && <DeliveryOnOrder id={o._id}/>}
       {(showContactDetails || o.paymentMethod === 'CASH') && <div className="space-y-2 text-sm">
         {showContactDetails && !table && o.phone && (phoneHref
           ? <a href={phoneHref} target="_blank" rel="noopener noreferrer" aria-label={`Abrir WhatsApp de ${o.customerName}`} className="inline-flex items-center gap-1.5 font-semibold text-success underline underline-offset-2"><MessageCircle aria-hidden size={17} /> WhatsApp {o.phone}</a>
@@ -432,7 +434,7 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
         <p className="mt-2 flex flex-wrap justify-between gap-2 border-t border-border pt-2 font-heading text-base font-extrabold"><span>Total do pedido</span><span className="tabular-nums">{total}</span></p>
       </div>
 
-      {(o.rappidexDeliveryId || o.rappidexStatus || o.rappidexSyncStatus) && (
+      {(o.rappidexDeliveryId || o.rappidexStatus || (o.rappidexSyncStatus && o.rappidexSyncStatus !== 'OWN')) && (
         <div className="space-y-1 rounded-xl border border-border p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2"><strong className="inline-flex items-center gap-1.5"><Bike aria-hidden size={17} /> Rappidex</strong>{o.rappidexStatus && <StatusBadge tone="info">{o.rappidexStatusLabel || rappidexStatusLabel[o.rappidexStatus] || o.rappidexStatus}</StatusBadge>}</div>
           {o.rappidexDeliveryId && <p className="break-all text-xs text-text-secondary">Entrega: {o.rappidexDeliveryId}</p>}
@@ -579,6 +581,7 @@ function EmployeeCard({order,reload}:{order:Order;reload:()=>Promise<void>}){
     <header className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">#{order.orderNumber}</h3>
       <StatusBadge>{orderStatus[order.status]??'Em andamento'}</StatusBadge></header>
     <p className="text-sm">{order.fulfillment==='TABLE'?'Mesa':order.fulfillment==='PICKUP'?'Retirada':'Entrega'} · {new Date(order.createdAt).toLocaleString('pt-BR')}</p>
+    <DeliveryOnOrder id={order._id}/>
     {order.items.map((item,i)=><div key={i}><b>{item.quantity}× {item.productName}</b>
       {item.addons?.length>0&&<p>{item.addons.map(a=>a.name).join(', ')}</p>}
       {item.observation&&<p className="text-sm text-text-secondary">{item.observation}</p>}</div>)}
@@ -627,7 +630,7 @@ function EmployeeOrders() {
     }
   }, [group, page, request]);
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
-  useOrderSocket(useCallback(() => { void load(true); }, [load]), 'STAFF');
+  useOrderSocket(useCallback(() => { void load(true); refreshOrders(); }, [load]), 'STAFF',refreshOrders);
   const totals=counts??Object.fromEntries((Object.keys(groups) as Group[]).map(key=>[key==='in-progress'?'inProgress':key,orders.filter(order=>groupFor(order.status)===key).length])) as Counts;
   function select(next:Group|''){
     if(next===group&&page===1)return;

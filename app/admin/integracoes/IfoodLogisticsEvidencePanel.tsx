@@ -1,10 +1,11 @@
 'use client';
 import {useState} from 'react';
+import {brasiliaDate} from '../../../lib/ifood-brasilia';
 import {useDashboard} from '../../../components/dashboard/DashboardContext';
 import {Panel,StatusBadge} from '../../../components/ui/dashboard';
 
 type Trace={id?:string;at:string;requestId:string;origin:string;method:string;endpoint:string;orderRef?:string;httpStatus?:number;durationMs:number;decision:string;retryMs?:number;applicationMode?:string};
-type Evidence={available:boolean;records:Trace[];droppedOnInstance:number;retentionDays:number;limit:number};
+type Evidence={clientId?:string;consultedAt?:string;available:boolean;records:Trace[];droppedOnInstance:number;retentionDays:number;limit:number};
 type Lab={origin:'SIMULACAO_ISOLADA';generatedAt:string;scenarios:{scenario:string;passed:boolean;description:string;records:Trace[]}[]};
 const base='/admin/ifood-logistics/evidence';
 const decisions:Record<string,string>={RESPONSE:'Resposta HTTP',NETWORK_ERROR:'Falha de transporte',TOKEN_REFRESH:'Renovação de token iniciada',RATE_LIMIT:'Limite recebido',RATE_LIMIT_WAIT:'Bloqueio local durante espera',INVALID_CODE:'Código inválido identificado',ALREADY_VERIFIED:'Código já validado',WEBHOOK_ACCEPTED:'Webhook aceito pelo servidor',DUPLICATE_BLOCKED:'Duplicidade bloqueada localmente'};
@@ -17,9 +18,9 @@ const scenarios=[{code:'200',title:'Recebimento de webhook',check:(r:Trace)=>r.o
 function TraceTable({rows,simulated=false}:{rows:Trace[];simulated?:boolean}){
   if(!rows.length)return <p className="text-sm text-text-secondary">Nenhum registro encontrado.</p>;
   return <div className="overflow-x-auto"><table className="w-full text-left text-xs">
-    <thead><tr className="border-b border-border"><th className="p-2">Data / origem</th><th className="p-2">Operação / referência</th><th className="p-2">HTTP</th><th className="p-2">Tratamento</th></tr></thead>
+    <thead><tr className="border-b border-border"><th className="p-2">Brasília / origem</th><th className="p-2">Operação / referência</th><th className="p-2">HTTP</th><th className="p-2">Tratamento</th></tr></thead>
     <tbody>{rows.map((r,i)=><tr className="border-b border-border align-top" key={r.id||r.requestId+'-'+i}>
-      <td className="p-2 whitespace-nowrap">{new Date(r.at).toLocaleString('pt-BR')}<p>{simulated?'SIMULAÇÃO · ':''}{origins[r.origin]||r.origin}</p>{r.applicationMode&&<p>{r.applicationMode==='shared'?'App compartilhado':r.applicationMode==='independent'?'App independente':'Conflito'}</p>}</td>
+      <td className="p-2 whitespace-nowrap">{brasiliaDate(r.at)}<p>{simulated?'SIMULAÇÃO · ':''}{origins[r.origin]||r.origin}</p>{r.applicationMode&&<p>{r.applicationMode==='shared'?'App compartilhado':r.applicationMode==='independent'?'App independente':'Conflito'}</p>}</td>
       <td className="p-2 break-all">{r.method} {r.endpoint}<p>{r.orderRef?'Pedido final '+r.orderRef+' · ':''}{r.durationMs} ms</p><p title={r.requestId}>Rastreio {r.requestId.slice(0,8)}</p></td>
       <td className="p-2">{r.httpStatus??'—'}</td><td className="p-2">{decisions[r.decision]||r.decision}{r.retryMs!==undefined&&<p>Espera: {Math.ceil(r.retryMs/1000)} s</p>}</td>
     </tr>)}</tbody>
@@ -33,6 +34,7 @@ function downloadJson(data:unknown,name:string){
 export function IfoodLogisticsEvidencePanel(){
   const {request}=useDashboard();
   const [data,setData]=useState<Evidence>(),[lab,setLab]=useState<Lab>();
+  const [orderRef,setOrderRef]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[filter,setFilter]=useState('ALL');
   async function load(){
     setBusy(true);setError('');
@@ -43,18 +45,26 @@ export function IfoodLogisticsEvidencePanel(){
     try{setLab(await request<Lab>(base+'/lab',{method:'POST'}));}catch(e){setError(e instanceof Error?e.message:'Não foi possível executar o laboratório.');}finally{setBusy(false);}
   }
   const rows=data?.records??[];
-  const filtered=rows.filter(r=>filter==='ALL'||filter==='LOCAL'&&r.origin==='CONTROLE_LOCAL'||String(r.httpStatus)===filter);
+  const ref=orderRef.trim().toLowerCase();
+  const filtered=rows.filter(r=>(!ref||r.orderRef?.endsWith(ref))&&
+    (filter==='ALL'||filter==='LOCAL'&&r.origin==='CONTROLE_LOCAL'||String(r.httpStatus)===filter));
   return <Panel title="Central de evidências técnicas · iFood Logistics" description="Registros observados na integração e laboratório isolado para o vídeo técnico de homologação.">
     <div className="space-y-4 text-sm">
       <p>Somente superadministradores. Os registros são de toda a aplicação Logistics configurada, não apenas da loja selecionada. O modo compartilhado identifica o aplicativo, não certifica que um pedido seja de teste. Nenhum token, código de entrega, telefone ou payload é armazenado aqui.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="mf-button mf-button--primary" disabled={busy} onClick={()=>void load()}>Atualizar evidências reais</button>
         <button type="button" className="mf-button" disabled={busy} onClick={()=>void simulate()}>Executar laboratório isolado</button>
-        <button type="button" className="mf-button" disabled={busy||!data?.available||!rows.length} onClick={()=>downloadJson({origin:'REGISTROS_OBSERVADOS',exportedAt:new Date().toISOString(),...data},'menu-flow-logistics-evidencias.json')}>Exportar registros JSON</button>
+        <button type="button" className="mf-button" disabled={busy||!data?.available||!filtered.length} onClick={()=>downloadJson({origin:'REGISTROS_OBSERVADOS',exportedAt:new Date().toISOString(),...data,records:filtered,filter,orderRef:ref},'menu-flow-logistics-evidencias.json')}>Exportar registros filtrados (JSON)</button>
       </div>
+      {data && <div className="space-y-1 break-words rounded-xl bg-background p-3">
+        <p className="break-all"><strong>Client ID configurado agora</strong> · {data.clientId || 'Indisponível'}</p>
+        {data.consultedAt && <p>Consulta em {brasiliaDate(data.consultedAt)} (Brasília)</p>}
+        <p>Para o chamado, baixe os logs oficiais em Developer Portal → Logs da API → HTTP Requests.
+          Confira o aplicativo usado na gravação e o período de cada vídeo.</p>
+      </div>}
       {error&&<p role="alert" className="text-danger">{error}</p>}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{scenarios.map(s=>{
-        const seen=rows.some(s.check);
+        const seen=filtered.some(s.check);
         return <div className="rounded-xl border border-border p-3" key={s.code}><strong>HTTP {s.code} · {s.title}</strong><p className="mt-2"><StatusBadge tone={seen?'success':'neutral'}>{seen?'Retorno registrado':'Sem evidência neste recorte'}</StatusBadge></p></div>;
       })}</div>
       <p className="text-xs text-text-secondary">Um retorno registrado não comprova, por si só, todo o cenário nem aprovação do iFood. HTTP 200 do webhook indica resposta do Menu Flow após aceitar o envelope assinado. HTTP 401 indica início da renovação; confira as respostas seguintes com o mesmo rastreio. Código incorreto também pode retornar 400 ou 409. Um conflito local não é uma resposta HTTP do iFood.</p>
@@ -67,6 +77,11 @@ export function IfoodLogisticsEvidencePanel(){
             <option value="ALL">Todos</option><option value="200">HTTP 200</option><option value="202">HTTP 202</option><option value="400">HTTP 400</option><option value="401">HTTP 401</option><option value="409">HTTP 409</option><option value="422">HTTP 422</option><option value="429">HTTP 429</option><option value="LOCAL">Controle local</option>
           </select>
         </label>
+        <label className="block font-semibold">Final do ID do pedido
+          <input className="field font-normal" placeholder="Até 8 caracteres do UUID" maxLength={8} value={orderRef}
+            onChange={e=>setOrderRef(e.target.value)}/>
+        </label>
+        <p>{filtered.length} de {rows.length} registros. Os filtros também se aplicam aos indicadores e ao arquivo JSON.</p>
         <TraceTable rows={filtered}/>
       </div>}
       <section className="space-y-3 rounded-xl border border-border p-3">

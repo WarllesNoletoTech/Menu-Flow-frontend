@@ -92,13 +92,17 @@ export function Management({ request, module }: { request: Requester; module: 'm
           base={path + '/' + selected + '/' + current.merchantId + '/' + module}
           store={current.name}
           catalog={catalog}
+          recording={{ clientId: list!.clientId, merchantId: current.merchantId }}
         />
       )}
     </div>
   );
 }
-function StoreView({ catalog, ...props }: Props & { catalog: boolean }) {
-  return catalog ? <Catalog {...props} /> : <Merchant {...props} />;
+function StoreView({ catalog, recording, ...props }: Props & {
+  catalog: boolean;
+  recording: { clientId: string; merchantId: string };
+}) {
+  return catalog ? <Catalog {...props} /> : <Merchant {...props} recording={recording} />;
 }
 type OwnerProps = { request: Requester; restaurantId: string };
 export function OwnerStore({ request, restaurantId, catalog = false }: OwnerProps & { catalog?: boolean }) {

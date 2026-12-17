@@ -69,3 +69,38 @@ export function verifyPause(input: PauseRequest, rows: IfoodPause[]) {
 export function pausePeriod(p: Pick<IfoodPause, 'start' | 'end'>) {
   return brasiliaDate(p.start) + ' até ' + brasiliaDate(p.end);
 }
+
+export type MerchantShift = { dayOfWeek: string; start: string; duration: number };
+export type MerchantWeek = { version: string; shifts: MerchantShift[] };
+
+export function merchantWeekend(current: MerchantShift[]): MerchantShift[] {
+  return [
+    ...current.filter((row) => !['SATURDAY', 'SUNDAY'].includes(row.dayOfWeek)),
+    { dayOfWeek: 'SATURDAY', start: '10:00:00', duration: 540 },
+    { dayOfWeek: 'SUNDAY', start: '09:00:00', duration: 180 },
+    { dayOfWeek: 'SUNDAY', start: '13:00:00', duration: 180 },
+    { dayOfWeek: 'SUNDAY', start: '17:00:00', duration: 360 },
+  ];
+}
+
+export function sameMerchantHours(a: MerchantShift[], b: MerchantShift[]) {
+  const keys = (rows: MerchantShift[]) =>
+    rows
+      .map((s) => [s.dayOfWeek, s.start.length === 5 ? s.start + ':00' : s.start, s.duration].join('/'))
+      .sort();
+  return JSON.stringify(keys(a)) === JSON.stringify(keys(b));
+}
+
+// Retry only the GET. A second PUT risks overwriting changes made in the portal.
+export async function verifyMerchantWeek(
+  expected: MerchantShift[],
+  read: () => Promise<MerchantWeek>,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+) {
+  for (const delay of [0, 1200, 2500]) {
+    if (delay) await wait(delay);
+    const current = await read();
+    if (sameMerchantHours(expected, current.shifts)) return current;
+  }
+  return undefined;
+}
