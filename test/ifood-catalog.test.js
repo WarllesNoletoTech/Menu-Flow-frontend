@@ -114,3 +114,17 @@ test('precos selecionados usam IDs de item, em sequencia, sem repetir sucessos',
   assert.deepEqual(result, {succeeded:['a','c'],failed:[{id:'b',message:'HTTP 400'}]});
   await assert.rejects(saveSelectedPrices([{id:'a',price:22},{id:'b',price:0}], async () => assert.fail('no writes')), /validos|válidos/);
 });
+
+test('disponibilidade em lote usa contratos individuais e preserva sucessos', async () => {
+  const { saveSelectedStatuses } = require('../.test-dist/ifood-catalog');
+  for (const status of ['AVAILABLE', 'UNAVAILABLE']) {
+    const calls = [];
+    const result = await saveSelectedStatuses(['a','b','c'].map(id => ({id,status})), async row => {
+      calls.push(row);
+      if (row.id === 'b') throw Error('HTTP 400');
+    });
+    assert.deepEqual(calls, ['a','b','c'].map(id => ({id,status})));
+    assert.deepEqual(result, {succeeded:['a','c'],failed:[{id:'b',message:'HTTP 400'}]});
+  }
+  await assert.rejects(saveSelectedStatuses([{id:'a',status:'AVAILABLE'},{id:'b',status:'BAD'}], async () => assert.fail('no writes')), /inválida/);
+});

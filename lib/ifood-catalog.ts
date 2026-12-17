@@ -128,3 +128,24 @@ export async function saveSelectedPrices(
   }
   return { succeeded, failed };
 }
+
+// Validate the entire selection before any write, then isolate each result.
+export async function saveSelectedStatuses(
+  changes: { id: string; status?: string }[],
+  save: (row: { id: string; status: string }) => Promise<void>,
+) {
+  if (!changes.length || changes.length > 100 || new Set(changes.map(c => c.id)).size !== changes.length ||
+      changes.some(c => !c.id || !['AVAILABLE', 'UNAVAILABLE'].includes(c.status ?? '')))
+    throw new Error('Seleção ou disponibilidade inválida.');
+  const succeeded: string[] = [];
+  const failed: { id: string; message: string }[] = [];
+  for (const row of changes) {
+    try {
+      await save({ id: row.id, status: row.status! });
+      succeeded.push(row.id);
+    } catch (error) {
+      failed.push({ id: row.id, message: error instanceof Error ? error.message : 'Falha na atualização.' });
+    }
+  }
+  return { succeeded, failed };
+}
