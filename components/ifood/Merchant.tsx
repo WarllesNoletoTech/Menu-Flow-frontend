@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Panel } from '../ui/dashboard';
 import { type Props, useTask } from './common';
+import { brasiliaInput, brasiliaInstant, brasiliaDate, pauseInstant } from '../../lib/ifood-brasilia';
 
 type Shift = { dayOfWeek: string; start: string; duration: number };
 type Schedule = { version: string; shifts: Shift[] };
@@ -33,11 +34,6 @@ const days: Record<string, string> = {
 const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
 const time = (n: number) =>
   String(Math.floor(n / 60) % 24).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
-const date = (value: string) => new Date(value).toLocaleString('pt-BR');
-function local(ms: number) {
-  const d = new Date(ms);
-  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
 export function Merchant({ base, store, request }: Props) {
   const [details, setDetails] = useState<Details>(),
     [status, setStatus] = useState<Status[]>();
@@ -151,8 +147,8 @@ export function Merchant({ base, store, request }: Props) {
                 method: 'POST',
                 body: JSON.stringify({
                   description: reason,
-                  start: new Date(start).toISOString(),
-                  end: new Date(end).toISOString(),
+                  start: brasiliaInstant(start),
+                  end: brasiliaInstant(end),
                 }),
               });
               setReason('');
@@ -196,16 +192,14 @@ export function Merchant({ base, store, request }: Props) {
               />
             </label>
           </div>
-          <p className="text-xs text-text-secondary">
-            Fuso do dispositivo · {Intl.DateTimeFormat().resolvedOptions().timeZone}
-          </p>
+          <p className="text-xs text-text-secondary">Horário de Brasília · America/Sao_Paulo</p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className="mf-button"
               onClick={() => {
-                setStart(local(Date.now() + 60000));
-                setEnd(local(Date.now() + 31 * 60000));
+                setStart(brasiliaInput(Date.now() + 60000));
+                setEnd(brasiliaInput(Date.now() + 31 * 60000));
               }}
             >
               Preencher 30 minutos
@@ -222,14 +216,16 @@ export function Merchant({ base, store, request }: Props) {
             <div>
               <strong>{p.description}</strong>
               <p>
-                {date(p.start)} até {date(p.end)}
+                {brasiliaDate(p.start)} até {brasiliaDate(p.end)}
               </p>
               <p>
-                {Date.parse(p.start) > Date.now()
-                  ? 'Programada'
-                  : Date.parse(p.end) > Date.now()
-                    ? 'Ativa'
-                    : 'Encerrada'}
+                {!Number.isFinite(pauseInstant(p.start)) || !Number.isFinite(pauseInstant(p.end))
+                  ? 'Horário inválido'
+                  : pauseInstant(p.start) > Date.now()
+                    ? 'Programada'
+                    : pauseInstant(p.end) > Date.now()
+                      ? 'Ativa'
+                      : 'Encerrada'}
               </p>
             </div>
             <button
