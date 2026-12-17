@@ -196,19 +196,38 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
       return 'Item enviado e consultado';
     });
   }
+  // The write succeeded. Retry only the read if iFood still returns the previous revision.
+  async function verifyEdit(id: string, matches: (data: Flat) => boolean) {
+    const data = await readSavedItem(async () => {
+      const current = await detail(id);
+      if (!matches(current))
+        throw new Error('Alteração enviada. O iFood ainda mostra dados diferentes. Recarregue o item antes de repetir.');
+      return current;
+    }, lifetime.current!.signal);
+    showItem(data, data.item.categoryId ?? category);
+    return 'Alteração confirmada pelo iFood';
+  }
   function edit(row: Draft, productId: string) {
     void run(async () => {
+      const id = flat!.item.id;
+      const imagePath = await photo(row.file);
       await request(
-        itemPath + '/' + flat!.item.id,
+        itemPath + '/' + id,
         json('PUT', {
           name: row.name,
           description: row.description,
           productId,
-          imagePath: await photo(row.file),
+          imagePath,
         }),
       );
-      await refresh();
-      return 'Dados enviados. Confira o item atualizado';
+      return verifyEdit(id, (data) => {
+        const product = data.products.find((p) => p.id === productId);
+        return (
+          product?.name === row.name.trim() &&
+          (row.description === undefined || (product.description ?? '') === row.description.trim()) &&
+          (!imagePath || product.imagePath === imagePath)
+        );
+      });
     });
   }
   async function checkBatch(id: string) {
@@ -242,7 +261,7 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
     if (!confirm(action + ' no iFood de ' + store + '?')) return;
     void run(async () => {
       if (changes.length > 100) throw new Error('Selecione até 100 itens por vez.');
-      if (kind === 'items' && field === 'price') {
+      if (changes.length > 1 && kind === 'items' && field === 'price') {
         for (const row of changes) if (!row.productId) row.productId = (await detail(row.id)).item.productId;
       }
       const result = await request<{ batchId?: string }>(
@@ -253,6 +272,11 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
         setBatch(result.batchId);
         return checkBatch(result.batchId);
       }
+      if (flat && one)
+        return verifyEdit(flat.item.id, (data) => {
+          const entry = kind === 'items' ? data.item : data.options.find((o) => o.id === one.id);
+          return !!entry && (field === 'price' ? entry.price?.value === one.price : entry.status === one.status);
+        });
       await refresh();
       return 'Alteração enviada. Confira os dados consultados';
     });
@@ -604,6 +628,19 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
               }}
             >
               ← Voltar aos itens
+            </button>
+            <button
+              type="button"
+              className="mf-button ml-2"
+              onClick={() => {
+                if (discardOthers())
+                  void run(async () => {
+                    await refresh();
+                    return 'Item consultado no iFood';
+                  });
+              }}
+            >
+              Recarregar item
             </button>
             <Panel
               title="Item e complementos"
