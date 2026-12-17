@@ -4,7 +4,7 @@ export type Draft = { name: string; description?: string; file?: File; price: st
 export type Entry = { id: string; productId: string; status: string; price?: { value: number } };
 export type Product = { id: string; name: string; description?: string; imagePath?: string };
 export type Flat = {
-  item: Entry & { type: string };
+  item: Entry & { type: string; categoryId?: string };
   products: Product[];
   options: Entry[];
   optionGroups: { id: string; name: string; optionIds: string[] }[];

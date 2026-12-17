@@ -12,8 +12,17 @@ import {
   NewProducts,
   Price,
 } from './CatalogForms';
+import {
+  type Category,
+  nextCategory,
+  readCategory,
+  readSavedItem,
+  rememberItem,
+  summary,
+} from '../../lib/ifood-catalog';
+import { withRequestDeadline } from '../../lib/request-deadline';
 
-type Category = { id: string; name: string; items?: (Partial<Entry> & { id: string; name: string })[] };
+type Saved = { id: string; name: string; categoryId: string; menu: string };
 type Menu = { catalogId: string; context?: string[]; status?: string };
 type Batch = {
   status: string;
@@ -39,16 +48,22 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [flat, setFlat] = useState<Flat>(),
     [version, setVersion] = useState(0);
+  const [saved, setSaved] = useState<Saved>();
+  const recent = useRef<Saved | undefined>(undefined);
   const [batch, setBatch] = useState('');
   const current = categories?.find((c) => c.id === category);
   const [query, search] = useState(''),
     [filter, setFilter] = useState('');
   const [quick, setQuick] = useState<{ id: string; value: string }>();
   const needle = normalizeName(query);
-  const items = (needle ? (categories ?? []) : current ? [current] : []).flatMap((c) =>
+  const visibleCategories = needle ? (categories ?? []) : current ? [current] : [];
+  const missing = nextCategory(categories ?? [], category, !!needle);
+  const incomplete = visibleCategories.find((c) => c.error);
+  const waitingForItem = saved && saved.menu === menu && saved.categoryId === category;
+  const items = visibleCategories.flatMap((c) =>
     (c.items ?? [])
       .filter((i) => (!filter || i.status === filter) && normalizeName(i.name ?? '').includes(needle))
-      .map((i) => ({ ...i, categoryName: c.name })),
+      .map((i) => ({ ...i, categoryName: c.name, categoryId: c.id })),
   );
   function resetActions() {
     setQuick(undefined);
@@ -71,7 +86,46 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
   const selectedItems = items.filter((i) => Object.hasOwn(selected, i.id));
   const catalogs = base + '/catalogs';
   const itemPath = base + '/items';
-  const detail = (id: string) => request<Flat>(itemPath + '/' + id);
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const session = new AbortController();
+    lifetime.current = session;
+    return () => session.abort();
+  }, []);
+  const detail = (id: string) =>
+    withRequestDeadline(
+      (signal) => request<Flat>(itemPath + '/' + encodeURIComponent(id), { signal, cache: 'no-store' }),
+      lifetime.current?.signal,
+    );
+  // Cancel obsolete reads before they can overwrite a newer selection or an open editor.
+  useEffect(() => {
+    if (!missing || busy || flat || batch) return;
+    const controller = new AbortController();
+    const update = (patch: Partial<Category>) => {
+      if (controller.signal.aborted) return;
+      setCategories((rows) => rows?.map((c) => (c === missing ? { ...c, ...patch, checked: true } : c)));
+    };
+    const last = recent.current;
+    const recentId = last?.menu === menu && last.categoryId === missing.id ? last.id : undefined;
+    void readCategory(request, base, missing, controller.signal, recentId).then(
+      (items) => update({ items, error: undefined }),
+      (error) => update({ error: error instanceof Error ? error.message : 'Falha ao consultar a categoria.' }),
+    );
+    return () => controller.abort();
+  }, [missing, request, base, busy, flat, batch, menu]);
+  function showItem(data: Flat, categoryId: string) {
+    if (data.item.categoryId && data.item.categoryId !== categoryId)
+      throw new Error('A categoria do item mudou. Atualize o cardápio.');
+    const row = summary(data);
+    setCategories((rows) => rows && rememberItem(rows, categoryId, row));
+    setFlat(data);
+    setVersion((v) => v + 1);
+    setSaved((current) => (current?.id === row.id ? undefined : current));
+  }
+  async function openSaved(target: Saved) {
+    const data = await readSavedItem(() => detail(target.id), lifetime.current!.signal);
+    showItem(data, target.categoryId);
+  }
   function choose(id: string) {
     setCategory(id);
     resetActions();
@@ -87,13 +141,17 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
     setCategories(undefined);
     if (!id) return;
     const rows = await request<Category[]>(catalogs + '/' + id + '/categories');
+    if (!Array.isArray(rows)) throw new Error('O iFood não retornou as categorias. Atualize o cardápio.');
     setCategories(rows);
     choose(rows.find((c) => c.id === prefer)?.id ?? rows[0]?.id ?? '');
   }
   async function refresh(id = flat?.item.id) {
-    await list(menu, category);
-    if (id) setFlat(await detail(id));
-    setVersion((v) => v + 1);
+    if (id) {
+      const data = await detail(id);
+      showItem(data, data.item.categoryId ?? category);
+    } else {
+      await list(menu, category);
+    }
   }
   async function photo(file?: File) {
     if (!file) return;
@@ -120,8 +178,22 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
               json('PUT', { name: group, options: products }),
             )
           : await request<{ id: string }>(itemPath, json('POST', { categoryId: category, ...products[0] }));
-      await refresh(result.id);
-      return group !== undefined ? 'Grupo enviado e item consultado' : 'Item enviado e consultado';
+      if (group !== undefined) {
+        await refresh(result.id);
+        return 'Grupo enviado e item consultado';
+      }
+      const target = { id: result.id, categoryId: category, menu, name: products[0].name };
+      recent.current = target;
+      setSaved(target);
+      search('');
+      setFilter('');
+      resetActions();
+      try {
+        await openSaved(target);
+      } catch {
+        throw new Error('O iFood recebeu o cadastro. Consulte o item salvo antes de tentar cadastrar de novo.');
+      }
+      return 'Item enviado e consultado';
     });
   }
   function edit(row: Draft, productId: string) {
@@ -287,7 +359,7 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
                       ))}
                     </select>
                   </label>
-                  {(!autoLoad || !categories) && (
+                  {(!autoLoad || !categories || incomplete) && (
                     <button className="mf-button mt-2" onClick={() => run(() => list(menu, category))}>
                       Atualizar categorias e itens
                     </button>
@@ -333,6 +405,18 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
             )}
           </Panel>
         )}
+        {saved && saved.menu === menu && !flat && (
+          <div role="status" className="space-y-2 rounded-xl border border-border p-3">
+            <strong className="block break-words">{saved.name} · Cadastro enviado ao iFood</strong>
+            {busy ? (
+              <p>Buscando o item para edição…</p>
+            ) : (
+              <button className="mf-button mf-button--primary" onClick={() => run(() => openSaved(saved))}>
+                Consultar e editar item salvo
+              </button>
+            )}
+          </div>
+        )}
         {current && !flat && (
           <Panel
             title={needle ? 'Resultados em todas as categorias' : current.name}
@@ -368,13 +452,20 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
                 </select>
               </label>
             </div>
-            {!needle && (
+            {missing && <p role="status">Consultando os itens no iFood…</p>}
+            {incomplete && (
+              <p role="alert" className="mb-3 text-warning">
+                {needle ? 'Busca incompleta. ' : 'Não foi possível conferir todos os itens. '}
+                {incomplete.error} Use “Atualizar categorias e itens”.
+              </p>
+            )}
+            {!needle && !waitingForItem && (
               <details key={category + version} className="mb-4 rounded-xl border border-border p-3">
                 <summary className="cursor-pointer font-bold">Novo item</summary>
                 <NewProducts save={create} />
               </details>
             )}
-            {!items.length && (
+            {!items.length && !missing && !incomplete && !waitingForItem && (
               <p>
                 {needle || filter
                   ? 'Nenhum resultado. Confira o nome ou o filtro.'
@@ -407,7 +498,7 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
                       }}
                     />
                     <span>
-                      <strong className="block break-all">{i.name}</strong>
+                      <strong className="block break-all">{i.name || 'Item ' + i.id}</strong>
                       {needle && <span className="block text-xs text-text-secondary">{i.categoryName}</span>}
                       {typeof i.price?.value === 'number' ? reais.format(i.price.value) + ' · ' : ''}
                       {i.status === 'AVAILABLE' ? 'Ativo' : i.status === 'UNAVAILABLE' ? 'Pausado' : i.status}
@@ -462,8 +553,7 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
                         className="mf-button mf-button--primary"
                         onClick={() =>
                           run(async () => {
-                            setFlat(await detail(i.id));
-                            setVersion((v) => v + 1);
+                            showItem(await detail(i.id), i.categoryId);
                           })
                         }
                       >
