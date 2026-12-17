@@ -1,15 +1,9 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Dialog } from '../ui/dashboard';
-import { type Requester, useTask } from './common';
-import {
-  brasiliaDate,
-  pauseInstant,
-  pausePeriod,
-  verifyPause,
-  type IfoodPause as Pause,
-  type PauseRequest,
-} from '../../lib/ifood-brasilia';
+import type { Requester } from './common';
+import { brasiliaDate, pauseInstant, type IfoodPause as Pause } from '../../lib/ifood-brasilia';
+import { usePauses } from './usePauses';
 
 export type Reception = {
   restaurantId: string;
@@ -30,7 +24,17 @@ export function OrderReception({ request, restaurantId, onLocal }: Props) {
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
   const [dialog, choose] = useState<'local' | 'remote'>();
-  const lastPause = useRef<{ path: string; input: PauseRequest } | undefined>(undefined);
+  const path =
+    store?.apps[0] && store.merchantId
+      ? '/ifood-management/' +
+        store.apps[0] +
+        '/' +
+        store.restaurantId +
+        '/' +
+        store.merchantId +
+        '/merchant/interruptions'
+      : '';
+  const pauses = usePauses(request, path, dialog === 'remote');
   const lock = useRef(false);
   const update = useCallback(
     async (open?: boolean) => {
@@ -158,146 +162,79 @@ export function OrderReception({ request, restaurantId, onLocal }: Props) {
           </div>
         </Dialog>
       )}
-      {dialog === 'remote' && (
-        <RemotePauses request={request} store={store} lastPause={lastPause} close={() => choose(undefined)} />
-      )}
+      {dialog === 'remote' && <RemotePauses pauses={pauses} store={store} close={() => choose(undefined)} />}
     </section>
   );
 }
 
 function RemotePauses({
-  request,
+  pauses,
   store,
-  lastPause,
   close,
 }: {
-  request: Requester;
+  pauses: ReturnType<typeof usePauses>;
   store: Reception;
-  lastPause: { current: { path: string; input: PauseRequest } | undefined };
   close: () => void;
 }) {
-  const [rows, setRows] = useState<Pause[]>(),
-    [minutes, duration] = useState(30),
-    [reason, describe] = useState('Cozinha sobrecarregada');
-  const [now, tick] = useState(Date.now);
-  const { busy, run, feedback } = useTask();
-  const path =
-    '/ifood-management/' +
-    store.apps[0] +
-    '/' +
-    store.restaurantId +
-    '/' +
-    store.merchantId +
-    '/merchant/interruptions';
-  const [warning, setWarning] = useState('');
-  async function read(afterPost = false) {
-    setRows(undefined);
-    const result = await request<Pause[]>(path);
-    if (
-      !Array.isArray(result) ||
-      result.some(
-        (p) => !p.id || !Number.isFinite(pauseInstant(p.start)) || !Number.isFinite(pauseInstant(p.end)),
-      )
-    )
-      throw new Error('Não foi possível conferir as pausas. Confira no Portal do Parceiro.');
-    tick(Date.now());
-    const submitted = lastPause.current?.path === path ? lastPause.current.input : undefined;
-    const check = submitted && verifyPause(submitted, result);
-    if (afterPost && check?.state === 'pending') {
-      throw new Error('O iFood ainda não confirmou esse horário. Atualize as pausas antes de repetir.');
-    }
-    if (submitted && check?.state === 'different') {
-      setWarning(
-        'O horário da pausa não confere. Você pediu de ' +
-          pausePeriod(submitted) +
-          '. O iFood listou de ' +
-          pausePeriod(check.saved) +
-          '. Confira no Portal do Parceiro antes de criar outra pausa.',
-      );
-    } else {
-      setWarning('');
-      if (submitted) lastPause.current = undefined;
-    }
-    setRows(result);
-    return { rows: result, state: check?.state };
-  }
-  const refresh = () =>
-    run(async () => {
-      await read();
-    });
-  useEffect(() => {
-    void refresh();
-  }, [path]);
-  // Only a local timer. No periodic requests to iFood.
-  useEffect(() => {
-    const next = Math.min(
-      ...(rows ?? []).flatMap((p) => [pauseInstant(p.start), pauseInstant(p.end)]).filter((ms) => ms > now),
-    );
-    if (!Number.isFinite(next)) return;
-    const timer = setTimeout(() => tick(Date.now()), Math.min(2147483647, Math.max(1, next - Date.now())));
-    return () => clearTimeout(timer);
-  }, [rows, now]);
-  const active = rows?.filter((p) => pauseInstant(p.start) <= now && pauseInstant(p.end) > now);
+  const [minutes, duration] = useState(30);
+  const [reason, describe] = useState('Cozinha sobrecarregada');
+  const [error, fail] = useState('');
+  const { list, rows, now, feedback, pending, sending, reading, mismatch } = pauses;
+  const active = rows?.filter((p) => pauseInstant(p.start) <= now);
   const future = rows?.filter((p) => pauseInstant(p.start) > now);
   function pause() {
-    void run(async () => {
-      const start = Math.floor(Date.now() / 1000) * 1000,
-        end = start + minutes * 60000;
-      if (future?.some((p) => pauseInstant(p.start) < end))
-        throw new Error('Já existe uma pausa programada nesse período. Escolha uma duração menor.');
-      setRows(undefined);
-      const input = {
+    fail('');
+    const start = Math.floor(Date.now() / 1000) * 1000,
+      end = start + minutes * 60000;
+    if (rows?.some((p) => pauseInstant(p.start) < end && pauseInstant(p.end) > start)) {
+      fail('Já existe uma pausa nesse período. Confira a lista ou escolha uma duração menor.');
+      return;
+    }
+    void list.change({
+      kind: 'create',
+      pause: {
         description: reason,
         start: new Date(start).toISOString(),
         end: new Date(end).toISOString(),
-      };
-      const saved = await request<{ result?: { id?: string } }>(path, {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-      const submitted = { ...input, id: saved?.result?.id };
-      lastPause.current = { path, input: submitted };
-      const result = await read(true);
-      if (result.state !== 'confirmed') return;
-      return 'Pausa confirmada pelo iFood';
+      },
     });
   }
   function resume(p: Pause) {
     if (!confirm('Encerrar a pausa de ' + store.name + ' no iFood agora?')) return;
-    void run(async () => {
-      if (pauseInstant(p.start) > Date.now() || pauseInstant(p.end) <= Date.now())
-        throw new Error('Atualize as pausas antes de continuar.');
-      setRows(undefined);
-      await request(path + '/' + encodeURIComponent(p.id), { method: 'DELETE' });
-      const result = await read();
-      if (result.rows.some((r) => r.id === p.id && pauseInstant(r.end) > Date.now()))
-        throw new Error('A pausa ainda aparece no iFood. Atualize para conferir.');
-      return 'Pausa encerrada. A reabertura depende dos horários e da disponibilidade no iFood';
-    });
+    fail('');
+    if (pauseInstant(p.start) > Date.now() || pauseInstant(p.end) <= Date.now()) {
+      void list.refresh();
+      return;
+    }
+    void list.change({ kind: 'remove', pause: p });
   }
   return (
     <Dialog
       title="Pausas do iFood"
       onClose={() => {
-        if (!busy) close();
+        if (!sending) close();
       }}
     >
       <div className="space-y-4 text-sm">
         <p>{store.name} · Horário de Brasília. A pausa afeta apenas o iFood.</p>
         {feedback}
-        {warning && (
-          <div className="space-y-2">
-            <p className="text-danger" role="alert">
-              {warning}
-            </p>
-            <p>O lojista pode remover a pausa em Integrações → iFood Merchant → Listar pausas.</p>
-          </div>
+        {error && (
+          <p role="alert" className="text-danger">
+            {error}
+          </p>
+        )}
+        {mismatch && (
+          <p>O lojista pode remover a pausa em Integrações → Loja, pausas e horários → Listar pausas.</p>
         )}
         {active?.map((p) => (
           <div key={p.id} className="space-y-2 rounded-xl border border-border p-3">
             <strong className="block">Pausa ativa até {brasiliaDate(p.end)}</strong>
             <p>{p.description}</p>
-            <button className="mf-button mf-button--primary" disabled={busy} onClick={() => resume(p)}>
+            <button
+              className="mf-button mf-button--primary"
+              disabled={!!pending || pauses.offline}
+              onClick={() => resume(p)}
+            >
               {active.length === 1 ? 'Reativar no iFood' : 'Encerrar esta pausa'}
             </button>
           </div>
@@ -317,8 +254,8 @@ function RemotePauses({
             ))}
           </details>
         )}
-        {!warning && active?.length === 0 && (
-          <fieldset className="min-w-0 space-y-3" disabled={busy}>
+        {!mismatch && !pending && active?.length === 0 && (
+          <fieldset className="min-w-0 space-y-3" disabled={pauses.offline}>
             <strong className="block">Nenhuma pausa ativa</strong>
             <label className="block">
               Motivo
@@ -346,10 +283,17 @@ function RemotePauses({
           </fieldset>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <button className="mf-button" disabled={busy} onClick={refresh}>
+          <button
+            className="mf-button"
+            disabled={reading || sending || pauses.offline}
+            onClick={() => {
+              fail('');
+              void list.refresh();
+            }}
+          >
             Atualizar pausas
           </button>
-          <button className="mf-button" disabled={busy} onClick={close}>
+          <button className="mf-button" disabled={sending} onClick={close}>
             Fechar
           </button>
         </div>

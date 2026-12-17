@@ -1,36 +1,12 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Panel } from '../ui/dashboard';
 import { type Props, useTask } from './common';
-import {
-  brasiliaInput,
-  brasiliaInstant,
-  brasiliaDate,
-  pauseInstant,
-  verifyPause,
-  pausePeriod,
-  type IfoodPause as Pause,
-} from '../../lib/ifood-brasilia';
+import { brasiliaInput, brasiliaInstant, brasiliaDate, pauseInstant } from '../../lib/ifood-brasilia';
+import { usePauses } from './usePauses';
 
 type Shift = { dayOfWeek: string; start: string; duration: number };
 type Schedule = { version: string; shifts: Shift[] };
-function PauseState({ pause }: { pause: Pause }) {
-  const start = pauseInstant(pause.start);
-  const end = pauseInstant(pause.end);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const next = now < start ? start : end;
-    if (!Number.isFinite(next) || next <= now) return;
-    const timer = window.setTimeout(
-      () => setNow(Date.now()),
-      Math.min(2147483647, Math.max(0, next - Date.now())),
-    );
-    return () => window.clearTimeout(timer);
-  }, [start, end, now]);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return <p>Horário inválido</p>;
-  return <p>{now < start ? 'Programada' : now < end ? 'Ativa' : 'Encerrada'}</p>;
-}
-
 type Details = {
   name: string;
   corporateName: string;
@@ -61,8 +37,7 @@ const time = (n: number) =>
 export function Merchant({ base, store, request }: Props) {
   const [details, setDetails] = useState<Details>(),
     [status, setStatus] = useState<Status[]>();
-  const [pauses, setPauses] = useState<Pause[]>(),
-    [schedule, setSchedule] = useState<Schedule>();
+  const [schedule, setSchedule] = useState<Schedule>();
   const [reason, setReason] = useState(''),
     [start, setStart] = useState(''),
     [end, setEnd] = useState('');
@@ -70,11 +45,36 @@ export function Merchant({ base, store, request }: Props) {
   const hours = base + '/opening-hours',
     interruptions = base + '/interruptions';
   const readHours = async () => setSchedule(await request<Schedule>(hours));
-  const readPauses = async () => {
-    const rows = await request<Pause[]>(interruptions);
-    setPauses(rows);
-    return rows;
-  };
+  const pauses = usePauses(request, interruptions);
+  const [formError, setFormError] = useState('');
+  async function createPause() {
+    setFormError('');
+    try {
+      const pause = { description: reason.trim(), start: brasiliaInstant(start), end: brasiliaInstant(end) };
+      if (
+        !pause.description ||
+        Date.parse(pause.end) <= Date.now() ||
+        Date.parse(pause.end) - Date.parse(pause.start) < 60000
+      ) {
+        setFormError('Informe o motivo e uma pausa de pelo menos um minuto com término no futuro.');
+        return;
+      }
+      if (
+        !confirm(
+          'Interromper o recebimento de pedidos de ' + store + ' no iFood durante o período informado?',
+        )
+      )
+        return;
+      setStatus(undefined);
+      if (await pauses.list.change({ kind: 'create', pause })) {
+        setReason('');
+        setStart('');
+        setEnd('');
+      }
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Confira os dados da pausa.');
+    }
+  }
   const change = (shifts: Shift[]) => setSchedule({ ...schedule!, shifts });
   function update(i: number, values: Partial<Shift>) {
     change(schedule!.shifts.map((s, k) => (k === i ? { ...s, ...values } : s)));
@@ -163,110 +163,82 @@ export function Merchant({ base, store, request }: Props) {
         actions={
           <button
             className="mf-button"
-            onClick={() =>
-              run(async () => {
-                await readPauses();
-                return 'Pausas consultadas';
-              })
-            }
+            disabled={pauses.reading || pauses.sending || pauses.offline}
+            onClick={pauses.list.refresh}
           >
             Listar pausas
           </button>
         }
       >
         <form
-          className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (
-              !confirm(
-                'Interromper o recebimento de pedidos de ' + store + ' no iFood durante o período informado?',
-              )
-            )
-              return;
-            void run(async () => {
-              const input = {
-                description: reason.trim(),
-                start: brasiliaInstant(start),
-                end: brasiliaInstant(end),
-              };
-              const response = await request<{ result?: { id?: string } }>(interruptions, {
-                method: 'POST',
-                body: JSON.stringify(input),
-              });
-              setReason('');
-              setStart('');
-              setEnd('');
-              setStatus(undefined);
-              setPauses(undefined);
-              const rows = await readPauses();
-              const check = verifyPause({ ...input, id: response?.result?.id }, rows);
-              if (check.state === 'pending')
-                throw new Error(
-                  'Pausa enviada, mas ainda não confirmada na lista. Clique em Listar pausas antes de repetir o cadastro.',
-                );
-              if (check.state === 'different')
-                throw new Error(
-                  'Horários diferentes. Solicitado de ' +
-                    pausePeriod(input) +
-                    '. O iFood listou de ' +
-                    pausePeriod(check.saved) +
-                    '. Confira no Portal do Parceiro antes de repetir.',
-                );
-              return 'Horário confirmado na lista do iFood. Confira no Portal do Parceiro';
-            });
+            void createPause();
           }}
         >
-          <label className="block">
-            Motivo da pausa
-            <input
-              className="field"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-              maxLength={255}
-            />
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label>
-              Início
+          <fieldset
+            className="min-w-0 space-y-3"
+            disabled={!!pauses.pending || !!pauses.mismatch || pauses.offline}
+          >
+            <label className="block">
+              Motivo da pausa
               <input
                 className="field"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
                 required
-                type="datetime-local"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
+                maxLength={255}
               />
             </label>
-            <label>
-              Fim
-              <input
-                className="field"
-                required
-                type="datetime-local"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-              />
-            </label>
-          </div>
-          <p className="text-xs text-text-secondary">Horário de Brasília · America/Sao_Paulo</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="mf-button"
-              onClick={() => {
-                const nextMinute = Date.now() + 60000;
-                setStart(brasiliaInput(nextMinute));
-                setEnd(brasiliaInput(nextMinute + 30 * 60000));
-              }}
-            >
-              Preencher 30 minutos
-            </button>
-            <button className="mf-button mf-button--primary">Cadastrar pausa</button>
-          </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>
+                Início
+                <input
+                  className="field"
+                  required
+                  type="datetime-local"
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              </label>
+              <label>
+                Fim
+                <input
+                  className="field"
+                  required
+                  type="datetime-local"
+                  value={end}
+                  onChange={(e) => setEnd(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="text-xs text-text-secondary">Horário de Brasília · America/Sao_Paulo</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="mf-button"
+                onClick={() => {
+                  const nextMinute = Date.now() + 60000;
+                  setStart(brasiliaInput(nextMinute));
+                  setEnd(brasiliaInput(nextMinute + 30 * 60000));
+                }}
+              >
+                Preencher 30 minutos
+              </button>
+              <button className="mf-button mf-button--primary">Cadastrar pausa</button>
+            </div>
+          </fieldset>
         </form>
-        {pauses?.length === 0 && <p className="mt-3">Nenhuma pausa ativa ou programada.</p>}
-        {pauses?.map((p) => (
+        {formError && (
+          <p role="alert" className="mt-2 text-danger">
+            {formError}
+          </p>
+        )}
+        <div className="mt-3">{pauses.feedback}</div>
+        {pauses.rows?.length === 0 && !pauses.pending && (
+          <p className="mt-3">Nenhuma pausa ativa ou programada.</p>
+        )}
+        {pauses.rows?.map((p) => (
           <div
             key={p.id}
             className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"
@@ -276,19 +248,15 @@ export function Merchant({ base, store, request }: Props) {
               <p>
                 {brasiliaDate(p.start)} até {brasiliaDate(p.end)}
               </p>
-              <PauseState pause={p} />
+              <p>{pauseInstant(p.start) > pauses.now ? 'Programada' : 'Ativa'}</p>
             </div>
             <button
               className="mf-button text-danger"
+              disabled={!!pauses.pending || pauses.offline}
               onClick={() => {
-                if (confirm('Remover a pausa “' + p.description + '” de ' + store + ' no iFood?'))
-                  void run(async () => {
-                    await request(interruptions + '/' + encodeURIComponent(p.id), { method: 'DELETE' });
-                    setStatus(undefined);
-                    setPauses(undefined);
-                    await readPauses();
-                    return 'Remoção enviada. Confira no Portal do Parceiro';
-                  });
+                if (!confirm('Remover a pausa “' + p.description + '” de ' + store + ' no iFood?')) return;
+                setStatus(undefined);
+                void pauses.list.change({ kind: 'remove', pause: p });
               }}
             >
               Remover pausa
