@@ -220,7 +220,7 @@ function OrderBoard(props: BoardProps) {
 const groupIcons = { pending: Clock3, 'in-progress': Package, completed: CheckCircle2, cancelled: CircleSlash };
 const orderDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
-function OrderTabs({ active, counts, ready, select }: { active: Group; counts: Counts; ready: boolean; select: (group: Group) => void }) {
+function OrderTabs({ active, counts, ready, select }: { active: Group | ''; counts: Counts; ready: boolean; select: (group: Group) => void }) {
   return (
     <div role="tablist" aria-label="Grupos de pedidos" className="grid gap-3 mf-metric-grid">
       {(Object.keys(groups) as Group[]).map((key) => {
@@ -565,12 +565,13 @@ function EmployeeCard({order,reload}:{order:Order;reload:()=>Promise<void>}){
       (status==='OUT_FOR_DELIVERY'&&order.fulfillment!=='DELIVERY'))return false;
     return user?.permissions?.includes(['REJECTED','CANCELLED'].includes(status)?'ORDERS_CANCEL':'ORDERS_UPDATE');
   });
-  async function update(status:string){
+  const [pending,setPending]=useState('');
+  async function update(status:string,reason?:string){
     const critical=['REJECTED','CANCELLED'].includes(status);
-    const reason=critical?window.prompt('Informe o motivo para recusar ou cancelar o pedido.')?.trim():undefined;
-    if(critical&&!reason)return;
+    if(updating)return;
+    if(critical&&!reason){fail('');setPending(status);return}
     setUpdating(true);fail('');
-    try{await request('/employee/orders/'+order._id+'/status',{method:'PATCH',body:JSON.stringify({status,reason})});await reload()}
+    try{await request('/employee/orders/'+order._id+'/status',{method:'PATCH',body:JSON.stringify({status,reason})});setPending('');await reload()}
     catch(e){fail(e instanceof Error?e.message:'Confira o andamento antes de repetir.')}
     finally{setUpdating(false)}
   }
@@ -584,7 +585,8 @@ function EmployeeCard({order,reload}:{order:Order;reload:()=>Promise<void>}){
     {user?.permissions?.includes('ORDERS_PRICES')&&<strong>{money(order.totalCents??Math.round(order.total*100))}</strong>}
     {error&&<p role="alert" className="text-danger">{error}</p>}
     <div className="flex flex-wrap gap-2">{available.map(([key,label])=>
-      <button className="mf-button min-h-11" disabled={updating} key={key} onClick={()=>void update(key)}>{label}</button>)}</div>
+      <button className={'mf-button min-h-11 '+(['REJECTED','CANCELLED'].includes(key)?'mf-button--danger':'mf-button--primary')} disabled={updating} key={key} onClick={()=>void update(key)}>{label}</button>)}</div>
+    {pending&&<RejectModal cancelling={pending==='CANCELLED'} close={()=>{setPending('');fail('')}} error={error} submit={reason=>update(pending,reason)}/>}
   </article>
 }
 
@@ -626,24 +628,20 @@ function EmployeeOrders() {
   }, [group, page, request]);
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
   useOrderSocket(useCallback(() => { void load(true); }, [load]), 'STAFF');
-  const metrics = (Object.keys(groups) as Group[]).map(key => [key, counts ? countFor(counts, key) : orders.filter(order => groupFor(order.status) === key).length] as const);
+  const totals=counts??Object.fromEntries((Object.keys(groups) as Group[]).map(key=>[key==='in-progress'?'inProgress':key,orders.filter(order=>groupFor(order.status)===key).length])) as Counts;
+  function select(next:Group|''){
+    if(next===group&&page===1)return;
+    generation.current++;setGroup(next);setPage(1);setHasMore(false);setLoading(true);
+  }
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 mf-metric-grid">
-        {metrics.map(([key, count]) => {
-          const Icon = groupIcons[key];
-          return <MetricCard key={key} label={groups[key].label} value={loading || error ? '—' : count} icon={<Icon size={18} />} detail={counts ? 'Total do estabelecimento' : 'Nos pedidos carregados'} />;
-        })}
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={'mf-button '+(!group?'mf-button--primary':'')} onClick={()=>select('')}>Todos e recentes</button>
+        <button className="mf-button" disabled={loading} onClick={()=>void load()}>Atualizar pedidos</button>
+        <span className="text-sm text-text-secondary">Toque na etapa para filtrar · {counts?'Total da loja':'Pedidos carregados'}</span>
       </div>
+      <OrderTabs active={group} counts={totals} ready={!loading&&!error} select={select}/>
       {error && <ErrorState description={error} retry={() => void load()} />}
-      <div className="mf-card p-4">
-        <label className="block max-w-72 text-sm font-semibold">Situação
-          <select value={group} onChange={event => { generation.current++; setGroup(event.target.value as Group | ''); setPage(1); setHasMore(false); setLoading(true); }} className="field !mt-1.5">
-            <option value="">Todos os ativos e histórico recente</option>
-            {(Object.keys(groups) as Group[]).map(key => <option value={key} key={key}>{groups[key].label}</option>)}
-          </select>
-        </label>
-      </div>
       <OrderResults title={group ? groups[group].label : 'Pedidos do estabelecimento'} orders={orders} empty={group ? groups[group].empty : 'Nenhum pedido disponível'} loading={loading} render={(order) => <EmployeeCard key={order._id} order={order} reload={()=>load(true)}/>}  />
       {group && <nav aria-label="Paginação dos pedidos" className="flex flex-wrap items-center justify-center gap-3">
         <button type="button" className="mf-button" disabled={loading || page <= 1} onClick={() => { generation.current++; setLoading(true); setPage(value => Math.max(1, value - 1)); }}>Anterior</button>
@@ -710,13 +708,13 @@ function LegacyOrders({ customer = false }: { customer?: boolean }) {
   );
 }
 
-function RejectModal({ close, submit, error }: { close: () => void; submit: (reason: string) => Promise<void>; error?: string }) {
+function RejectModal({ close, submit, error,cancelling=false }: { cancelling?:boolean; close: () => void; submit: (reason: string) => Promise<void>; error?: string }) {
   const [quick, setQuick] = useState('');
   const [detail, setDetail] = useState('');
   const [busy, setBusy] = useState(false);
   const reason = quick === 'Outro' ? detail.trim() : [quick, detail.trim()].filter(Boolean).join(' — ');
   return (
-    <Dialog title="Motivo da recusa" onClose={() => { if (!busy) close(); }}>
+    <Dialog title={cancelling?'Motivo do cancelamento':'Motivo da recusa'} onClose={() => { if (!busy) close(); }}>
       <form className="space-y-4" onSubmit={async (event) => {
         event.preventDefault();
         if (!reason || busy) return;
@@ -736,7 +734,7 @@ function RejectModal({ close, submit, error }: { close: () => void; submit: (rea
         {error && <ErrorState description={error} />}
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
           <button type="button" className="mf-button" disabled={busy} onClick={close}>Voltar</button>
-          <button type="submit" className="mf-button mf-button--danger" disabled={!reason || busy}>{busy ? 'Recusando…' : 'Recusar pedido'}</button>
+          <button type="submit" className="mf-button mf-button--danger" disabled={!reason || busy}>{busy ? 'Salvando…' : cancelling?'Cancelar pedido':'Recusar pedido'}</button>
         </div>
       </form>
     </Dialog>

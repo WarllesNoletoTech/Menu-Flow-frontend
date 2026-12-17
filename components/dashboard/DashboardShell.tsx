@@ -19,7 +19,7 @@ import { dashboardMenus, panelNames, type DashboardItem } from './config';
 import { acquireScrollLock } from '../../lib/modal-lifecycle';
 import { useEntranceMotion } from '../ui/useEntranceMotion';
 
-type Establishment = { name: string; slug?: string; open?: boolean; acceptingOrders?: boolean };
+type Establishment = { name: string; slug?: string; open?: boolean; canAcceptOrdersNow?:boolean; acceptingOrders?: boolean };
 type Theme = 'light' | 'dark';
 
 const PANEL_ROOT: Record<Role, string> = {
@@ -171,7 +171,8 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
   const outlet = establishment?.slug ? `/${establishment.slug}` : '/';
   const notifications = role === 'SUPER_ADMIN' || role === 'RESTAURANT_ADMIN' ? `${root}/notificacoes` : undefined;
   const initial = user?.name.trim().charAt(0).toUpperCase() || 'U';
-  const acceptingOrders = establishment?.acceptingOrders ?? establishment?.open;
+  const acceptingOrders = establishment?.canAcceptOrdersNow ?? establishment?.acceptingOrders ?? establishment?.open;
+  const receptionLabel = acceptingOrders ? 'Recebendo pedidos' : establishment?.open ? 'Fora do horário' : 'Pedidos pausados';
   const switchTheme = () => {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
@@ -232,7 +233,7 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-              {typeof acceptingOrders === 'boolean' && <span className={`mr-1 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold md:inline-flex ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{acceptingOrders ? 'Recebendo pedidos' : 'Pedidos pausados'}</span>}
+              {typeof acceptingOrders === 'boolean' && <span className={`mr-1 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold md:inline-flex ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{receptionLabel}</span>}
               {notifications && <Link href={notifications} aria-label="Notificações" title="Notificações" className="grid size-11 place-items-center rounded-lg text-text-secondary hover:bg-background"><Bell size={19} aria-hidden /></Link>}
               <button type="button" onClick={switchTheme} aria-label={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'} title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'} className="grid size-11 place-items-center rounded-lg text-text-secondary hover:bg-background">{theme === 'light' ? <Moon size={19} aria-hidden /> : <Sun size={19} aria-hidden />}</button>
               {user && <div ref={profile} className="relative">
@@ -250,7 +251,7 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
               </div>}
             </div>
           </div>
-          {typeof acceptingOrders === 'boolean' && <div className="px-3 pb-2 md:hidden"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{acceptingOrders ? 'Recebendo pedidos' : 'Pedidos pausados'}</span></div>}
+          {typeof acceptingOrders === 'boolean' && <div className="px-3 pb-2 md:hidden"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{receptionLabel}</span></div>}
         </header>
         <main ref={content} id="conteudo-painel" tabIndex={-1} className="mf-shell-content mx-auto w-full min-w-0 max-w-[1700px] px-3 pb-10 pt-5 outline-none sm:px-6 sm:pt-7 xl:px-8">
           {children}

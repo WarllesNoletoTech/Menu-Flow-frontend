@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Panel } from '../ui/dashboard';
 import { type Props, useTask } from './common';
 import {
@@ -22,7 +22,14 @@ type Batch = {
   results?: Array<{ result: string }>;
 };
 const json = (method: string, data: object) => ({ method, body: JSON.stringify(data) });
-export function Catalog({ base, store, request }: Props) {
+const normalizeName = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+const reais = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+export function Catalog({ base, store, request, autoLoad = false }: Props & { autoLoad?: boolean }) {
   const { busy, run, feedback } = useTask();
   const [menus, setMenus] = useState<Menu[]>(),
     [menu, setMenu] = useState('');
@@ -34,17 +41,47 @@ export function Catalog({ base, store, request }: Props) {
     [version, setVersion] = useState(0);
   const [batch, setBatch] = useState('');
   const current = categories?.find((c) => c.id === category);
-  const items = current?.items ?? [];
+  const [query, search] = useState(''),
+    [filter, setFilter] = useState('');
+  const [quick, setQuick] = useState<{ id: string; value: string }>();
+  const needle = normalizeName(query);
+  const items = (needle ? (categories ?? []) : current ? [current] : []).flatMap((c) =>
+    (c.items ?? [])
+      .filter((i) => (!filter || i.status === filter) && normalizeName(i.name ?? '').includes(needle))
+      .map((i) => ({ ...i, categoryName: c.name })),
+  );
+  function resetActions() {
+    setQuick(undefined);
+    setSelected({});
+  }
+  const editor = useRef<HTMLDivElement>(null);
+  // Each editor action reloads the canonical item. Warn before losing another form's draft.
+  function discardOthers(keep?: HTMLFormElement) {
+    const dirty = Array.from(editor.current?.querySelectorAll('form[data-edited]') ?? []).some(
+      (form) => form !== keep,
+    );
+    return !dirty || confirm('Há alterações sem salvar. Descartar essas alterações e continuar?');
+  }
+  useEffect(() => {
+    if (flat) {
+      editor.current?.focus();
+      editor.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [flat]);
   const selectedItems = items.filter((i) => Object.hasOwn(selected, i.id));
   const catalogs = base + '/catalogs';
   const itemPath = base + '/items';
   const detail = (id: string) => request<Flat>(itemPath + '/' + id);
   function choose(id: string) {
     setCategory(id);
-    setSelected({});
+    resetActions();
     setFlat(undefined);
   }
   async function list(id: string, prefer = '') {
+    if (id !== menu) {
+      search('');
+      setFilter('');
+    }
     setMenu(id);
     choose('');
     setCategories(undefined);
@@ -71,6 +108,7 @@ export function Catalog({ base, store, request }: Props) {
       for (const r of rows)
         products.push({
           name: r.name,
+          description: r.description,
           price: amount(r.price),
           status: r.status,
           imagePath: await photo(r.file),
@@ -90,10 +128,15 @@ export function Catalog({ base, store, request }: Props) {
     void run(async () => {
       await request(
         itemPath + '/' + flat!.item.id,
-        json('PUT', { name: row.name, productId, imagePath: await photo(row.file) }),
+        json('PUT', {
+          name: row.name,
+          description: row.description,
+          productId,
+          imagePath: await photo(row.file),
+        }),
       );
       await refresh();
-      return 'Nome e foto enviados. Confira os dados consultados';
+      return 'Dados enviados. Confira o item atualizado';
     });
   }
   async function checkBatch(id: string) {
@@ -108,24 +151,25 @@ export function Catalog({ base, store, request }: Props) {
         result.results?.some((row) => row.result !== 'SUCCESS')
       )
         throw new Error('Lote ' + id + ' com falhas. Confira os dados e os logs antes de repetir.');
-      return 'Lote concluído pelo iFood';
+      return 'Atualização concluída pelo iFood';
     }
-    return 'Lote em processamento. Consulte novamente em instantes';
+    return 'O iFood ainda está processando. Confira novamente em instantes';
   }
   const patch: Save = (kind, field, changes) => {
-    if (
-      !confirm(
-        'Alterar ' +
-          (field === 'price' ? 'preço' : 'disponibilidade') +
-          ' de ' +
-          changes.length +
-          ' registro(s) de ' +
-          store +
-          ' no iFood?',
-      )
-    )
-      return;
+    const one = changes.length === 1 ? changes[0] : undefined;
+    const target = one
+      ? (items.find((i) => i.id === one.id)?.name ??
+        flat?.products.find((p) => p.id === flat.options.find((o) => o.id === one.id)?.productId)?.name ??
+        'este produto')
+      : changes.length + ' itens selecionados';
+    const action =
+      field === 'price'
+        ? 'Alterar o preço de ' + target + (one ? ' para ' + reais.format(one.price!) : '')
+        : (changes[0].status === 'AVAILABLE' ? 'Ativar ' : 'Pausar ') + target;
+    if (field === 'status' && !discardOthers()) return;
+    if (!confirm(action + ' no iFood de ' + store + '?')) return;
     void run(async () => {
+      if (changes.length > 100) throw new Error('Selecione até 100 itens por vez.');
       if (kind === 'items' && field === 'price') {
         for (const row of changes) if (!row.productId) row.productId = (await detail(row.id)).item.productId;
       }
@@ -157,118 +201,203 @@ export function Catalog({ base, store, request }: Props) {
       <p key={entry.id}>Produto não localizado.</p>
     );
   };
+  function loadMenus() {
+    void run(async () => {
+      setMenus(undefined);
+      await list('');
+      const result = await request<Menu[]>(catalogs);
+      setMenus(result);
+      if (result.length === 1) await list(result[0].catalogId);
+    });
+  }
+  const started = useRef(false);
+  useEffect(() => {
+    if (autoLoad && !started.current) {
+      started.current = true;
+      loadMenus();
+    }
+  }, [autoLoad]);
   return (
     <div className="space-y-4 text-sm">
       {batch && (
         <p className="break-all rounded-xl border border-border p-3">
-          Lote · {batch}{' '}
+          Alteração em processamento no iFood. <span className="text-xs">Referência · {batch}</span>{' '}
           <button disabled={busy} className="mf-button" onClick={() => run(() => checkBatch(batch))}>
-            Consultar lote
+            Conferir alteração
           </button>
         </p>
       )}
       <fieldset disabled={busy || !!batch} className="min-w-0 space-y-4">
-        <Panel
-          title={store}
-          actions={
-            <button
-              className="mf-button"
-              onClick={() =>
-                run(async () => {
-                  setMenus(undefined);
-                  await list('');
-                  const result = await request<Menu[]>(catalogs);
-                  setMenus(result);
-                  if (result.length === 1) await list(result[0].catalogId);
-                })
-              }
-            >
-              Consultar catálogos
-            </button>
-          }
-        >
-          {menus?.length === 0 && <p>Nenhum catálogo encontrado para esta loja.</p>}
-          {!!menus?.length && (
-            <label>
-              Catálogo
-              <select className="field" value={menu} onChange={(e) => run(() => list(e.target.value))}>
-                <option value="">Selecione um catálogo</option>
-                {menus.map((m) => (
-                  <option key={m.catalogId} value={m.catalogId}>
-                    {[m.context].flat().join(', ')} · {m.status} · {m.catalogId}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {menu && (
-            <div className="mt-3 grid gap-3 lg:grid-cols-2">
-              <div>
-                <label>
-                  Categoria
-                  <select className="field" value={category} onChange={(e) => choose(e.target.value)}>
-                    <option value="">Selecione uma categoria</option>
-                    {categories?.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="mf-button mt-2" onClick={() => run(() => list(menu, category))}>
-                  Atualizar categorias e itens
-                </button>
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(async () => {
-                    const result = await request<{ id: string }>(
-                      catalogs + '/' + menu + '/categories',
-                      json('POST', { name }),
-                    );
-                    setName('');
-                    await list(menu, result?.id);
-                    return 'Categoria enviada. Confira a lista';
-                  });
-                }}
-              >
-                <label>
-                  Nova categoria
-                  <input
-                    className="field"
-                    required
-                    maxLength={100}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                <button className="mf-button mt-2">Criar categoria</button>
-              </form>
-            </div>
-          )}
-        </Panel>
-        {current && (
+        {!flat && (
           <Panel
-            title={current.name}
-            description="Selecione os itens para alterar preços ou disponibilidade em lote. Abra um item para editar seus complementos."
+            title={store}
+            actions={
+              <button className="mf-button" onClick={loadMenus}>
+                {autoLoad ? 'Atualizar cardápio' : 'Consultar catálogos'}
+              </button>
+            }
           >
-            <details key={category + version} className="mb-4 rounded-xl border border-border p-3">
-              <summary className="cursor-pointer font-bold">Novo item</summary>
-              <NewProducts save={create} />
-            </details>
-            {!items.length && <p>Nenhum item listado nesta categoria.</p>}
+            {menus?.length === 0 && <p>Nenhum catálogo encontrado para esta loja.</p>}
+            {!!menus?.length && (!autoLoad || menus.length > 1) && (
+              <label>
+                Catálogo
+                <select className="field" value={menu} onChange={(e) => run(() => list(e.target.value))}>
+                  <option value="">Selecione um catálogo</option>
+                  {menus.map((m, index) => (
+                    <option key={m.catalogId} value={m.catalogId}>
+                      {autoLoad
+                        ? 'Cardápio ' +
+                          (index + 1) +
+                          ' · ' +
+                          [m.context]
+                            .flat()
+                            .map((x) => (x === 'DEFAULT' ? 'Principal' : x))
+                            .join(', ') +
+                          (m.status === 'AVAILABLE'
+                            ? ' · Ativo'
+                            : m.status === 'UNAVAILABLE'
+                              ? ' · Pausado'
+                              : '')
+                        : [m.context].flat().join(', ') + ' · ' + m.status + ' · ' + m.catalogId}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {menu && (
+              <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                <div>
+                  <label>
+                    Categoria
+                    <select
+                      className="field"
+                      value={category}
+                      onChange={(e) => {
+                        search('');
+                        choose(e.target.value);
+                      }}
+                    >
+                      <option value="" disabled>
+                        Selecione uma categoria
+                      </option>
+                      {categories?.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {(!autoLoad || !categories) && (
+                    <button className="mf-button mt-2" onClick={() => run(() => list(menu, category))}>
+                      Atualizar categorias e itens
+                    </button>
+                  )}
+                </div>
+                <details
+                  key={menu + category}
+                  className="self-end rounded-xl border border-border p-3"
+                  open={!categories?.length}
+                >
+                  <summary className="cursor-pointer font-semibold">Adicionar categoria</summary>
+                  <form
+                    className="mt-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void run(async () => {
+                        const result = await request<{ id: string }>(
+                          catalogs + '/' + menu + '/categories',
+                          json('POST', { name }),
+                        );
+                        setName('');
+                        search('');
+                        setFilter('');
+                        await list(menu, result?.id);
+                        return 'Categoria enviada. Confira a lista';
+                      });
+                    }}
+                  >
+                    <label>
+                      Nova categoria
+                      <input
+                        className="field"
+                        required
+                        maxLength={100}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </label>
+                    <button className="mf-button mt-2">Criar categoria</button>
+                  </form>
+                </details>
+              </div>
+            )}
+          </Panel>
+        )}
+        {current && !flat && (
+          <Panel
+            title={needle ? 'Resultados em todas as categorias' : current.name}
+            description="Altere um item ou marque vários para atualizar juntos. As mudanças valem só no iFood."
+          >
+            <div className="mb-3 grid gap-3 sm:grid-cols-[1fr_auto]">
+              <label>
+                Buscar em todo o cardápio
+                <input
+                  className="field"
+                  type="search"
+                  placeholder="Digite o nome do produto"
+                  value={query}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    resetActions();
+                  }}
+                />
+              </label>
+              <label>
+                Mostrar
+                <select
+                  className="field"
+                  value={filter}
+                  onChange={(e) => {
+                    setFilter(e.target.value);
+                    resetActions();
+                  }}
+                >
+                  <option value="">Todos os itens</option>
+                  <option value="AVAILABLE">Ativos</option>
+                  <option value="UNAVAILABLE">Pausados</option>
+                </select>
+              </label>
+            </div>
+            {!needle && (
+              <details key={category + version} className="mb-4 rounded-xl border border-border p-3">
+                <summary className="cursor-pointer font-bold">Novo item</summary>
+                <NewProducts save={create} />
+              </details>
+            )}
+            {!items.length && (
+              <p>
+                {needle || filter
+                  ? 'Nenhum resultado. Confira o nome ou o filtro.'
+                  : 'Nenhum item nesta categoria.'}
+              </p>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                bulk();
+                const item = items.find((i) => i.id === quick?.id);
+                if (quick && item)
+                  patch('items', 'price', [
+                    { id: item.id, productId: item.productId, price: Number(quick.value) },
+                  ]);
+                else if (selectedItems.length) bulk();
               }}
             >
               {items.map((i) => (
                 <div key={i.id} className="flex flex-wrap items-center gap-3 border-b border-border py-3">
-                  <label className="flex flex-1 items-center gap-2">
+                  <label className="flex min-w-0 grow basis-52 items-center gap-2 break-words">
                     <input
                       type="checkbox"
+                      disabled={!!quick}
                       checked={Object.hasOwn(selected, i.id)}
                       onChange={(e) => {
                         const next = { ...selected };
@@ -278,33 +407,78 @@ export function Catalog({ base, store, request }: Props) {
                       }}
                     />
                     <span>
-                      {i.name} ·{' '}
+                      <strong className="block break-all">{i.name}</strong>
+                      {needle && <span className="block text-xs text-text-secondary">{i.categoryName}</span>}
+                      {typeof i.price?.value === 'number' ? reais.format(i.price.value) + ' · ' : ''}
                       {i.status === 'AVAILABLE' ? 'Ativo' : i.status === 'UNAVAILABLE' ? 'Pausado' : i.status}
                     </span>
                   </label>
                   {Object.hasOwn(selected, i.id) && (
                     <Price
+                      minimum={0.01}
                       label={'Preço de ' + i.name}
                       value={selected[i.id]}
                       onChange={(value) => setSelected({ ...selected, [i.id]: value })}
                     />
                   )}
-                  <button
-                    type="button"
-                    className="mf-button"
-                    onClick={() =>
-                      run(async () => {
-                        setFlat(await detail(i.id));
-                        setVersion((v) => v + 1);
-                      })
-                    }
-                  >
-                    Abrir item
-                  </button>
+                  {!selectedItems.length && quick?.id === i.id && (
+                    <>
+                      <Price
+                        minimum={0.01}
+                        label="Novo preço (R$)"
+                        value={quick.value}
+                        onChange={(value) => setQuick({ ...quick, value })}
+                      />
+                      <button className="mf-button mf-button--primary">Salvar preço</button>
+                      <button type="button" className="mf-button" onClick={() => setQuick(undefined)}>
+                        Cancelar
+                      </button>
+                    </>
+                  )}
+                  {!selectedItems.length && !quick && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="mf-button"
+                        onClick={() => setQuick({ id: i.id, value: String(i.price?.value ?? '') })}
+                      >
+                        Alterar preço
+                      </button>
+                      {['AVAILABLE', 'UNAVAILABLE'].includes(i.status ?? '') && (
+                        <button
+                          type="button"
+                          className="mf-button"
+                          onClick={() =>
+                            patch('items', 'status', [
+                              { id: i.id, status: i.status === 'AVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE' },
+                            ])
+                          }
+                        >
+                          {i.status === 'AVAILABLE' ? 'Pausar' : 'Reativar'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="mf-button mf-button--primary"
+                        onClick={() =>
+                          run(async () => {
+                            setFlat(await detail(i.id));
+                            setVersion((v) => v + 1);
+                          })
+                        }
+                      >
+                        Editar e ver complementos
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
               {!!selectedItems.length && (
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="sticky bottom-3 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-2">
+                  <strong>{selectedItems.length} selecionado(s)</strong>
+                  <button className="mf-button" type="button" onClick={resetActions}>
+                    Limpar
+                  </button>
                   <button className="mf-button">Atualizar preços</button>
                   <button className="mf-button" type="button" onClick={() => bulk('UNAVAILABLE')}>
                     Pausar selecionados
@@ -318,31 +492,55 @@ export function Catalog({ base, store, request }: Props) {
           </Panel>
         )}
         {flat && (
-          <Panel
-            title="Item e complementos"
-            description="Salve cada alteração antes de iniciar outra. As informações serão recarregadas do iFood."
+          <div
+            ref={editor}
+            onChangeCapture={(event) => {
+              const form = (event.target as HTMLElement).closest('form');
+              if (form) form.dataset.edited = 'true';
+            }}
+            onSubmitCapture={(event) => {
+              if (!discardOthers(event.target as HTMLFormElement)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            tabIndex={-1}
+            className="scroll-mt-28 space-y-3"
           >
-            {flat.item.type !== 'DEFAULT' ? (
-              <p>Somente itens padrão podem ser editados aqui.</p>
-            ) : (
-              <div className="space-y-3" key={flat.item.id + version}>
-                {product(flat.item)}
-                {flat.optionGroups.map((g) => (
-                  <div key={g.id} className="space-y-3">
-                    <h3 className="font-bold">{g.name}</h3>
-                    {g.optionIds?.map((id) => {
-                      const opt = flat.options.find((o) => o.id === id);
-                      return opt && product(opt, true);
-                    })}
-                  </div>
-                ))}
-                <details className="rounded-xl border border-border p-3">
-                  <summary className="cursor-pointer font-bold">Novo grupo de complementos</summary>
-                  <NewProducts group save={create} />
-                </details>
-              </div>
-            )}
-          </Panel>
+            <button
+              className="mf-button"
+              onClick={() => {
+                if (discardOthers()) setFlat(undefined);
+              }}
+            >
+              ← Voltar aos itens
+            </button>
+            <Panel
+              title="Item e complementos"
+              description="Salve cada alteração antes de iniciar outra. As informações serão recarregadas do iFood."
+            >
+              {flat.item.type !== 'DEFAULT' ? (
+                <p>Somente itens padrão podem ser editados aqui.</p>
+              ) : (
+                <div className="space-y-3" key={flat.item.id + version}>
+                  {product(flat.item)}
+                  {flat.optionGroups.map((g) => (
+                    <div key={g.id} className="space-y-3">
+                      <h3 className="font-bold">{g.name}</h3>
+                      {g.optionIds?.map((id) => {
+                        const opt = flat.options.find((o) => o.id === id);
+                        return opt && product(opt, true);
+                      })}
+                    </div>
+                  ))}
+                  <details className="rounded-xl border border-border p-3">
+                    <summary className="cursor-pointer font-bold">Novo grupo de complementos</summary>
+                    <NewProducts group save={create} />
+                  </details>
+                </div>
+              )}
+            </Panel>
+          </div>
         )}
       </fieldset>
       <div className="sticky bottom-2 z-10 rounded-xl bg-surface shadow-lg [&:has(p)]:p-3">{feedback}</div>

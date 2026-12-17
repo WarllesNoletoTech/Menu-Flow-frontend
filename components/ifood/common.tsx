@@ -1,5 +1,6 @@
 'use client';
 import { useState, useRef } from 'react';
+import { brasiliaDate } from '../../lib/ifood-brasilia';
 export type Requester = <T>(path: string, init?: RequestInit) => Promise<T>;
 type Task = () => Promise<string | void>;
 export function useTask() {
@@ -15,7 +16,7 @@ export function useTask() {
     setNotice('');
     try {
       const msg = await task();
-      if (msg) setNotice(msg + ' · ' + new Date().toLocaleString('pt-BR'));
+      if (msg) setNotice(msg + ' · ' + brasiliaDate(new Date().toISOString()) + ' (Brasília)');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro na comunicação com o iFood.');
     } finally {

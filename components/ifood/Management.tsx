@@ -1,5 +1,7 @@
 'use client';
-import { useState } from 'react';
+import Link from 'next/link';
+import type { Reception } from './OrderReception';
+import { useEffect, useState } from 'react';
 import { Panel } from '../ui/dashboard';
 import { Merchant } from './Merchant';
 import { Catalog } from './Catalog';
@@ -98,23 +100,95 @@ export function Management({ request, module }: { request: Requester; module: 'm
 function StoreView({ catalog, ...props }: Props & { catalog: boolean }) {
   return catalog ? <Catalog {...props} /> : <Merchant {...props} />;
 }
-export function OwnerManagement({ request }: { request: Requester }) {
-  const [active, setActive] = useState<'merchant' | 'catalog'>();
+type OwnerProps = { request: Requester; restaurantId: string };
+export function OwnerStore({ request, restaurantId, catalog = false }: OwnerProps & { catalog?: boolean }) {
+  const [store, setStore] = useState<Reception>(),
+    [app, select] = useState(''),
+    [error, fail] = useState(false),
+    [attempt, retry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    fail(false);
+    setStore(undefined);
+    request<Reception>('/order-reception')
+      .then((row) => {
+        if (!live) return;
+        if (row.restaurantId !== restaurantId) {
+          fail(true);
+          return;
+        }
+        select(catalog ? 'pdv' : (row.apps[0] ?? ''));
+        setStore(row);
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [request, restaurantId, catalog, attempt]);
+  if (error)
+    return (
+      <p role="alert">
+        Não foi possível conferir o vínculo da loja.{' '}
+        <button className="mf-button" onClick={() => retry((n) => n + 1)}>
+          Tentar novamente
+        </button>
+      </p>
+    );
+  if (!store) return <p role="status">Conferindo a loja…</p>;
+  if (!store.merchantId || !store.apps.includes(app))
+    return (
+      <p className="mf-card p-4">
+        {catalog
+          ? 'Para editar o cardápio, peça ao administrador que conecte esta loja ao iFood PDV.'
+          : 'Peça ao administrador que conecte a loja ao iFood.'}
+      </p>
+    );
+  const base = '/ifood-management/' + app + '/' + restaurantId + '/' + store.merchantId;
+  if (catalog)
+    return <Catalog key={base} base={base + '/catalog'} request={request} store={store.name} autoLoad />;
+  return (
+    <>
+      {store.apps.length > 1 && (
+        <label>
+          Conexão da loja
+          <select value={app} className="field" onChange={(e) => select(e.target.value)}>
+            {store.apps.map((a) => (
+              <option key={a} value={a}>
+                {a === 'pdv' ? 'Pedidos (PDV)' : 'Entregas (Logistics)'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <Merchant key={base} base={base + '/merchant'} request={request} store={store.name} />
+    </>
+  );
+}
+export function OwnerManagement(props: OwnerProps) {
+  const [expanded, toggle] = useState(false);
+  const [advanced, show] = useState(false);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {(['merchant', 'catalog'] as const).map((t) => (
-          <button
-            key={t}
-            aria-pressed={t === active}
-            className={'mf-button ' + (active === t ? 'mf-button--primary' : '')}
-            onClick={() => setActive(active === t ? undefined : t)}
-          >
-            {t === 'merchant' ? 'iFood Merchant' : 'iFood Catalog'}
-          </button>
-        ))}
+        <Link href="/empresa/cardapio?tab=ifood" className="mf-button mf-button--primary">
+          Editar cardápio do iFood
+        </Link>
+        <Link href="/empresa/pedidos" className="mf-button">
+          Pausar ou reativar em Pedidos
+        </Link>
+        <button className="mf-button" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+          Loja, pausas e horários
+        </button>
       </div>
-      {active && <Management request={request} key={active} module={active} />}
+      {expanded && <OwnerStore {...props} />}
+      <details onToggle={(e) => show(e.currentTarget.open)}>
+        <summary className="cursor-pointer py-3 font-semibold">
+          Consultar lojas e aplicativos vinculados
+        </summary>
+        {advanced && <Management request={props.request} module="merchant" />}
+      </details>
     </div>
   );
 }

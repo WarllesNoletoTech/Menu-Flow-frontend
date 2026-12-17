@@ -58,7 +58,15 @@ export default function Page() {
   }
 
   function togglePermission(permission: string) {
-    setForm({ ...form, permissions: form.permissions.includes(permission) ? form.permissions.filter(item => item !== permission) : [...form.permissions, permission] });
+    const next=new Set(form.permissions);
+    if(next.has(permission)){
+      next.delete(permission);
+      if(permission==='ORDERS_VIEW')next.delete('STORE_PAUSE');
+    }else{
+      next.add(permission);
+      if(permission==='STORE_PAUSE')next.add('ORDERS_VIEW');
+    }
+    setForm({...form,permissions:[...next]});
   }
 
   function startCreate() {
@@ -169,8 +177,13 @@ export default function Page() {
           <label className="text-sm font-semibold">Status<select className="field" value={String(form.active)} onChange={event => setForm({ ...form, active: event.target.value === 'true' })}><option value="true">Ativo</option><option value="false">Bloqueado</option></select></label>
         </div>
          {form.employeePosition==='COURIER' && <ProfileFields value={form.courier??initial} change={courier=>setForm({...form,courier})}/>}
-        {form.employeePosition!=='COURIER'&&options&&<PermissionEditor options={options} selected={form.permissions}
-          toggle={togglePermission} restore={()=>choosePosition(form.employeePosition)}/>}
+        {form.employeePosition!=='COURIER'&&options&&<div className="space-y-2 text-sm">
+          <p>A função já define os acessos iniciais. Personalize apenas o que for necessário.</p>
+          <p className="font-bold">{form.permissions.includes('STORE_PAUSE')?'Pode pausar e reativar a loja em Pedidos.':'Sem permissão para pausar a loja.'}</p>
+          <details className="rounded-xl border border-border p-3">
+           <summary className="cursor-pointer font-semibold">Revisar e ajustar acessos ({form.permissions.length})</summary>
+          <PermissionEditor options={options} selected={form.permissions}
+          toggle={togglePermission} restore={()=>choosePosition(form.employeePosition)}/></details></div>}
         {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
         <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => setFormOpen(false)} disabled={busy} className="mf-button">Cancelar</button><button disabled={busy||!options} className="mf-button mf-button--primary">{busy ? 'Salvando…' : 'Salvar funcionário'}</button></div>
       </form>

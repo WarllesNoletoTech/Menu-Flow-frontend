@@ -41,7 +41,7 @@ export default function Page() {
     try {
       await Promise.all([
         request('/restaurants/me/settings', { method: 'PATCH', body: JSON.stringify({ minimumOrder: Number(form.minimumOrder), preparationMinutes: form.preparationMinutes ? Number(form.preparationMinutes) : undefined, pickupEnabled: form.pickupEnabled, deliveryEnabled: form.deliveryEnabled, serviceFeePercent: Number(form.serviceFeePercent), qrOrderingEnabled: form.qrOrderingEnabled, qrRequireWaiterApproval: form.qrRequireWaiterApproval }) }),
-        request('/restaurants/me', { method: 'PATCH', body: JSON.stringify({ open: form.open }) }),
+        establishment && form.open!==establishment.open && request('/order-reception', { method: 'PATCH', body: JSON.stringify({ restaurantId:establishment._id,open: form.open }) }),
       ]);
       await refreshCompany();
       setMessage('Configurações salvas com sucesso.');
@@ -95,7 +95,7 @@ export default function Page() {
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,.55fr)]">
       <Panel title="Recebimento de pedidos" description="Disponibilidade e condições aplicadas ao cardápio.">
         <form onSubmit={save} className="space-y-5">
-          <SettingsToggle label="Receber pedidos" detail="Pause novos pedidos sem alterar os horários." checked={form.open} onChange={open => setForm({ ...form, open })} />
+          <SettingsToggle label="Receber pedidos no Menu Flow" detail="Também disponível em Pedidos. As pausas do iFood são separadas." checked={form.open} onChange={open => setForm({ ...form, open })} />
           <div className="grid gap-3 sm:grid-cols-2">
             <SettingsToggle label="Retirada no local" checked={form.pickupEnabled} onChange={pickupEnabled => setForm({ ...form, pickupEnabled })} />
             <SettingsToggle label="Entrega" checked={form.deliveryEnabled} onChange={deliveryEnabled => setForm({ ...form, deliveryEnabled })} />

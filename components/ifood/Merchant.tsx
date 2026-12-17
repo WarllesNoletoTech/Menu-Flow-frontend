@@ -112,8 +112,8 @@ export function Merchant({ base, store, request }: Props) {
                 .filter((v) => typeof v === 'string')
                 .join(' · ')}
             </p>
-            <details open>
-              <summary className="cursor-pointer font-bold">Dados completos e operações</summary>
+            <details>
+              <summary className="cursor-pointer font-bold">Ver dados completos e detalhes técnicos</summary>
               <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-background p-3 text-xs">
                 {JSON.stringify(details, null, 2)}
               </pre>
@@ -124,16 +124,30 @@ export function Merchant({ base, store, request }: Props) {
         {status?.map((s, i) => (
           <div key={i} className="rounded-lg border border-border p-3">
             <strong>
-              {s.operation} · {s.salesChannel} · {s.state}
+              {s.operation.toLowerCase() === 'delivery'
+                ? 'Entrega'
+                : s.operation.toLowerCase() === 'takeout'
+                  ? 'Retirada'
+                  : s.operation}{' '}
+              · {s.salesChannel === 'ifood-app' ? 'Aplicativo iFood' : s.salesChannel}
             </strong>
-            <p>
-              {s.available === true ? 'Disponível' : s.available === false ? 'Indisponível' : ''} {s.message}
+            <p className={s.available ? 'text-success' : 'text-warning'}>
+              {s.available === true
+                ? 'Disponível para pedidos'
+                : s.available === false
+                  ? 'Indisponível para pedidos'
+                  : 'Disponibilidade não informada'}{' '}
+              {s.message}
             </p>
-            {s.validations?.map((v, j) => (
-              <p key={j}>
-                {v.code} · {v.state} {v.message}
-              </p>
-            ))}
+            <details>
+              <summary className="cursor-pointer text-sm">Ver detalhes da consulta</summary>
+              {s.operation} · {s.salesChannel} · {s.state}
+              {s.validations?.map((v, j) => (
+                <p key={j}>
+                  {v.code} · {v.state} {v.message}
+                </p>
+              ))}
+            </details>
           </div>
         ))}
       </Panel>

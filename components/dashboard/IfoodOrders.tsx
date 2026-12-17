@@ -65,8 +65,8 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
     <footer className="space-y-2 border-t border-border pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         {(order.test || order.homologation) && <StatusBadge tone="warning">Ambiente isolado · sem entrega real</StatusBadge>}
-        {manageable ? <StatusBadge tone="info">Gestão pelo PDV</StatusBadge> :
-          <StatusBadge tone="warning">Somente leitura</StatusBadge>}
+        {manageable ? <StatusBadge tone="info">Gerencie por aqui</StatusBadge> :
+          <StatusBadge tone="warning">Acompanhe aqui · Altere no iFood</StatusBadge>}
         {order.orderType === 'TAKEOUT' && <span>Retirada</span>}
         {order.logisticsOwner&&order.logisticsOwner!=='NONE'&&<StatusBadge tone={order.logisticsOwner==='UNRESOLVED'?'warning':'info'}>
           {owners[order.logisticsOwner]}</StatusBadge>}
@@ -89,7 +89,7 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
         <p className="text-xs text-text-secondary">{order.restaurantName?'Aguardando confirmação do responsável pela entrega.':'A entrega será disponibilizada assim que a administração confirmar a modalidade.'}</p>}
       {ready && order.logisticsOwner==='MANUAL' && !order.actions.includes('dispatch')&&<p className="text-xs">Entrega manual. Acompanhe as movimentações no Gestor iFood.</p>}
       {ready && manageable && order.actions.includes('dispatch') && order.deliveredBy === 'MERCHANT' &&
-        <p>{order.homologation || order.test ? 'Não realize entrega física. O despacho será comunicado à API do iFood.' : 'Informe a saída somente quando o entregador retirar o pedido.'}</p>}
+        <p>{order.homologation || order.test ? 'Não realize entrega física. O iFood receberá o aviso de saída.' : 'Informe a saída somente quando o entregador retirar o pedido.'}</p>}
       {manageable ? <IfoodControls key={order.eventId} order={order} /> :
         !order.restaurantName && pending && <p>Use o Gestor do iFood para este pedido. Para liberar ações pelo PDV, peça à administração que confira a permissão em Integrações → iFood → Editar vínculo.</p>}
     </footer>

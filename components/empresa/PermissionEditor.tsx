@@ -2,6 +2,7 @@
 import { useState } from 'react';
 const groups: Record<string, Record<string, string>> = {
   Pedidos: {
+    STORE_PAUSE:'Pausar e reativar a loja no Menu Flow e no iFood',
     ORDERS_VIEW: 'Consultar pedidos',
     ORDERS_UPDATE: 'Aceitar e atualizar etapas',
     ORDERS_CANCEL: 'Cancelar ou recusar',

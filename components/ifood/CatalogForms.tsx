@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
-export type Draft = { name: string; file?: File; price: string; status: string };
+export type Draft = { name: string; description?: string; file?: File; price: string; status: string };
 export type Entry = { id: string; productId: string; status: string; price?: { value: number } };
-export type Product = { id: string; name: string; imagePath?: string };
+export type Product = { id: string; name: string; description?: string; imagePath?: string };
 export type Flat = {
   item: Entry & { type: string };
   products: Product[];
@@ -23,10 +23,12 @@ export function amount(value: string) {
 export function Price({
   value,
   onChange,
+  minimum = 0,
   label = 'Preço (R$)',
 }: {
   value: string;
   onChange: (n: string) => void;
+  minimum?: number;
   label?: string;
 }) {
   return (
@@ -36,7 +38,8 @@ export function Price({
         className="field"
         type="number"
         required
-        min="0"
+        min={minimum}
+        inputMode="decimal"
         step="0.01"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -68,12 +71,22 @@ function Fields({ value, set, creating }: { value: Draft; set: (d: Draft) => voi
         />
       </label>
       <label className="min-w-0">
-        {creating ? 'Foto' : 'Nova foto'} · JPG ou PNG, até 5 MB
+        {creating ? 'Foto' : 'Nova foto'} · JPG ou PNG, menos de 5 MB
         <input
           type="file"
           accept="image/jpeg,image/png"
           className="block w-full py-2"
           onChange={(e) => set({ ...value, file: e.target.files?.[0] })}
+        />
+      </label>
+      <label className="sm:col-span-2">
+        Descrição (opcional)
+        <textarea
+          className="field"
+          rows={2}
+          maxLength={1000}
+          value={value.description ?? ''}
+          onChange={(e) => set({ ...value, description: e.target.value })}
         />
       </label>
       {preview && (
@@ -174,7 +187,11 @@ export function Editor({
   save: (row: Draft, id: string) => void;
   patch: Save;
 }) {
-  const [draft, setDraft] = useState<Draft>({ ...blank(), name: product.name });
+  const [draft, setDraft] = useState<Draft>({
+    ...blank(),
+    name: product.name,
+    description: product.description,
+  });
   const [price, setPrice] = useState(String(entry.price?.value ?? ''));
   const kind = option ? 'options' : 'items',
     active = entry.status === 'AVAILABLE';
@@ -183,16 +200,27 @@ export function Editor({
       <h4 className="font-bold">
         {option ? 'Complemento' : 'Item'} · {product.name} · {active ? 'Ativo' : 'Pausado'}
       </h4>
-      {product.imagePath && <p className="break-all text-xs">Foto atual · {product.imagePath}</p>}
+      {product.imagePath && (
+        <details className="break-all text-xs">
+          <summary className="cursor-pointer">Foto cadastrada no iFood</summary>
+          {product.imagePath}
+        </details>
+      )}
       <form
         className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
-          save(draft, entry.productId);
+          save(
+            {
+              ...draft,
+              description: draft.description === product.description ? undefined : draft.description,
+            },
+            entry.productId,
+          );
         }}
       >
         <Fields value={draft} set={setDraft} />
-        <button className="mf-button">Salvar nome e foto</button>
+        <button className="mf-button">Salvar dados e foto</button>
       </form>
       <div className="flex flex-wrap items-end gap-2">
         <form
@@ -202,7 +230,7 @@ export function Editor({
             patch(kind, 'price', [{ id: entry.id, productId: entry.productId, price: Number(price) }]);
           }}
         >
-          <Price value={price} onChange={setPrice} />
+          <Price minimum={option ? 0 : 0.01} value={price} onChange={setPrice} />
           <button className="mf-button">Atualizar preço</button>
         </form>
         <button
