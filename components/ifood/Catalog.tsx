@@ -19,6 +19,7 @@ import {
   readSavedItem,
   rememberItem,
   summary,
+  saveSelectedPrices,
 } from '../../lib/ifood-catalog';
 import { withRequestDeadline } from '../../lib/request-deadline';
 
@@ -262,7 +263,22 @@ export function Catalog({ base, store, request, autoLoad = false }: Props & { au
     void run(async () => {
       if (changes.length > 100) throw new Error('Selecione até 100 itens por vez.');
       if (changes.length > 1 && kind === 'items' && field === 'price') {
-        for (const row of changes) if (!row.productId) row.productId = (await detail(row.id)).item.productId;
+        const outcome = await saveSelectedPrices(changes, async (row) => {
+          const result = await request<{ batchId?: string }>(base + '/items/price', json('PATCH', { changes: [row] }));
+          if (result.batchId) {
+            const batchResult = await request<Batch>(base + '/batch/' + encodeURIComponent(result.batchId));
+            if (batchResult.status !== 'COMPLETED' || batchResult.failureCount || batchResult.errors?.length ||
+                batchResult.results?.some(r => r.result !== 'SUCCESS'))
+              throw new Error('Lote ' + result.batchId + ' ainda não confirmado. Consulte o iFood antes de repetir.');
+          }
+          setCategories(previous => previous?.map(c => ({ ...c, items: c.items?.map(i =>
+            i.id === row.id ? { ...i, price: { ...i.price, value: row.price } } : i) })));
+          setSelected(previous => { const next = { ...previous }; delete next[row.id]; return next; });
+        });
+        if (outcome.failed.length) throw new Error(
+          outcome.succeeded.length + ' preço(s) atualizado(s). ' + outcome.failed.length + ' sem confirmação: ' +
+          outcome.failed.map(f => (items.find(i => i.id === f.id)?.name ?? f.id) + ': ' + f.message).join('; '));
+        return outcome.succeeded.length + ' preços atualizados no iFood';
       }
       const result = await request<{ batchId?: string }>(
         base + '/' + kind + '/' + field,

@@ -102,3 +102,15 @@ test('iFood: troca de categoria cancela uma leitura mesmo se a resposta chegar d
   resolve([item]);
   await assert.rejects(read, { name: 'AbortError' });
 });
+
+test('precos selecionados usam IDs de item, em sequencia, sem repetir sucessos', async () => {
+  const { saveSelectedPrices } = require('../.test-dist/ifood-catalog');
+  const calls = [];
+  const result = await saveSelectedPrices([{id:'a', price:22}, {id:'b', price:29.9}, {id:'c', price:10}], async row => {
+    calls.push(row);
+    if (row.id === 'b') throw Error('HTTP 400');
+  });
+  assert.deepEqual(calls, [{id:'a',price:22},{id:'b',price:29.9},{id:'c',price:10}]);
+  assert.deepEqual(result, {succeeded:['a','c'],failed:[{id:'b',message:'HTTP 400'}]});
+  await assert.rejects(saveSelectedPrices([{id:'a',price:22},{id:'b',price:0}], async () => assert.fail('no writes')), /validos|válidos/);
+});

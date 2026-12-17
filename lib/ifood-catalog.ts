@@ -106,3 +106,25 @@ export async function readSavedItem<T>(read: () => Promise<T>, signal: AbortSign
     }
   }
 }
+
+// Use the individual item contract for each selected price; never replay a write.
+export async function saveSelectedPrices(
+  changes: { id: string; price?: number }[],
+  save: (row: { id: string; price: number }) => Promise<void>,
+) {
+  if (!changes.length || changes.length > 100 || new Set(changes.map(c => c.id)).size !== changes.length ||
+      changes.some(c => !c.id || typeof c.price !== 'number' || !Number.isFinite(c.price) ||
+        c.price < 0.01 || !Number.isSafeInteger(Math.round(c.price * 100)) || Number(c.price.toFixed(2)) !== c.price))
+    throw new Error('Informe preços válidos para todos os produtos selecionados.');
+  const succeeded: string[] = [];
+  const failed: { id: string; message: string }[] = [];
+  for (const row of changes) {
+    try {
+      await save({ id: row.id, price: row.price! });
+      succeeded.push(row.id);
+    } catch (error) {
+      failed.push({ id: row.id, message: error instanceof Error ? error.message : 'Falha na atualização.' });
+    }
+  }
+  return { succeeded, failed };
+}
