@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Panel } from '../ui/dashboard';
 import { type Props, useTask } from './common';
 import { brasiliaInput, brasiliaInstant, brasiliaDate, pauseInstant } from '../../lib/ifood-brasilia';
@@ -7,6 +7,23 @@ import { brasiliaInput, brasiliaInstant, brasiliaDate, pauseInstant } from '../.
 type Shift = { dayOfWeek: string; start: string; duration: number };
 type Schedule = { version: string; shifts: Shift[] };
 type Pause = { id: string; description: string; start: string; end: string };
+function PauseState({ pause }: { pause: Pause }) {
+  const start = pauseInstant(pause.start);
+  const end = pauseInstant(pause.end);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const next = now < start ? start : end;
+    if (!Number.isFinite(next) || next <= now) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.min(2147483647, Math.max(0, next - Date.now())),
+    );
+    return () => window.clearTimeout(timer);
+  }, [start, end, now]);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return <p>Horário inválido</p>;
+  return <p>{now < start ? 'Programada' : now < end ? 'Ativa' : 'Encerrada'}</p>;
+}
+
 type Details = {
   name: string;
   corporateName: string;
@@ -46,7 +63,11 @@ export function Merchant({ base, store, request }: Props) {
   const hours = base + '/opening-hours',
     interruptions = base + '/interruptions';
   const readHours = async () => setSchedule(await request<Schedule>(hours));
-  const readPauses = async () => setPauses(await request<Pause[]>(interruptions));
+  const readPauses = async () => {
+    const rows = await request<Pause[]>(interruptions);
+    setPauses(rows);
+    return rows;
+  };
   const change = (shifts: Shift[]) => setSchedule({ ...schedule!, shifts });
   function update(i: number, values: Partial<Shift>) {
     change(schedule!.shifts.map((s, k) => (k === i ? { ...s, ...values } : s)));
@@ -143,20 +164,45 @@ export function Merchant({ base, store, request }: Props) {
             )
               return;
             void run(async () => {
-              await request(interruptions, {
+              const input = {
+                description: reason.trim(),
+                start: brasiliaInstant(start),
+                end: brasiliaInstant(end),
+              };
+              const response = await request<{ result?: { id?: string } }>(interruptions, {
                 method: 'POST',
-                body: JSON.stringify({
-                  description: reason,
-                  start: brasiliaInstant(start),
-                  end: brasiliaInstant(end),
-                }),
+                body: JSON.stringify(input),
               });
               setReason('');
               setStart('');
               setEnd('');
+              setStatus(undefined);
               setPauses(undefined);
-              await readPauses();
-              return 'Pausa enviada. Confira no Portal do Parceiro';
+              const rows = await readPauses();
+              const id = response?.result?.id;
+              const samePeriod = (p: Pause) =>
+                pauseInstant(p.start) === Date.parse(input.start) &&
+                pauseInstant(p.end) === Date.parse(input.end);
+              const saved = rows.find((p) =>
+                id ? p.id === id : p.description === input.description && samePeriod(p),
+              );
+              if (!saved)
+                throw new Error(
+                  'Pausa enviada, mas ainda não confirmada na lista. Clique em Listar pausas antes de repetir o cadastro.',
+                );
+              if (!samePeriod(saved))
+                throw new Error(
+                  'O iFood retornou um horário diferente do solicitado. Pedido para ' +
+                    brasiliaDate(input.start) +
+                    ' até ' +
+                    brasiliaDate(input.end) +
+                    '. Retorno de ' +
+                    brasiliaDate(saved.start) +
+                    ' até ' +
+                    brasiliaDate(saved.end) +
+                    '. Confira a pausa no Portal do Parceiro antes de repetir.',
+                );
+              return 'Horário confirmado na lista do iFood. Confira no Portal do Parceiro';
             });
           }}
         >
@@ -198,8 +244,9 @@ export function Merchant({ base, store, request }: Props) {
               type="button"
               className="mf-button"
               onClick={() => {
-                setStart(brasiliaInput(Date.now() + 60000));
-                setEnd(brasiliaInput(Date.now() + 31 * 60000));
+                const nextMinute = Date.now() + 60000;
+                setStart(brasiliaInput(nextMinute));
+                setEnd(brasiliaInput(nextMinute + 30 * 60000));
               }}
             >
               Preencher 30 minutos
@@ -218,15 +265,7 @@ export function Merchant({ base, store, request }: Props) {
               <p>
                 {brasiliaDate(p.start)} até {brasiliaDate(p.end)}
               </p>
-              <p>
-                {!Number.isFinite(pauseInstant(p.start)) || !Number.isFinite(pauseInstant(p.end))
-                  ? 'Horário inválido'
-                  : pauseInstant(p.start) > Date.now()
-                    ? 'Programada'
-                    : pauseInstant(p.end) > Date.now()
-                      ? 'Ativa'
-                      : 'Encerrada'}
-              </p>
+              <PauseState pause={p} />
             </div>
             <button
               className="mf-button text-danger"
@@ -234,6 +273,7 @@ export function Merchant({ base, store, request }: Props) {
                 if (confirm('Remover a pausa “' + p.description + '” de ' + store + ' no iFood?'))
                   void run(async () => {
                     await request(interruptions + '/' + encodeURIComponent(p.id), { method: 'DELETE' });
+                    setStatus(undefined);
                     setPauses(undefined);
                     await readPauses();
                     return 'Remoção enviada. Confira no Portal do Parceiro';
