@@ -11,18 +11,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const remote = tab === 'ifood';
   return (
     <>
-      <nav aria-label="Canal do cardápio" className="mx-auto mb-4 flex max-w-7xl flex-wrap gap-2">
+      <nav aria-label="Canal do cardápio" className="mf-card mx-auto mb-4 grid max-w-7xl grid-cols-1 gap-2 p-2 sm:grid-cols-2">
         <Link
           href="/empresa/cardapio"
           aria-current={!remote ? 'page' : undefined}
-          className={'mf-button ' + (!remote ? 'mf-button--primary' : '')}
+          className={'mf-button justify-center min-h-12 ' + (!remote ? 'mf-button--primary' : '')}
         >
           Cardápio do Menu Flow
         </Link>
         <Link
           href="/empresa/cardapio?tab=ifood"
           aria-current={remote ? 'page' : undefined}
-          className={'mf-button ' + (remote ? 'mf-button--primary' : '')}
+          className={'mf-button justify-center min-h-12 ' + (remote ? 'mf-button--primary' : '')}
         >
           Cardápio do iFood
         </Link>

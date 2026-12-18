@@ -12,11 +12,12 @@ export function WidgetStatus({ config }: { config: WidgetConfig }) {
   return validUuid(config.widgetId) ? <StatusBadge tone="success">Configurado</StatusBadge> : <StatusBadge tone="warning">Pendente</StatusBadge>;
 }
 
-export function IfoodPanel({ data }: { data: Integrations }) {
+export function IfoodPanel({ data, restaurantId }: { data: Integrations; restaurantId?: string }) {
   const { global, stores, rappidex } = data;
   const config = global.data?.config;
   const { request } = useDashboard();
-  const [selected, setSelected] = useState('');
+  const [localSelection, setSelected] = useState('');
+  const selected = restaurantId ?? localSelection;
   const linked = stores.data?.filter(s => validUuid(s.merchantId)) ?? [];
   const activity=data.activity.data?.stores.find(s=>s.id===selected);
   const store = linked.find(s => s.restaurantId === selected);
@@ -25,12 +26,13 @@ export function IfoodPanel({ data }: { data: Integrations }) {
       ? <Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config} />
       : <LoadingState label="Carregando estabelecimentos" />}
     <Panel title="Diagnóstico iFood PDV">
-      <label className="block text-sm font-semibold">Estabelecimento vinculado
+      {!restaurantId && <label className="block text-sm font-semibold">Estabelecimento vinculado
         <select className="field" value={store?.restaurantId ?? ''} onChange={e => setSelected(e.target.value)}>
           <option value="">Selecione a loja</option>
           {linked.map(s => <option key={s.restaurantId} value={s.restaurantId}>{s.name}</option>)}
         </select>
-      </label>
+      </label>}
+      {restaurantId && !store && <p className="text-sm text-text-secondary">Vincule este estabelecimento ao PDV para consultar a conexão.</p>}
       {activity&&<div className="mt-3 space-y-1 text-sm">
         <p>Recebimento · {data.activity.data?.eventMode} · Última importação · {timeLabel(activity.lastPdv)}</p>
         <p>Último webhook · {timeLabel(activity.lastWebhook)}</p>
@@ -45,12 +47,12 @@ export function IfoodPanel({ data }: { data: Integrations }) {
   </div>;
 }
 
-export function IfoodWidgetPanel({data}:{data:Integrations}){
+export function IfoodWidgetPanel({data,showBindings=true}:{data:Integrations;showBindings?:boolean}){
   const {global,stores,rappidex}=data;
   const config=global.data?.config;
   return <div className="space-y-5">
     {global.error?<ErrorState description={global.error} retry={global.retry}/>:config?<WidgetForm config={config} resource={global}/>:<LoadingState label="Carregando widget"/>}
-    {stores.error?<ErrorState description={stores.error} retry={stores.retry}/>:stores.data?<Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config}/>:<LoadingState/>}
+    {showBindings&&(stores.error?<ErrorState description={stores.error} retry={stores.retry}/>:stores.data?<Bindings stores={stores.data} resource={stores} rappidex={rappidex} config={config}/>:<LoadingState/>)}
   </div>;
 }
 function WidgetForm({ config, resource }: { config: WidgetConfig; resource: Integrations['global'] }) {

@@ -9,7 +9,7 @@ import { Catalog } from './Catalog';
 import { type Props, type Requester, useTask } from './common';
 type Store = { name: string; merchantId: string; corporateName?: string; restaurantId?: string };
 type List = { clientId: string; stores: Store[] };
-export function Management({ request, module }: { request: Requester; module: 'merchant' | 'catalog' }) {
+export function Management({ request, module, restaurantId }: { request: Requester; module: 'merchant' | 'catalog'; restaurantId?: string }) {
   const [app, setApp] = useState('pdv');
   const [list, setList] = useState<List>();
   const [selected, setSelected] = useState('');
@@ -51,7 +51,9 @@ export function Management({ request, module }: { request: Requester; module: 'm
               run(async () => {
                 setList(undefined);
                 setSelected('');
-                setList(await request<List>(path + '/stores'));
+                const result = await request<List>(path + '/stores');
+                setList(result);
+                if (restaurantId && result.stores.some(store => store.restaurantId === restaurantId)) setSelected(restaurantId);
               })
             }
           >
@@ -170,18 +172,16 @@ export function OwnerStore({ request, restaurantId, catalog = false }: OwnerProp
     </>
   );
 }
-export function OwnerManagement(props: OwnerProps) {
+export function OwnerManagement({showShortcuts = true, ...props}: OwnerProps & {showShortcuts?: boolean}) {
   const [expanded, toggle] = useState(false);
   const [advanced, show] = useState(false);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Link href="/empresa/cardapio?tab=ifood" className="mf-button mf-button--primary">
-          Editar cardápio do iFood
-        </Link>
-        <Link href="/empresa/pedidos" className="mf-button">
-          Pausar ou reativar em Pedidos
-        </Link>
+        {showShortcuts && <>
+          <Link href="/empresa/cardapio?tab=ifood" className="mf-button mf-button--primary">Editar cardápio do iFood</Link>
+          <Link href="/empresa/pedidos" className="mf-button">Pausar ou reativar em Pedidos</Link>
+        </>}
         <button className="mf-button" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
           Loja, pausas e horários
         </button>

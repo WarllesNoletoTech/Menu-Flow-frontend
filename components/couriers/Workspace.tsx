@@ -97,6 +97,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
   const { request } = useDashboard(),
     { user, logout } = useAuth();
   const tabs = driver ? mobileTabs : shopTabs;
+  const shopGroups = [{title:'Operação', indexes:[0,1,2,3]},{title:'Histórico', indexes:[4,5]},{title:'Gestão', indexes:[6,7,8,9]}];
   const [index, tab] = useState(0),
     [data, set] = useState<Snapshot>(),
     [pending,lock]=useState<Set<string>>(new Set()),
@@ -131,9 +132,9 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     timer.current=window.setTimeout(()=>{timer.current=undefined;void load(true)},180);
   },[load]);
   useEffect(()=>{
-    if(!driver)return;
     const shortcut=new URLSearchParams(location.search).get('aba');
-    if(shortcut)tab(({livres:1,minhas:2,ganhos:4} as Record<string,number>)[shortcut]??0);
+    const shortcuts: Record<string,number> = driver ? {livres:1,minhas:2,ganhos:4} : {operacao:0,liberar:1,livres:2,andamento:3,concluidas:4,canceladas:5,equipe:6,financeiro:7,relatorios:8,configuracoes:9};
+    if(shortcut && Object.prototype.hasOwnProperty.call(shortcuts, shortcut))tab(shortcuts[shortcut]);
   },[driver]);
   useEffect(()=>{
     warn('');
@@ -306,7 +307,18 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
         />
       )}
       {driver && (index === 0 || index === 2) && <IfoodLogisticsTrial request={request} driver/>}
-      <nav
+      {!driver && <nav aria-label="Central de entregas" className="mf-card grid gap-3 p-3 lg:grid-cols-3">
+        {shopGroups.map(group => <div key={group.title} className="min-w-0">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-text-secondary">{group.title}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {group.indexes.map(i => <button type="button" key={i} aria-current={index === i ? 'page' : undefined} className={'mf-button min-h-11 min-w-0 justify-center text-center text-xs ' + (index === i ? 'mf-button--primary' : '')} onClick={() => {tab(i);go(1);ok('');fail('');window.scrollTo(0,0);}}>
+              {['Visão geral','A liberar','Livres','Em andamento','Concluídas','Canceladas','Equipe','Financeiro','Relatórios','Configurações'][i]}
+              {loaded===scope && [1,2,3].includes(i) && <span className="rounded-full bg-background px-2 text-text-primary">{[0,waiting.length,free.length,moving.length][i]}</span>}
+            </button>)}
+          </div>
+        </div>)}
+      </nav>}
+      {driver && <nav
         aria-label="Seções de entrega"
         className={
           driver
@@ -346,7 +358,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
             </button>
           );
         })}
-      </nav>
+      </nav>}
       {offline&&<p role="alert" className="rounded-xl bg-warning/10 p-3 font-semibold">Sem conexão. Mostrando os últimos dados recebidos. Aguarde a reconexão.</p>}
       {loaded!==scope&&!offline&&!stale&&<p role="status">Atualizando…</p>}
       {(error || stale) && (
@@ -435,6 +447,9 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
               <MetricCard key={label} label={label} value={value} icon={<Icon size={18} />} />
             ))}
           </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {[[1,'Liberar pedidos',waiting.length],[2,'Entregas livres',free.length],[3,'Acompanhar entregas',moving.length]].map(([i,label,count]) => <button key={i} type="button" className="mf-card flex items-center justify-between gap-2 p-4 text-left" onClick={() => {tab(Number(i));go(1);ok('');fail('');}}><strong>{label}</strong><span className="text-xl font-bold tabular-nums">{count}</span></button>)}
+          </div>
           <ChartCard
             title="Fila de entregas"
             data={[
@@ -479,7 +494,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
           }
         >
           {people.length ? (
-            people.map((p) => <PersonCard p={p} key={p.id} />)
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{people.map((p) => <div key={p.id} className="rounded-xl border border-border px-3"><PersonCard p={p}/></div>)}</div>
           ) : (
             <EmptyState title="Cadastre um funcionário como Motoboy / Entregador" />
           )}
