@@ -11,6 +11,7 @@ import { LocationSelects } from '../../../components/locations/LocationSelects';
 import { ChartCard } from '../../../components/ui/charts';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, Pagination, Panel, StatusBadge } from '../../../components/ui/dashboard';
 import { ADMIN_ANALYTICS_TIMEZONE, adminCount, adminDateRange } from '../../../lib/admin-analytics';
+import { money } from '../../../lib/finance-display';
 import { apiUrl } from '../../../lib/api';
 import { clearSession, getSession } from '../../../lib/auth';
 import { legacyEstablishmentLabel, type EstablishmentTypeOption } from '../../../lib/public-restaurants';
@@ -92,6 +93,7 @@ function normalizeSlug(value: string) {
 export default function AdminRestaurantsPage() {
   const router = useRouter();
   const [items, setItems] = useState<Restaurant[]>([]);
+  const [balances, setBalances] = useState<Record<string, { pending: number; overdue: number; amountCents: number; overdueCents: number }> | null>(null);
   const [establishmentTypes, setEstablishmentTypes] = useState<EstablishmentTypeOption[]>([]);
   const [message, setMessage] = useState('Carregando…');
   const [search, setSearch] = useState('');
@@ -171,8 +173,10 @@ export default function AdminRestaurantsPage() {
   async function load() {
     setLoading(true);
     setLoadError('');
+    setBalances(null);
     try {
-      const [result, typeResult] = await Promise.all([request('/restaurants'), request('/establishment-types')]);
+      const [result, typeResult, balanceResult] = await Promise.all([request('/restaurants'), request('/establishment-types'), request('/billing/monthly-balances').catch(() => null)]);
+      if (Array.isArray(balanceResult)) setBalances(Object.fromEntries(balanceResult.map((row: { restaurantId: string; pending: number; overdue: number; amountCents: number; overdueCents: number }) => [row.restaurantId, row])));
       setItems(result as unknown as Restaurant[]);
       setEstablishmentTypes((typeResult as unknown as Array<EstablishmentTypeOption & { active: boolean }>).filter((item) => item.active));
     } catch (error) {
@@ -616,6 +620,9 @@ export default function AdminRestaurantsPage() {
                   </div>
                   <div className="min-w-0 space-y-1">
                     <StatusBadge tone={item.blocked ? 'danger' : item.open ? 'success' : 'warning'}>{item.blocked ? 'Bloqueado' : item.open ? 'Recebimento ativo' : 'Recebimento pausado'}</StatusBadge>
+                    <div><Link href={`/admin/cobrancas/mensalidades?restaurantId=${item._id}`} className="inline-flex">
+                      {balances === null ? <StatusBadge>Mensalidade não consultada</StatusBadge> : balances[item._id]?.overdue ? <StatusBadge tone="danger">{balances[item._id].overdue} mensalidade(s) vencida(s) · {money(balances[item._id].overdueCents)}</StatusBadge> : balances[item._id]?.pending ? <StatusBadge tone="warning">{balances[item._id].pending} mensalidade(s) pendente(s)</StatusBadge> : <StatusBadge tone="success">Sem mensalidades pendentes</StatusBadge>}
+                    </Link></div>
                     <p className="break-words text-xs text-text-secondary">{item.owner?.name ?? 'Sem lojista vinculado'} · {adminCount(item.employeeCount)} funcionários</p>
                     {item.owner?.email && <p className="break-all text-xs text-text-secondary">{item.owner.email}</p>}
                   </div>

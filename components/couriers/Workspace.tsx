@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { BackgroundRefresh } from '../../lib/background-refresh';
 import { withRequestDeadline } from '../../lib/request-deadline';
@@ -54,6 +55,7 @@ const shopTabs = [
   'Relatórios',
   'Configurações',
 ];
+const shopTabKeys = ['operacao','liberar','livres','andamento','concluidas','canceladas','equipe','financeiro','relatorios','configuracoes'] as const;
 const mobileTabs = [
   'Início',
   'Entregas livres',
@@ -98,7 +100,8 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     { user, logout } = useAuth();
   const tabs = driver ? mobileTabs : shopTabs;
   const shopGroups = [{title:'Operação', indexes:[0,1,2,3]},{title:'Histórico', indexes:[4,5]},{title:'Gestão', indexes:[6,7,8,9]}];
-  const [index, tab] = useState(0),
+  const query = useSearchParams();
+  const [index, setIndex] = useState(0),
     [data, set] = useState<Snapshot>(),
     [pending,lock]=useState<Set<string>>(new Set()),
     [error, fail] = useState(''),
@@ -131,11 +134,22 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
     if(document.hidden||timer.current!==undefined)return;
     timer.current=window.setTimeout(()=>{timer.current=undefined;void load(true)},180);
   },[load]);
-  useEffect(()=>{
-    const shortcut=new URLSearchParams(location.search).get('aba');
-    const shortcuts: Record<string,number> = driver ? {livres:1,minhas:2,ganhos:4} : {operacao:0,liberar:1,livres:2,andamento:3,concluidas:4,canceladas:5,equipe:6,financeiro:7,relatorios:8,configuracoes:9};
-    if(shortcut && Object.prototype.hasOwnProperty.call(shortcuts, shortcut))tab(shortcuts[shortcut]);
-  },[driver]);
+  const tab = (next: number) => {
+    setIndex(next);
+    if (!driver) {
+      const url = new URL(window.location.href);
+      if (next === 0) url.searchParams.delete('aba');
+      else url.searchParams.set('aba', shopTabKeys[next]);
+      window.history.replaceState(null, '', url);
+    }
+  };
+  useEffect(() => {
+    const shortcut = query.get('aba');
+    const shortcuts: Record<string, number> = driver ? { livres: 1, minhas: 2, ganhos: 4 } : Object.fromEntries(shopTabKeys.map((key, index) => [key, index]));
+    if (shortcut && Object.prototype.hasOwnProperty.call(shortcuts, shortcut)) {
+      setIndex(shortcuts[shortcut]); go(1);
+    } else if (!driver) { setIndex(0); go(1); }
+  }, [driver, query]);
   useEffect(()=>{
     warn('');
     void load();
@@ -301,23 +315,26 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
         </header>
       ) : (
         <PageHeader
-          title="Entregadores"
+          title="Central de entregas"
           description={config ? config.automatic?'Direcionamento automático por pedido':modes[config.legacy ? 'LEGACY' : config.mode] : data.store}
           actions={<Manual />}
         />
       )}
       {driver && (index === 0 || index === 2) && <IfoodLogisticsTrial request={request} driver/>}
-      {!driver && <nav aria-label="Central de entregas" className="mf-card grid gap-3 p-3 lg:grid-cols-3">
-        {shopGroups.map(group => <div key={group.title} className="min-w-0">
-          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-text-secondary">{group.title}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {group.indexes.map(i => <button type="button" key={i} aria-current={index === i ? 'page' : undefined} className={'mf-button min-h-11 min-w-0 justify-center text-center text-xs ' + (index === i ? 'mf-button--primary' : '')} onClick={() => {tab(i);go(1);ok('');fail('');window.scrollTo(0,0);}}>
-              {['Visão geral','A liberar','Livres','Em andamento','Concluídas','Canceladas','Equipe','Financeiro','Relatórios','Configurações'][i]}
-              {loaded===scope && [1,2,3].includes(i) && <span className="rounded-full bg-background px-2 text-text-primary">{[0,waiting.length,free.length,moving.length][i]}</span>}
-            </button>)}
-          </div>
-        </div>)}
-      </nav>}
+      {!driver && <section className="mf-panel mf-delivery-navigation p-3 sm:p-4">
+        <nav aria-label="Áreas da central de entregas" className="grid grid-cols-3 gap-1 rounded-xl bg-background p-1">
+          {shopGroups.map(group => {
+            const selected = group.indexes.includes(index);
+            return <button type="button" key={group.title} aria-pressed={selected} className={`mf-delivery-group min-h-11 rounded-lg px-2 py-2 text-xs font-semibold sm:text-sm ${selected ? 'bg-surface text-text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'}`} onClick={() => { if (!selected) { tab(group.indexes[0]); go(1); ok(''); fail(''); } }}>{group.title}</button>;
+          })}
+        </nav>
+        <nav aria-label="Central de entregas" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {shopGroups.find(group => group.indexes.includes(index))?.indexes.map(i => <button type="button" key={i} aria-current={index === i ? 'page' : undefined} className={'mf-button min-h-11 min-w-0 justify-center text-center text-xs ' + (index === i ? 'mf-button--primary' : '')} onClick={() => {tab(i);go(1);ok('');fail('');window.scrollTo(0,0);}}>
+            {['Visão geral','A liberar','Livres','Em andamento','Concluídas','Canceladas','Equipe','Financeiro','Relatórios','Configurações'][i]}
+            {loaded===scope && [1,2,3].includes(i) && <span className="rounded-full bg-background px-2 text-text-primary">{[0,waiting.length,free.length,moving.length][i]}</span>}
+          </button>)}
+        </nav>
+      </section>}
       {driver && <nav
         aria-label="Seções de entrega"
         className={

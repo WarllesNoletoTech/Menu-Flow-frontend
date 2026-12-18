@@ -59,6 +59,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [eventMode, setEventMode] = useState<InstallMode | null>(null);
   const [standalone, setStandalone] = useState(false);
+  const [installedModes, setInstalledModes] = useState<InstallMode[]>([]);
   const [runtimeMode, setRuntimeMode] = useState<InstallMode | null>(null);
 
   useEffect(() => {
@@ -68,11 +69,13 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
 
     const onBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
+      setInstalledModes(previous => previous.filter(item => item !== mode));
       setInstallEvent(event as BeforeInstallPromptEvent);
       setEventMode(mode);
     };
 
     const onInstalled = () => {
+      setInstalledModes(previous => previous.includes(mode) ? previous : [...previous, mode]);
       setInstallEvent(null);
       setEventMode(null);
       const installedStandalone = isStandaloneMode();
@@ -98,7 +101,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PwaInstallContextValue>(() => ({
     canInstall: Boolean(installEvent && eventMode === mode) && !standalone,
-    installed: standalone && runtimeMode === mode,
+    installed: (standalone && runtimeMode === mode) || installedModes.includes(mode),
     standalone,
     runtimeMode,
     mode,
@@ -108,10 +111,12 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
       setEventMode(null);
       try {
         await installEvent.prompt();
-        return (await installEvent.userChoice).outcome;
+        const outcome = (await installEvent.userChoice).outcome;
+        if (outcome === 'accepted') setInstalledModes(previous => previous.includes(mode) ? previous : [...previous, mode]);
+        return outcome;
       } catch { return 'unavailable'; }
     },
-  }), [eventMode, installEvent, mode, runtimeMode, standalone]);
+  }), [eventMode, installEvent, installedModes, mode, runtimeMode, standalone]);
 
   return <PwaInstallContext.Provider value={value}>{children}</PwaInstallContext.Provider>;
 }

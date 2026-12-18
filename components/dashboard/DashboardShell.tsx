@@ -1,51 +1,31 @@
 'use client';
-import {canVisit} from '../../lib/auth';
 
 import Link from 'next/link';
 import {
   ArrowUpRight, Bell, BookOpen, CalendarClock, ChartNoAxesCombined, ChevronDown, ChevronRight,
-  CreditCard, Image, LayoutDashboard, LogOut, MapPin, Menu, MessageCircle, Moon, PanelLeftClose,
+  CreditCard, Image, LayoutDashboard, LogOut, MapPin, Menu, MessageCircle, Moon, PanelLeftClose, Search, Plug,
   PanelLeftOpen, ReceiptText, Settings, Smartphone, Store, Sun, Tags, Truck, UserRound, Users,
   UtensilsCrossed, X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { roleLabel, type Role } from '../../lib/auth';
 import { useAuth } from '../AuthProvider';
 import { BrandLogo } from '../BrandLogo';
 import { DashboardNotifications } from '../notifications/DashboardNotifications';
 import { DashboardProvider } from './DashboardContext';
-import { dashboardMenus, panelNames, type DashboardItem } from './config';
+import { panelNames, type DashboardItem } from './config';
+import { activeNavigation, buildNavigation, PANEL_ROOT, searchNavigation } from '../../lib/dashboard-navigation';
+import { Dialog } from '../ui/dashboard';
+import { PwaInstallPrompt } from '../pwa/PwaInstallPrompt';
 import { acquireScrollLock } from '../../lib/modal-lifecycle';
 import { useEntranceMotion } from '../ui/useEntranceMotion';
 
 type Establishment = { name: string; slug?: string; open?: boolean; canAcceptOrdersNow?:boolean; acceptingOrders?: boolean; openingStatus?: { status: string } };
 type Theme = 'light' | 'dark';
 
-const PANEL_ROOT: Record<Role, string> = {
-  SUPER_ADMIN: '/admin', RESTAURANT_ADMIN: '/empresa', EMPLOYEE: '/funcionario', CUSTOMER: '/cliente',
-};
-
-const NAV_GROUPS: Record<Role, Array<{ title: string; routes: string[] }>> = {
-  SUPER_ADMIN: [
-    { title: 'Plataforma', routes: ['/admin', '/admin/restaurantes', '/admin/pedidos', '/admin/entregadores', '/admin/usuarios'] },
-    { title: 'Financeiro', routes: ['/admin/cobrancas', '/admin/taxa-de-desenvolvimento'] },
-    { title: 'Operação', routes: ['/admin/suporte', '/admin/whatsapp', '/admin/integracoes', '/admin/notificacoes'] },
-    { title: 'Configuração', routes: ['/admin/banners', '/admin/tipos-estabelecimento', '/admin/conta', '/'] },
-  ],
-  RESTAURANT_ADMIN: [
-    { title: 'Operação', routes: ['/empresa', '/empresa/pedidos', '/empresa/entregadores', '/empresa/mesas', '/empresa/whatsapp', '/empresa/notificacoes'] },
-    { title: 'Gestão', routes: ['/empresa/cardapio', '/empresa/funcionarios', '/empresa/clientes', '/empresa/marketing', '/empresa/estoque', '/empresa/despesas', '/empresa/alertas', '/empresa/faturamento', '/empresa/assinatura'] },
-    { title: 'Configuração', routes: ['/empresa/horarios', '/empresa/dados', '/empresa/configuracoes', '/empresa/integracoes', '/empresa/suporte', '/empresa/instalar-app', '/empresa/conta'] },
-  ],
-  EMPLOYEE: [
-    { title: 'Operação', routes: ['/funcionario', '/funcionario/mesas', '/funcionario/pedidos','/funcionario/estoque'] },
-    { title: 'Conta', routes: ['/funcionario/instalar-app', '/funcionario/conta'] },
-  ],
-  CUSTOMER: [{ title: 'Cliente', routes: ['/cliente', '/cliente/pedidos', '/cliente/enderecos', '/cliente/conta', '/'] }],
-};
-
 function iconFor(href: string, role: Role) {
+  href = href.split('?')[0];
   if (href === PANEL_ROOT[role]) return LayoutDashboard;
   if (href.endsWith('/pedidos')) return ReceiptText;
   if (href.endsWith('/mesas')) return UtensilsCrossed;
@@ -56,7 +36,8 @@ function iconFor(href: string, role: Role) {
   if (href.endsWith('/enderecos')) return MapPin;
   if (href.endsWith('/suporte')) return MessageCircle;
   if (href.endsWith('/whatsapp')) return MessageCircle;
-  if (href.endsWith('/entregadores')||href.endsWith('/integracoes')) return Truck;
+  if (href.endsWith('/entregadores')) return Truck;
+  if (href.endsWith('/integracoes')) return Plug;
   if (href.endsWith('/notificacoes') || href.endsWith('/alertas')) return Bell;
   if (href.endsWith('/marketing')) return Tags;
   if (href.endsWith('/estoque')) return Store;
@@ -71,10 +52,10 @@ function iconFor(href: string, role: Role) {
   return ArrowUpRight;
 }
 
-function isCurrent(pathname: string, href: string, role: Role) {
-  if (href === '/') return false;
-  if (href === PANEL_ROOT[role]) return pathname === href;
-  return pathname === href || pathname.startsWith(`${href}/`);
+function QueryObserver({ onChange }: { onChange: (query: string) => void }) {
+  const params = useSearchParams();
+  useEffect(() => onChange(params.toString()), [params, onChange]);
+  return null;
 }
 
 function readPreference(key: string) {
@@ -99,6 +80,15 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>('light');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<string[]>(['operations']);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [term, setTerm] = useState('');
+  const [focused, setFocused] = useState(0);
+  const [loadedPreference, setLoadedPreference] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const preferenceKey = `menu-flow-navigation-groups:${role}:${user?.id ?? 'anonymous'}`;
   const drawer = useRef<HTMLElement>(null);
   const profile = useRef<HTMLDivElement>(null);
   const mobileToggle = useRef<HTMLButtonElement>(null);
@@ -157,16 +147,50 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
     };
   }, [profileOpen]);
 
-  const groups = NAV_GROUPS[role].map(({ title, routes }) => ({
-    title,
-    entries: routes.flatMap((href) => {
-      if(role==='EMPLOYEE'&&user&&!canVisit(user,href))return [];
-      const entry = dashboardMenus[role].find((item) => item.href === href);
-      return entry ? [entry] : [];
-    }),
-  }));
-  if (extraItems.length) groups.push({ title: 'Acesso rápido', entries: extraItems });
-  const current = groups.flatMap((group) => group.entries).find((item) => !item.external && isCurrent(pathname, item.href, role));
+  const groups = useMemo(() => buildNavigation(role, user, extraItems), [role, user, extraItems]);
+  const active = activeNavigation(groups, pathname, query);
+  const current = active?.item;
+  const activeGroup = active?.group.id;
+  const results = searchNavigation(groups, term);
+  useEffect(() => {
+    let saved = ['operations'];
+    try {
+      const value = JSON.parse(readPreference(preferenceKey) ?? 'null');
+      if (Array.isArray(value)) saved = value.filter(item => typeof item === 'string');
+    } catch { /* Ignore invalid local data. */ }
+    setExpanded(saved);
+    setLoadedPreference(preferenceKey);
+  }, [preferenceKey]);
+  useEffect(() => {
+    if (loadedPreference === preferenceKey && activeGroup) {
+      setExpanded(previous => previous.includes(activeGroup) ? previous : [...previous, activeGroup]);
+    }
+  }, [activeGroup, pathname, query, loadedPreference, preferenceKey]);
+  useEffect(() => {
+    if (loadedPreference === preferenceKey) savePreference(preferenceKey, JSON.stringify(expanded));
+  }, [expanded, loadedPreference, preferenceKey]);
+  const openSearch = useCallback(() => {
+    setMobileOpen(false); setProfileOpen(false); setTerm(''); setFocused(0); setSearchOpen(true);
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+        event.preventDefault(); openSearch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openSearch]);
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
+  const closeSearch = () => { setSearchOpen(false); requestAnimationFrame(() => searchTrigger.current?.focus()); };
+  const toggleGroup = (id: string) => {
+    if (collapsed && window.matchMedia('(min-width: 1024px)').matches) {
+      setCollapsed(false); savePreference('menu-flow-dashboard-sidebar', 'expanded');
+      setExpanded(previous => previous.includes(id) ? previous : [...previous, id]);
+    } else setExpanded(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  };
   const root = PANEL_ROOT[role];
   const outlet = establishment?.slug ? `/${establishment.slug}` : '/';
   const notifications = role === 'SUPER_ADMIN' || role === 'RESTAURANT_ADMIN' ? `${root}/notificacoes` : undefined;
@@ -196,6 +220,7 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
     <DashboardProvider role={role}>
       <div className={`mf-dashboard ${collapsed ? 'lg:pl-[76px]' : 'lg:pl-[258px]'}`} data-theme={theme}>
         <DashboardNotifications role={role} />
+        <Suspense fallback={null}><QueryObserver onChange={setQuery} /></Suspense>
         <a href="#conteudo-painel" className="sr-only z-[70] focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-[#0F141A]">Pular para o conteúdo</a>
         {mobileOpen && <button tabIndex={-1} type="button" aria-label="Fechar navegação" onClick={() => closeDrawer()} className="fixed inset-0 z-40 bg-[#0f141a]/55 lg:hidden" />}
         <aside id="menu-painel" ref={drawer} aria-label={`Navegação do painel ${panelNames[role]}`} className={`mf-sidebar fixed inset-y-0 left-0 z-50 flex w-[258px] max-w-[86vw] flex-col overflow-y-auto border-r border-white/10 bg-[#0F141A] px-3.5 text-[#D4DADF] transition-transform lg:visible lg:translate-x-0 ${collapsed ? 'lg:w-[76px] lg:px-2.5' : ''} ${mobileOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}>
@@ -206,20 +231,38 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
             </Link>
             <button type="button" data-drawer-close aria-label="Fechar menu" onClick={() => closeDrawer()} className="grid size-10 place-items-center rounded-lg hover:bg-white/10 lg:hidden"><X size={20} aria-hidden /></button>
           </div>
-          <nav className="my-3 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain" aria-label="Menu principal">
-            {groups.filter((group) => group.entries.length).map((group) => <div key={group.title}>
-              <p className={`px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#99aab4] ${collapsed ? 'lg:sr-only' : ''}`}>{group.title}</p>
-              <ul className="space-y-1">{group.entries.map((item) => {
-                const active = isCurrent(pathname, item.href, role);
+          <div className={`mf-nav-context mt-3 shrink-0 ${collapsed ? 'lg:hidden' : ''}`}>
+            <span className="mf-nav-avatar"><Store size={18} aria-hidden /></span>
+            <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{establishment?.name || panelNames[role]}</p><p className="truncate text-xs text-[#a5b5bf]">{roleLabel[role]}</p></div>
+          </div>
+          <nav className="my-3 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain" aria-label="Menu principal">
+            {groups.map(group => {
+              const open = expanded.includes(group.id);
+              const selected = activeGroup === group.id;
+              const GroupIcon = iconFor(group.entries[0].href, role);
+              const groupCount = group.entries.some(item => item.href.endsWith('/pedidos')) ? pendingOrders : group.entries.some(item => item.href.endsWith('/faturamento')) ? unreadBillingReports : 0;
+              const renderItem = (item: DashboardItem) => {
+                const active = current?.href === item.href;
                 const Icon = iconFor(item.href, role);
-                const count = item.label === 'Pedidos' ? pendingOrders : item.label === 'Faturamento' ? unreadBillingReports : 0;
-                return <li key={item.href}><Link href={item.href} onClick={() => closeDrawer(false)} target={item.external ? '_blank' : undefined} rel={item.external ? 'noopener noreferrer' : undefined} aria-current={active ? 'page' : undefined} title={collapsed ? item.label : undefined} className={`relative flex min-h-11 items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-sm font-medium focus-visible:outline-accent ${active ? 'bg-accent font-bold text-[#0F141A]' : 'text-[#d4dadf] hover:bg-white/10 hover:text-white'} ${collapsed ? 'lg:justify-center' : ''}`}>
+                const count = item.href.endsWith('/pedidos') ? pendingOrders : item.href.endsWith('/faturamento') ? unreadBillingReports : 0;
+                return <li key={item.href}><Link href={item.href} onClick={() => closeDrawer(false)} target={item.external ? '_blank' : undefined} rel={item.external ? 'noopener noreferrer' : undefined} aria-current={active ? 'page' : undefined} title={collapsed ? item.label : undefined} className={`mf-nav-link relative flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium ${active ? 'bg-accent font-bold text-[#0F141A]' : 'text-[#d4dadf] hover:bg-white/10 hover:text-white'} ${collapsed ? 'lg:justify-center' : ''}`}>
                   <Icon size={18} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" aria-hidden />
                   <span className={`min-w-0 flex-1 ${collapsed ? 'lg:sr-only' : ''}`}>{item.label}</span>
-                  {count > 0 && <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${active ? 'bg-black/10' : 'bg-accent text-[#0F141A]'} ${collapsed ? 'lg:absolute lg:right-0.5 lg:top-0.5 lg:text-[9px]' : ''}`} aria-label={`${count} pendentes`}>{count}</span>}
+                  {count > 0 && <span className={`mf-nav-count ${active ? 'bg-black/10' : 'bg-accent text-[#0F141A]'} ${collapsed ? 'lg:absolute lg:right-0.5 lg:top-0.5' : ''}`} aria-label={`${count} pendentes`}>{count}</span>}
                 </Link></li>;
-              })}</ul>
-            </div>)}
+              };
+              return <div key={group.id} className="min-w-0">
+                {group.direct ? <ul>{group.entries.map(renderItem)}</ul> : <>
+                  <button type="button" data-nav-group={group.id} aria-expanded={open} aria-controls={`nav-group-${group.id}`} title={collapsed ? group.title : undefined} onClick={() => toggleGroup(group.id)} className={`mf-nav-group flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-semibold ${selected ? 'mf-nav-group-active' : ''} ${collapsed ? 'lg:justify-center' : ''}`}>
+                    <GroupIcon size={18} strokeWidth={1.8} className="shrink-0" aria-hidden />
+                    <span className={`min-w-0 flex-1 ${collapsed ? 'lg:sr-only' : ''}`}>{group.title}</span>
+                    {groupCount > 0 && (!open || collapsed) && <span className={`mf-nav-count bg-accent text-[#0F141A] ${collapsed ? 'lg:hidden' : ''}`}>{groupCount}</span>}
+                    <ChevronDown size={14} aria-hidden className={`${open ? 'rotate-180' : ''} ${collapsed ? 'lg:hidden' : ''}`} />
+                  </button>
+                  <ul id={`nav-group-${group.id}`} hidden={!open} className={`mf-nav-sublist space-y-0.5 ${collapsed ? 'lg:hidden' : ''}`}>{group.entries.map(renderItem)}</ul>
+                </>}
+              </div>;
+            })}
           </nav>
           <div className="shrink-0 border-t border-white/10 pb-[max(10px,env(safe-area-inset-bottom))] pt-2">
             <button type="button" title={collapsed ? 'Sair' : undefined} onClick={logout} className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-semibold hover:bg-white/10 hover:text-white ${collapsed ? 'lg:justify-center' : ''}`}><LogOut size={18} aria-hidden /><span className={collapsed ? 'lg:sr-only' : undefined}>Sair da conta</span></button>
@@ -236,9 +279,12 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+              <button ref={searchTrigger} type="button" onClick={openSearch} aria-label="Buscar funcionalidades" title="Buscar funcionalidades (Ctrl ou ⌘ + K)" className="mf-search-trigger flex size-10 items-center justify-center gap-2 rounded-xl text-text-secondary hover:bg-background xl:w-auto xl:px-3">
+                <Search size={19} aria-hidden /><span className="hidden text-sm xl:inline">Buscar</span><kbd className="hidden text-xs xl:inline">Ctrl K</kbd>
+              </button>
               {typeof acceptingOrders === 'boolean' && <span className={`mr-1 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold md:inline-flex ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{receptionLabel}</span>}
-              {notifications && <Link href={notifications} aria-label="Notificações" title="Notificações" className="grid size-11 place-items-center rounded-lg text-text-secondary hover:bg-background"><Bell size={19} aria-hidden /></Link>}
-              <button type="button" onClick={switchTheme} aria-label={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'} title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'} className="grid size-11 place-items-center rounded-lg text-text-secondary hover:bg-background">{theme === 'light' ? <Moon size={19} aria-hidden /> : <Sun size={19} aria-hidden />}</button>
+              {notifications && <Link href={notifications} aria-label="Notificações" title="Notificações" className="grid size-9 place-items-center rounded-lg text-text-secondary hover:bg-background sm:size-11"><Bell size={19} aria-hidden /></Link>}
+              <button type="button" onClick={switchTheme} aria-label={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'} title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'} className="grid size-9 place-items-center rounded-lg text-text-secondary hover:bg-background sm:size-11">{theme === 'light' ? <Moon size={19} aria-hidden /> : <Sun size={19} aria-hidden />}</button>
               {user && <div ref={profile} className="relative">
                 <button ref={accountToggle} type="button" onClick={() => setProfileOpen((open) => !open)} aria-expanded={profileOpen} aria-label={`Conta de ${user.name}`} className="flex min-h-11 items-center gap-2 rounded-xl px-1.5 hover:bg-background sm:px-2">
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--mf-mint)] text-sm font-extrabold text-[var(--mf-emphasis)]">{initial}</span>
@@ -257,8 +303,33 @@ export function DashboardShell({ role, children, establishment, extraItems = [],
           {typeof acceptingOrders === 'boolean' && <div className="px-3 pb-2 md:hidden"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${acceptingOrders ? 'bg-success/10 text-success' : 'bg-gold/20 text-warning'}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{receptionLabel}</span></div>}
         </header>
         <main ref={content} id="conteudo-painel" tabIndex={-1} className="mf-shell-content mx-auto w-full min-w-0 max-w-[1700px] px-3 pb-10 pt-5 outline-none sm:px-6 sm:pt-7 xl:px-8">
+          <PwaInstallPrompt placement="panel" />
           {children}
         </main>
+        {searchOpen && <Dialog title="Buscar funcionalidades" onClose={closeSearch}>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" size={19} aria-hidden />
+            <input ref={searchRef} type="search" autoComplete="off" aria-label="Pesquisar no painel" placeholder="Ex.: pedidos, cardápio, Pix" className="field !mt-0 !pl-10" value={term} onChange={event => { setTerm(event.target.value); setFocused(0); }} onKeyDown={event => {
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSearch(); }
+              else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault(); setFocused(index => {
+                  const next = Math.max(0, Math.min(results.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+                  requestAnimationFrame(() => document.getElementById(`mf-search-result-${next}`)?.scrollIntoView({block:'nearest'}));
+                  return next;
+                });
+              } else if (event.key === 'Enter' && results[focused]) {
+                event.preventDefault(); const item = results[focused].item; closeSearch(); if (item.external) window.open(item.href, '_blank', 'noopener,noreferrer'); else router.push(item.href);
+              }
+            }} />
+          </div>
+          <p className="my-3 text-xs font-semibold text-text-secondary" aria-live="polite">{results.length ? `${results.length} funcionalidades` : 'Nenhuma funcionalidade encontrada'}</p>
+          <ul className="max-h-[48dvh] space-y-1 overflow-y-auto overscroll-contain">
+            {results.map(({ group, item }, index) => {
+              const Icon = iconFor(item.href, role);
+              return <li key={item.href}><Link id={`mf-search-result-${index}`} href={item.href} target={item.external ? '_blank' : undefined} rel={item.external ? 'noopener noreferrer' : undefined} onClick={closeSearch} onMouseEnter={() => setFocused(index)} className={`flex min-h-12 items-center gap-3 rounded-xl px-3 py-2 ${index === focused ? 'bg-background ring-1 ring-border' : ''}`}><span className="mf-icon-box"><Icon size={18} aria-hidden /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{item.label}</span><span className="block text-xs text-text-secondary">{group.title}</span></span><ChevronRight size={16} className="text-text-secondary" aria-hidden /></Link></li>;
+            })}
+          </ul>
+        </Dialog>}
       </div>
     </DashboardProvider>
   );

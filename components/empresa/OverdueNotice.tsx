@@ -79,7 +79,8 @@ export function OverdueNotice({restaurantId}:{restaurantId:string}) {
         fail(false);
         setSummary(result);
         if (!result.charges.length) { show(false); select(''); return; }
-        if (!shown.current) { shown.current=true; select(result.charges[0].id); show(true); }
+        select(previous => result.charges.some(charge => charge.id === previous) ? previous : result.charges[0].id);
+        if (!shown.current) { shown.current=true; show(true); }
       } catch {
         if (!current.signal.aborted) fail(true);
       } finally { if (!current.signal.aborted) wait(false); }
@@ -92,7 +93,7 @@ export function OverdueNotice({restaurantId}:{restaurantId:string}) {
   if (!summary?.charges.length) return error ? <button className="mf-button mb-3" onClick={()=>retry(n=>n+1)}>Consultar cobranças novamente</button> : null;
   const rows=summary.charges;
   const total=money(rows.reduce((sum,c)=>sum+c.amountCents,0));
-  const charge=selected ? rows.find(c=>c.id===selected) : rows[0];
+  const charge=rows.find(c=>c.id===selected) ?? rows[0];
   const label=rows.length===1?'1 cobrança vencida':rows.length+' cobranças vencidas';
   const close=()=>show(false);
   return <>
@@ -114,7 +115,6 @@ export function OverdueNotice({restaurantId}:{restaurantId:string}) {
           </button>)}
         </div>
         {busy ? <p role="status">Conferindo cobranças…</p> : error ? <p role="alert">Não foi possível conferir o pagamento. Atualize antes de pagar.</p> :
-          !charge ? <p role="status">A cobrança selecionada saiu da lista. Selecione outra para continuar.</p> :
           <Pix key={JSON.stringify([charge.id,charge.amountCents,summary.payment])} charge={charge} payment={summary.payment}/>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-sm">
           <button type="button" disabled={busy} className="mf-button" onClick={()=>retry(n=>n+1)}><RefreshCw size={15}/> {busy?'Conferindo…':'Atualizar situação'}</button>

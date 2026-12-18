@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import {
-  Activity, ArrowUpRight, BadgeDollarSign, CalendarDays, CircleCheck, CircleMinus, CircleX,
+  Activity, ArrowUpRight, BadgeDollarSign, Plug, CalendarDays, CircleCheck, CircleMinus, CircleX,
   CreditCard, ListFilter, MessagesSquare, ReceiptText, ShoppingBag, Sparkles, Store, Users, Wallet,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { useDashboard } from '../../components/dashboard/DashboardContext';
+import { WorkspaceActions } from '../../components/ui/WorkspaceActions';
 import { ChartCard } from '../../components/ui/charts';
 import { EmptyState, MetricCard, PageHeader, Panel, StatusBadge } from '../../components/ui/dashboard';
 import {
@@ -80,12 +81,16 @@ export default function AdminPage() {
       </div>}
     />
 
-    <nav aria-label="Operação da plataforma" className="flex flex-wrap items-center gap-2">
+    <WorkspaceActions label="Atalhos administrativos" actions={[
+      { href: '/admin/restaurantes', title: 'Lojas', detail: 'Estabelecimentos e ajustes', icon: Store },
+      { href: '/admin/cobrancas', title: 'Cobranças e planos', detail: 'Mensalidades e pagamentos', icon: CreditCard },
+      { href: '/admin/integracoes', title: 'Integrações', detail: 'Conexões e aplicativos', icon: Plug },
+      { href: '/admin/suporte', title: 'Chamados', detail: 'Atendimento dos lojistas', icon: MessagesSquare },
+    ]} />
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-sm font-semibold text-text-secondary" role="status">{health}</span>
       <button className="mf-button" disabled={health==='Verificando…'} onClick={checkHealth}><Activity size={17}/>Verificar serviço</button>
-      <Link className="mf-button" href="/admin/integracoes">Integrações</Link>
-      <Link className="mf-button" href="/admin/suporte">Chamados</Link>
-      <span className="text-sm font-semibold" role="status">{health}</span>
-    </nav>
+    </div>
     <Panel title="Filtros de análise"  description="Horário de Brasília. Semana de terça a segunda." actions={
       <div className="lg:hidden"><button type="button" className="mf-button" aria-expanded={filtersExpanded} aria-controls="admin-filters" onClick={() => setFiltersExpanded(value => !value)}>
         <ListFilter size={16} aria-hidden="true" /> {filtersExpanded ? 'Ocultar filtros' : 'Abrir filtros'}
@@ -102,10 +107,10 @@ export default function AdminPage() {
           <label className="text-sm font-semibold">Data final<input className="field" type="date" required value={draft.end} min={draft.start} onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>
         </>}
         <label className="text-sm font-semibold">Estado<select className="field" value={draft.state ?? ''} onChange={event => setDraft({ ...draft, state: event.target.value, city: '', restaurantId: '' })}>
-          <option value="">Todos os estados</option>{choices?.states.map(state => <option key={state}>{state}</option>)}
+          <option value="">Todos</option>{choices?.states.map(state => <option key={state}>{state}</option>)}
         </select></label>
         <label className="text-sm font-semibold">Cidade<select className="field" value={draft.city ?? ''} onChange={event => setDraft({ ...draft, city: event.target.value, restaurantId: '' })}>
-          <option value="">Todas as cidades</option>{cities.map(city => <option key={city}>{city}</option>)}
+          <option value="">Todas</option>{cities.map(city => <option key={city}>{city}</option>)}
         </select></label>
         <label className="text-sm font-semibold">Estabelecimento<select className="field" value={draft.restaurantId ?? ''} onChange={event => setDraft({ ...draft, restaurantId: event.target.value })}>
           <option value="">Todas as lojas</option>{storesInCity.map(store => <option value={store.id} key={store.id}>{store.name}</option>)}

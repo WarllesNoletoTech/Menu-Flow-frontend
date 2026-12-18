@@ -16,7 +16,7 @@ const assets = {
 
 export function BrandLogo({ variant = 'full', tone = 'light', className = '', priority = false }: BrandLogoProps) {
   const asset = assets[variant];
-  const src = variant === 'wordmark' && tone === 'dark' ? `${base}/menu-flow-logo-dark.svg` : asset.src;
+  const src = tone === 'dark' && variant !== 'symbol' ? `${base}/menu-flow-logo${variant === 'full' ? '-vertical' : ''}-dark.svg` : asset.src;
   return <span className={`inline-block max-w-full bg-transparent align-middle ${className}`}>
     <Image src={src} width={asset.width} height={asset.height} alt="Menu Flow" priority={priority} sizes={asset.sizes} className="block h-auto w-full object-contain" />
   </span>;

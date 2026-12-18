@@ -223,13 +223,13 @@ const orderDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeSty
 
 function OrderTabs({ active, counts, ready, select }: { active: Group | ''; counts: Counts; ready: boolean; select: (group: Group) => void }) {
   return (
-    <div role="tablist" aria-label="Grupos de pedidos" className="grid gap-3 mf-metric-grid">
+    <div role="tablist" aria-label="Grupos de pedidos" className="mf-order-tabs grid grid-cols-2 gap-2 xl:grid-cols-4">
       {(Object.keys(groups) as Group[]).map((key) => {
         const selected = active === key;
         const count = countFor(counts, key);
         const Icon = groupIcons[key];
         return (
-          <button type="button" role="tab" aria-selected={selected} key={key} onClick={() => select(key)} className={`mf-card relative grid min-w-0 content-between gap-3 overflow-hidden p-3 text-left transition-colors sm:p-4 ${selected ? 'ring-2 ring-primary' : 'hover:border-primary'}`}>
+          <button type="button" role="tab" aria-selected={selected} key={key} onClick={() => select(key)} className={`mf-card relative grid min-w-0 content-between gap-2 overflow-hidden p-3 text-left transition-colors sm:p-4 ${selected ? 'ring-2 ring-primary' : 'hover:border-primary'}`}>
             {selected && <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-accent" />}
             <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-text-secondary"><span aria-hidden className="mf-icon-box"><Icon size={18} /></span>{groups[key].label}</span>
             <span className="font-heading text-2xl font-extrabold tabular-nums sm:text-[1.7rem]">{ready ? count.toLocaleString('pt-BR') : '—'}</span>
@@ -684,7 +684,7 @@ function LegacyOrders({ customer = false }: { customer?: boolean }) {
   const counts = (Object.keys(groups) as Group[]).map((key) => [key, orders.filter(order => groupFor(order.status) === key).length] as const);
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 mf-metric-grid">
+      <div className="mf-order-tabs grid grid-cols-2 gap-2 xl:grid-cols-4">
         {counts.map(([key, count]) => {
           const Icon = groupIcons[key];
           return <MetricCard key={key} label={groups[key].label} value={loading || error ? '—' : count} icon={<Icon size={18} />} detail="Nos pedidos carregados" />;

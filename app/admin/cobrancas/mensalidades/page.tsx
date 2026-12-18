@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { CalendarDays, CreditCard, Download, Receipt, Settings2, WalletCards } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useDashboard } from '../../../../components/dashboard/DashboardContext';
 import { FinanceNavigation } from '../../../../components/finance/FinanceNavigation';
 import { ChartCard } from '../../../../components/ui/charts';
@@ -46,8 +47,14 @@ function restaurantName(invoice: Invoice) {
 }
 
 export default function Page() {
+  return <Suspense fallback={<p role="status">Carregando mensalidades…</p>}><MonthlyInvoices /></Suspense>;
+}
+
+function MonthlyInvoices() {
   const { request } = useDashboard();
   const [cycle, setCycle] = useState(currentBillingMonth);
+  const [scope, setScope] = useState<"all"|"cycle">("all");
+  const restaurantId = useSearchParams().get("restaurantId") || "";
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [list, setList] = useState<InvoiceList>();
@@ -64,7 +71,9 @@ export default function Page() {
     setLoading(true);
     setError('');
     try {
-      const search = new URLSearchParams({ page: String(page), limit: '20', period: reference });
+      const search = new URLSearchParams({ page: String(page), limit: '20' });
+      if (scope === 'cycle') search.set('period', reference);
+      if (restaurantId) search.set('restaurantId', restaurantId);
       if (status) search.set('status', status);
       const result = await request<InvoiceList>('/billing/invoices?' + search.toString(), { cache: 'no-store', signal });
       if (signal?.aborted) return;
@@ -75,7 +84,7 @@ export default function Page() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [page, reference, request, status]);
+  }, [page, reference, request, status, scope, restaurantId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,6 +176,7 @@ export default function Page() {
   }
 
   const summary = list?.summary;
+  const scopeLabel = scope === 'all' ? 'Todas as competências' : monthLabel(reference);
   const amountFor = (key: InvoiceStatus) => summary?.find((item) => item.status === key)?.amountCents ?? 0;
   const countFor = (key: InvoiceStatus) => summary?.find((item) => item.status === key)?.count ?? 0;
   const hasSummary = Boolean(summary) && !loading;
@@ -175,11 +185,12 @@ export default function Page() {
     <section className="mx-auto max-w-7xl space-y-6">
       <PageHeader
         title="Mensalidades"
-        description="Acompanhe as cobranças da plataforma por competência, confirme pagamentos e emita documentos."
+        description="Consulte todas as mensalidades, inclusive as anteriores, e confirme os pagamentos."
         actions={<Link href="/admin/cobrancas/planos" className="mf-button"><Settings2 size={17} aria-hidden="true" /> Configurar faixas</Link>}
       />
       <FinanceNavigation scope="admin" current="/admin/cobrancas/mensalidades" />
 
+      {restaurantId && <div className="mf-panel flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><strong>{list?.items[0] ? restaurantName(list.items[0]) : 'Estabelecimento selecionado'}</strong><Link href="/admin/cobrancas/mensalidades" className="mf-button">Ver todas as lojas</Link></div>}
       <Panel title="Ciclo de cobrança" description="O ciclo mensal usa o faturamento do mês anterior. Novas cobranças usam as faixas vigentes; mensalidades já emitidas mantêm o valor original.">
         <div className="flex flex-wrap items-end gap-4">
           <label className="w-full text-sm font-semibold sm:w-48">Mês da cobrança<input type="month" max={currentBillingMonth()} disabled={busy} className="field" value={cycle} onChange={(event) => { if (event.target.value) { setCycle(event.target.value); setPage(1); setList(undefined); } }} /></label>
@@ -191,6 +202,13 @@ export default function Page() {
       {error && <p role="alert" className="rounded-xl border border-danger/30 px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
       {notice && <p role="status" className="rounded-xl border border-success/30 px-4 py-3 text-sm font-semibold text-success">{notice}</p>}
 
+      <div className="mf-panel flex flex-wrap items-center justify-between gap-3 p-3">
+        <div><h2 className="font-bold text-sm">Período dos indicadores e do histórico</h2><p className="mt-1 text-xs text-text-secondary">{scope === 'all' ? 'Inclui mensalidades de todos os ciclos, mesmo quando a última já foi paga.' : 'Apenas a competência selecionada acima.'}</p></div>
+        <div className="flex flex-wrap gap-2" aria-label="Período das mensalidades">
+          <button type="button" aria-pressed={scope === 'all'} className={`mf-button ${scope === 'all' ? 'mf-button--primary' : ''}`} onClick={() => { setScope('all'); setPage(1); }}>Todas as competências</button>
+          <button type="button" aria-pressed={scope === 'cycle'} className={`mf-button ${scope === 'cycle' ? 'mf-button--primary' : ''}`} onClick={() => { setScope('cycle'); setPage(1); }}>Competência selecionada</button>
+        </div>
+      </div>
       <div className="grid gap-3 mf-metric-grid">
         <MetricCard label="Mensalidades pagas" icon={<Receipt size={19} />} value={hasSummary ? money(amountFor('PAID')) : '—'} detail={hasSummary ? `${countFor('PAID')} cobranças` : undefined} />
         <MetricCard label="Mensalidades pendentes" icon={<CalendarDays size={19} />} value={hasSummary ? money(amountFor('OPEN')) : '—'} detail={hasSummary ? `${countFor('OPEN')} cobranças` : undefined} />
@@ -199,7 +217,7 @@ export default function Page() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <ChartCard title="Cobranças por situação" description={monthLabel(reference)} variant="bars" data={hasSummary ? statuses.map((key) => ({ label: invoiceStatuses[key].label, value: amountFor(key) })) : []} format={money} />
+        <ChartCard title="Cobranças por situação" description={scopeLabel} variant="bars" data={hasSummary ? statuses.map((key) => ({ label: invoiceStatuses[key].label, value: amountFor(key) })) : []} format={money} />
         <Panel
           title="Dados PIX do Menu Flow"
           description="Visíveis aos estabelecimentos com mensalidade pendente."
@@ -213,8 +231,8 @@ export default function Page() {
       </div>
 
       <Panel
-        title="Histórico da competência"
-        description={`${monthLabel(reference)} · ${list?.pagination.total ?? 0} cobranças`}
+        title="Histórico de mensalidades"
+        description={`${scopeLabel} · ${list?.pagination.total ?? 0} cobranças`}
         actions={
           <label className="text-sm font-semibold">
             <span className="sr-only">Filtrar por situação</span>
@@ -235,6 +253,7 @@ export default function Page() {
                   <article key={invoice._id} className="grid gap-4 py-4 lg:grid-cols-[minmax(160px,1fr)_minmax(120px,.8fr)_minmax(120px,.7fr)_minmax(180px,1fr)] lg:items-center">
                     <div className="min-w-0">
                       <h3 className="break-words font-bold">{restaurantName(invoice)}</h3>
+                      <p className="mt-1 text-xs font-semibold text-text-secondary capitalize">{monthLabel(invoice.period)}</p>
                       <p className="mt-1 text-sm text-text-secondary">Vencimento {financeDate(invoice.dueDate)}</p>
                       {invoice.paidAt && <p className="text-sm text-text-secondary">Pagamento {financeDate(invoice.paidAt)}</p>}
                     </div>

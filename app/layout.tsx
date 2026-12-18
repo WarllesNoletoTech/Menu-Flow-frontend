@@ -8,6 +8,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/montserrat';
 import './globals.css';
 import './visual-polish.css';
+import './premium-system.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://menuflowapps.com'),

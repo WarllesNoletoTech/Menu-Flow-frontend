@@ -1,60 +1,65 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Download, Smartphone, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePwaInstall } from './PwaInstallContext';
 import { useAuth } from '../AuthProvider';
+import { Dialog } from '../ui/dashboard';
 
-export function PwaInstallPrompt() {
+export function PwaInstallPrompt({ placement = 'global' }: { placement?: 'global' | 'panel' }) {
   const pathname = usePathname();
   const { user } = useAuth();
   const { canInstall, installed, standalone, install, mode } = usePwaInstall();
-  const [hidden, setHidden] = useState(false);
-
+  const [hidden, setHidden] = useState(true);
+  const [manual, setManual] = useState(false);
+  const [ios, setIos] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inPanel = ['/admin', '/empresa', '/funcionario', '/cliente'].some(root => pathname === root || pathname.startsWith(root + '/')) && !pathname.endsWith('/login');
+  const key = `menu-flow.install-dismissed:${mode}`;
   useEffect(() => {
-    if (canInstall) setHidden(false);
-  }, [canInstall, mode]);
-
-  if (!canInstall || installed || standalone || hidden || (mode === 'garcom' && user?.role!=='EMPLOYEE') || pathname.endsWith('/empresa/instalar-app') || pathname.endsWith('/funcionario/instalar-app')) return null;
-
-  const merchant = mode === 'lojista';
-  const waiter = mode === 'garcom';
-  const title='Instalar Menu Flow '+({admin:'Admin',garcom:'Funcionários',cliente:'Cliente',entregador:'Entregador',lojista:'Lojista'})[mode];
-
-  const startInstall = async () => {
-    const choice = await install();
-    if (choice !== 'accepted') setHidden(true);
+    setReady(true);
+    setIos(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+    try { setHidden(sessionStorage.getItem(key) === '1'); } catch { setHidden(false); }
+    setManual(false);
+  }, [key]);
+  const dismiss = () => {
+    setHidden(true);
+    try { sessionStorage.setItem(key, '1'); } catch { /* optional browser storage */ }
   };
 
+  if (!ready || (placement === 'global' && inPanel) || (placement === 'panel' && !inPanel) ||
+    (!canInstall && !ios && !manual) || installed || standalone || hidden || (mode === 'garcom' && user?.role !== 'EMPLOYEE') ||
+    pathname.endsWith('/instalar-app')) return null;
+
+  const name = { admin: 'Admin', garcom: 'Funcionários', cliente: 'Cliente', entregador: 'Entregador', lojista: 'Lojista' }[mode];
+  const title = 'Instalar Menu Flow ' + name;
+  const startInstall = async () => {
+    if (!canInstall) { setManual(true); return; }
+    setBusy(true);
+    try {
+      const choice = await install();
+      if (choice === 'unavailable') setManual(true);
+      else dismiss();
+    } finally { setBusy(false); }
+  };
   return (
-    <aside
-      role="region"
-      aria-label={title}
-      className="mf-install-prompt mf-panel mx-3 my-3 grid w-auto max-w-[470px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 p-3 shadow-lg lg:ml-auto lg:mr-5 lg:flex"
-    >
-      <img src="/assets/branding/menu-flow-icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl object-contain" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-black text-stone-900">{title}</p>
-        <p className="mt-0.5 text-xs font-medium text-stone-500">
-          {merchant ? 'Abra direto no painel da sua loja no celular ou PC.' : waiter ? 'Entre direto na sua área de trabalho.' : 'Use como aplicativo no seu celular ou PC.'}
-        </p>
+    <aside role="region" aria-label={title} className={`mf-install-prompt mf-install-card mf-panel ${placement === 'panel' ? 'mb-5' : 'mx-auto my-3'}`}>
+      <img src="/assets/branding/menu-flow-icon-192.png" alt="" className="size-11 shrink-0 rounded-xl object-contain" />
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-text-primary">{title}</p>
+        <p className="mt-1 text-xs leading-relaxed text-text-secondary">{mode === 'lojista' ? 'Acesse os pedidos e a gestão da sua loja direto pela tela inicial.' : 'Tenha acesso rápido, sem precisar procurar o site no navegador.'}</p>
       </div>
-      <button
-        type="button"
-        onClick={() => void startInstall()}
-        className="mf-button mf-button--primary col-start-2 row-start-2 justify-self-start sm:col-auto sm:row-auto"
-      >
-        Instalar
-      </button>
-      <button
-        type="button"
-        aria-label="Fechar aviso de instalação"
-        onClick={() => setHidden(true)}
-        className="col-start-3 row-start-1 grid size-11 shrink-0 place-items-center rounded-xl text-text-secondary hover:bg-background sm:col-auto sm:row-auto"
-      >
-        <X size={18} aria-hidden />
-      </button>
+      <button type="button" disabled={busy} onClick={() => void startInstall()} className="mf-button mf-button--primary mf-install-action"><Download size={16} aria-hidden /> {canInstall ? 'Instalar' : 'Como instalar'}</button>
+      <button type="button" aria-label="Fechar aviso de instalação" onClick={dismiss} className="mf-install-dismiss grid size-10 shrink-0 place-items-center rounded-xl text-text-secondary hover:bg-background"><X size={18} aria-hidden /></button>
+      {manual && <Dialog title="Instale o Menu Flow" onClose={() => setManual(false)}>
+        <div className="space-y-3 text-sm text-text-secondary"><span className="mf-icon-box"><Smartphone size={22} aria-hidden /></span>
+          {ios ? <p>No Safari, toque em <strong>Compartilhar</strong>, escolha <strong>Adicionar à Tela de Início</strong> e confirme em Adicionar. Se estiver em outro navegador, abra o Menu Flow no Safari.</p>
+            : <p>No menu do navegador, procure <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>, se a opção estiver disponível.</p>}
+          <button type="button" className="mf-button mf-button--primary" onClick={() => { setManual(false); dismiss(); }}>Entendi</button>
+        </div>
+      </Dialog>}
     </aside>
   );
 }

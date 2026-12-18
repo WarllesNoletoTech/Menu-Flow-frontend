@@ -350,7 +350,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Link href="/admin/integracoes" className="mf-button"><Truck size={16} /> Rappidex <ArrowUpRight size={14} /></Link>
                 <Link href="/admin/whatsapp" className="mf-button"><Users size={16} /> WhatsApp <ArrowUpRight size={14} /></Link>
-                <Link href="/admin/cobrancas/mensalidades" className="mf-button"><CreditCard size={16} /> Mensalidades <ArrowUpRight size={14} /></Link>
+                <Link href={`/admin/cobrancas/mensalidades?restaurantId=${id}`} className="mf-button"><CreditCard size={16} /> Mensalidades <ArrowUpRight size={14} /></Link>
                 {developmentSettings?.aiEnabled && <StatusBadge tone="info">IA habilitada na configuração da loja</StatusBadge>}
               </div>
             </Panel>

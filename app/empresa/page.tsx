@@ -1,9 +1,10 @@
 'use client';
 
-import { ArrowUpRight, BarChart3, CircleAlert, Clock3, ReceiptText, ShoppingBag, Store, Wallet } from 'lucide-react';
+import { ArrowUpRight, BarChart3, CircleAlert, Clock3, ReceiptText, ShoppingBag, Store, Wallet, UtensilsCrossed, Users, Bike, BookOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useEmpresa } from '../../components/empresa/EmpresaContext';
+import { WorkspaceActions } from '../../components/ui/WorkspaceActions';
 import { ChartCard } from '../../components/ui/charts';
 import { EmptyState, LoadingState, MetricCard, PageHeader, Panel, StatusBadge } from '../../components/ui/dashboard';
 import type { DateRange } from '../../lib/date-range';
@@ -143,12 +144,14 @@ export default function EmpresaPage() {
       actions={<Link href="/empresa/pedidos" className="mf-button mf-button--primary">Ver pedidos <ArrowUpRight size={16} /></Link>}
     />
 
-    <nav className="flex flex-wrap gap-2" aria-label="Atalhos da operação">
-      <Link className="mf-button" href="/empresa/pedidos?status=pending">Novos pedidos {live&&count(pending)}</Link>
-      <Link className="mf-button" href="/empresa/pedidos?status=in-progress">Em preparo {live&&count(lookup(liveStatuses,'PREPARING'))} · Prontos {live&&count(lookup(liveStatuses,'READY'))}</Link>
-      {settings?.tableServiceEnabled&&<Link className="mf-button" href="/empresa/mesas">Mesas e caixa</Link>}
-      <Link className="mf-button" href="/empresa/funcionarios">Equipe e acessos</Link>
-    </nav>
+    <WorkspaceActions label="Atalhos da operação" actions={[
+      { href: '/empresa/pedidos?status=pending', title: 'Novos pedidos', detail: live ? `${count(pending)} para aceitar` : 'Ver fila de pedidos', icon: ShoppingBag },
+      { href: '/empresa/pedidos?status=in-progress', title: 'Em preparo', detail: live ? `${count(lookup(liveStatuses,'PREPARING'))} em preparo · ${count(lookup(liveStatuses,'READY'))} prontos` : 'Acompanhar produção', icon: ReceiptText },
+      ...(settings?.tableServiceEnabled ? [{ href: '/empresa/mesas', title: 'Mesas e caixa', detail: 'Atendimento presencial', icon: UtensilsCrossed }] : []),
+      { href: '/empresa/entregadores', title: 'Entregas', detail: 'Acompanhar operação', icon: Bike },
+      { href: '/empresa/cardapio', title: 'Cardápio', detail: 'Produtos e preços', icon: BookOpen },
+      { href: '/empresa/funcionarios', title: 'Equipe e acessos', detail: 'Gerenciar funcionários', icon: Users },
+    ]} />
     <div className="mf-card flex flex-wrap items-end justify-between gap-4 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm font-semibold">

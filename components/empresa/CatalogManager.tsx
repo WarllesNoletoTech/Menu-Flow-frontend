@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, ArrowUpRight, BarChart3, Coffee, CupSoda, FileDown, Fish, Grid2X2, ImageIcon, Layers3, Pizza, Plus, Sandwich, Soup, Sparkles, Utensils, Wine } from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   createContext,
   Dispatch,
@@ -84,14 +85,20 @@ export function CatalogManager({
   establishment,
   initialTab = 'products',
   showPerformance = false,
+  controlledTab,
+  onTabChange,
 }: {
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   base: string;
   establishment?: { slug?: string };
   initialTab?: CatalogTab;
   showPerformance?: boolean;
+  controlledTab?: CatalogTab;
+  onTabChange?: (value: CatalogTab) => void;
 }) {
-  const [tab, setTab] = useState<CatalogTab>(initialTab);
+  const [localTab, setLocalTab] = useState<CatalogTab>(initialTab);
+  const tab = controlledTab ?? localTab;
+  const setTab = onTabChange ?? setLocalTab;
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -169,7 +176,16 @@ export function CatalogManager({
 
 export function MerchantCatalogManager({ initialTab }: { initialTab?: CatalogTab }) {
   const { request, establishment } = useEmpresa();
-  return <CatalogManager request={request} base="/restaurants/me/catalog" establishment={establishment ?? undefined} initialTab={initialTab} showPerformance />;
+  const query = useSearchParams();
+  const selected = query.get('tab');
+  const tab: CatalogTab = selected && ['builder', 'products', 'categories', 'preview', 'performance'].includes(selected) ? selected as CatalogTab : 'products';
+  const onTabChange = (next: CatalogTab) => {
+    const url = new URL(window.location.href);
+    if (next === 'products') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', next);
+    window.history.replaceState(null, '', url);
+  };
+  return <CatalogManager request={request} base="/restaurants/me/catalog" establishment={establishment ?? undefined} controlledTab={tab} onTabChange={onTabChange} showPerformance />;
 }
 
 function CatalogPerformance() {
