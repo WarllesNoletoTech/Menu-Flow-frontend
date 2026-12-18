@@ -4,7 +4,7 @@ export const modes: Record<string, string> = {
   RAPPIDEX: 'Rappidex',
   MANUAL: 'Entrega manual',
   LEGACY: 'Modalidade não definida',
-  UNKNOWN:'Aguardando confirmação do Rappidex',
+  UNKNOWN:'Aguardando confirmação da modalidade',
 };
 export const money = (value = 0) => (value / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const when = (value: string) =>

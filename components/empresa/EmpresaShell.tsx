@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { OverdueNotice } from './OverdueNotice';
 import { EmpresaProvider, useEmpresa } from './EmpresaContext';
 import { DashboardShell } from '../dashboard/DashboardShell';
 import { WhatsappHandoffAlert } from './WhatsappHandoffAlert';
@@ -116,6 +117,7 @@ function CompanyDashboard({ children }: { children: ReactNode }) {
       pendingOrders={pending + ifoodPending}
       unreadBillingReports={unreadBillingReports}
     >
+      {establishment && !companyError && <OverdueNotice key={establishment._id} restaurantId={establishment._id} />}
       {loadingCompany ? (
         <div className="h-32 animate-pulse rounded-2xl bg-stone-200" />
       ) : companyError ? (

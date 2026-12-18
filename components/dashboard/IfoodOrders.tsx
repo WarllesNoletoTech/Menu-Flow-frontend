@@ -79,9 +79,9 @@ export function IfoodOrderCard({ order }: { order: IfoodSummary }) {
       {order.logisticsError&&order.restaurantName&&<p className="text-sm text-danger">{order.logisticsError.replaceAll('da Rappidex','do Rappidex')}</p>}
       {order.logisticsError&& !order.restaurantName&&order.logisticsOwner!=='UNRESOLVED'&&<p className="text-sm text-danger">{order.logisticsError.replaceAll('da Rappidex','do Rappidex')}</p>}
       {order.release&&ready&&order.logisticsOwner==='OWN'&&!order.restaurantName&&<ReleaseDelivery key={order.release.id} job={order.release}/>}
-      {order.rappidexStatus && (order.rappidexStatus!=='DESVINCULADO'||!!order.restaurantName) && <div className="flex flex-wrap items-center gap-2">
+      {order.logisticsOwner==='RAPPIDEX' && order.deliveredBy!=='IFOOD' && order.rappidexStatus && order.rappidexStatus!=='DESVINCULADO' && <div className="flex flex-wrap items-center gap-2">
         <strong>Rappidex</strong>
-        <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : ['FINALIZADO','DESVINCULADO'].includes(order.rappidexStatus) ? 'success' : 'info'}>
+        <StatusBadge tone={order.rappidexStatus === 'CANCELADO' ? 'danger' : order.rappidexStatus==='FINALIZADO' ? 'success' : 'info'}>
           {order.rappidexStatus === 'PENDENTE' ? 'Livres · Aguardando motoboy' : rappidexStatusLabel[order.rappidexStatus] || order.rappidexStatus}
         </StatusBadge>
       </div>}

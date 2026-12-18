@@ -12,6 +12,24 @@ export type IfoodSummary = {
   }[] }[];
 };
 
+// Presentation only. Dispatch and transition permissions remain server decisions.
+export function deliveryDisplay(order: {
+  fulfillment?: string; logisticsOwner?: string; courierStage?: string;
+  rappidexSyncStatus?: string; rappidexStatus?: string; rappidexDeliveryId?: string;
+}) {
+  if (order.fulfillment !== 'DELIVERY') return 'NONE';
+  const sync = order.rappidexSyncStatus;
+  if (order.logisticsOwner === 'OWN' || sync === 'OWN') return 'OWN';
+  if (order.logisticsOwner === 'MANUAL' || sync === 'MANUAL') return 'MANUAL';
+  if (order.logisticsOwner === 'NONE') return 'NONE';
+  if (order.courierStage) return 'OWN';
+  if (order.logisticsOwner === 'UNRESOLVED' || order.rappidexStatus === 'DESVINCULADO' ||
+      ['OWN_PENDING', 'DETACHED', 'NOT_LINKED', 'INTEGRATION_DISABLED', 'REFUSED'].includes(sync ?? '')) return 'UNRESOLVED';
+  if (order.rappidexDeliveryId || order.rappidexStatus || sync === 'SYNCED') return 'RAPPIDEX';
+  if (sync === 'WAITING_ACCEPTANCE') return 'NONE';
+  return 'UNRESOLVED';
+}
+
 export function orderOrigin(order: { checkoutSource?: string; fulfillment: string }) {
   if (order.fulfillment === 'TABLE') return 'Mesa / salão';
   if (order.checkoutSource === 'POS') return 'Pedido manual';

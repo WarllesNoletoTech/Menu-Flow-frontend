@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { combinedCounts, mergeOrders, orderOrigin } = require('../.test-dist/order-channels.js');
+const { deliveryDisplay, combinedCounts, mergeOrders, orderOrigin } = require('../.test-dist/order-channels.js');
 
 test('PDV uses the actual checkout source and keeps unknown orders separate', () => {
   assert.equal(orderOrigin({ fulfillment: 'DELIVERY', checkoutSource: 'WEB' }), 'Cardápio digital');
@@ -17,4 +17,19 @@ test('PDV sorts channels together and counts duplicate iFood events only once', 
   assert.equal(rows[1].order, own[0]);
   assert.deepEqual(combinedCounts({ pending: 1, inProgress: 0, completed: 5, cancelled: 2 },
     { pending: 1, inProgress: 1, completed: 2, cancelled: 1 }), { pending: 2, inProgress: 1, completed: 7, cancelled: 3 });
+});
+
+test('delivery cards never infer Rappidex from a pending synchronization', () => {
+  const display = data => deliveryDisplay({ fulfillment: 'DELIVERY', ...data });
+  assert.equal(display({rappidexSyncStatus:'WAITING_ACCEPTANCE'}),'NONE');
+  for (const state of ['PENDING','FAILED','OWN_PENDING','NOT_LINKED','INTEGRATION_DISABLED','DETACHED','REFUSED'])
+    assert.equal(display({rappidexSyncStatus:state}),'UNRESOLVED');
+  for (const state of ['OWN','MANUAL'])
+    assert.equal(display({rappidexSyncStatus:state,rappidexStatus:'PENDENTE'}),state);
+  assert.equal(display({courierStage:'OUT',rappidexStatus:'ACAMINHO'}),'OWN');
+  assert.equal(display({rappidexStatus:'DESVINCULADO'}),'UNRESOLVED');
+  assert.equal(display({fulfillment:'PICKUP',rappidexStatus:'PENDENTE'}),'NONE');
+  assert.equal(display({fulfillment:'TABLE',rappidexDeliveryId:'old'}),'NONE');
+  for (const data of [{rappidexDeliveryId:'id'},{rappidexStatus:'ACAMINHO'},{rappidexSyncStatus:'SYNCED'}])
+    assert.equal(display(data),'RAPPIDEX');
 });

@@ -1,4 +1,5 @@
 'use client';
+import { deliveryDisplay } from '../../../lib/order-channels';
 import {CourierProgress} from '../../../components/couriers/Progress';
 
 import Link from 'next/link';
@@ -177,13 +178,14 @@ export default function Page() {
         ? [...(order.status === 'PENDING_TABLE_APPROVAL' || order.statusHistory?.some(entry => entry.status === 'PENDING_TABLE_APPROVAL') ? ['PENDING_TABLE_APPROVAL'] : []), 'PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'DELIVERED_TO_TABLE', 'COMPLETED']
         : ['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED'];
   const current = steps.indexOf(order.status);
-  const rappidexLabel = order.rappidexStatus
+  const remoteDelivery = deliveryDisplay(order) === 'RAPPIDEX';
+  const rappidexLabel = remoteDelivery && order.rappidexStatus
     ? order.rappidexStatusLabel ||
       rappidexFallbackLabel[order.rappidexStatus] ||
       order.rappidexStatus
     : '';
   const showRappidexAsPrimary = Boolean(
-    order.fulfillment === 'DELIVERY' && order.rappidexStatus && (visibleRappidexStatuses.has(order.rappidexStatus) || (order.rappidexStatus === 'PENDENTE' && order.status === 'READY')),
+    remoteDelivery && order.rappidexStatus && (visibleRappidexStatuses.has(order.rappidexStatus) || (order.rappidexStatus === 'PENDENTE' && order.status === 'READY')),
   );
   const visibleStatus = showRappidexAsPrimary && !['REJECTED','CANCELLED','COMPLETED'].includes(order.status)
     ? rappidexLabel
@@ -271,7 +273,7 @@ export default function Page() {
               </section>
             )}
 
-            {order.fulfillment === 'DELIVERY' && (order.rappidexDeliveryId || order.rappidexStatus) && (
+            {remoteDelivery && (
               <section className="mf-card p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="flex items-center gap-2 text-base font-bold"><Truck aria-hidden="true" className="h-4 w-4 text-success" />Entrega Rappidex</h2>

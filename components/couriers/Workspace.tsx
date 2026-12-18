@@ -302,7 +302,7 @@ export function Workspace({ driver = false }: { driver?: boolean }) {
       ) : (
         <PageHeader
           title="Entregadores"
-          description={config ? config.automatic?'Direcionamento automático · Rappidex / Menu Flow':modes[config.legacy ? 'LEGACY' : config.mode] : data.store}
+          description={config ? config.automatic?'Direcionamento automático por pedido':modes[config.legacy ? 'LEGACY' : config.mode] : data.store}
           actions={<Manual />}
         />
       )}

@@ -16,7 +16,7 @@ import { useOrderSocket } from '../../lib/order-socket';
 import { DevelopmentFeeRow } from '../DevelopmentFeeRow';
 import { useEmpresa } from '../empresa/EmpresaContext';
 import { Dialog, EmptyState, ErrorState, LoadingState, MetricCard, StatusBadge } from '../ui/dashboard';
-import { combinedCounts, mergeOrders, orderOrigin, rappidexStatusLabel, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
+import { combinedCounts, deliveryDisplay, mergeOrders, orderOrigin, rappidexStatusLabel, type IfoodSummary, type OrderCounts } from '../../lib/order-channels';
 import { IfoodOrderCard, ReleaseDelivery } from './IfoodOrders';
 import { DeliveryBoard, DeliveryOnOrder } from './DeliveryBoard';
 import { useDashboard } from './DashboardContext';
@@ -33,7 +33,7 @@ type Order = {
   expectedChangeCents?:number; rejectionReason?:string; cancellationReason?:string;
   address?:Record<string,string>;
   items:Array<{productName:string;unitPrice?:number;unitPriceCents?:number;quantity:number;observation?:string;addons:Array<{name:string;groupName?:string;price?:number;priceCents?:number}>}>;
-  courierStage?:string; rappidexSyncRequested?:boolean; rappidexSyncStatus?:string; rappidexDeliveryId?:string;
+  logisticsOwner?:string; courierStage?:string; rappidexSyncRequested?:boolean; rappidexSyncStatus?:string; rappidexDeliveryId?:string;
   rappidexStatus?:string; rappidexStatusLabel?:string; rappidexLastUpdateAt?:string; rappidexSyncError?:string;
   rappidexMotoboyName?:string; rappidexMotoboyPhone?:string;
   restaurantId?:RestaurantRef;
@@ -352,10 +352,11 @@ function elapsedLabel(milliseconds: number) {
 function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrintReceipt, preparationMinutes, updatingOrderId, updatingStatus, actionError, onReject, onChange }: OrderCardProps) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const restaurant = typeof o.restaurantId === 'object' ? o.restaurantId : undefined;
-  const rappidexManaged = Boolean(o.rappidexDeliveryId) || Boolean(o.rappidexSyncRequested) || ['SYNCED','PENDING','FAILED','RELEASE_PENDING','CANCEL_PENDING'].includes(o.rappidexSyncStatus || '');
+  const provider = deliveryDisplay(o);
+  const rappidexManaged = Boolean(o.rappidexDeliveryId) || Boolean(o.rappidexSyncRequested) || ['SYNCED','PENDING','FAILED','RELEASE_PENDING','CANCEL_PENDING','OWN_PENDING','DETACHED'].includes(o.rappidexSyncStatus || '');
   const rappidexAssigned = Boolean(o.rappidexStatus && rappidexAssignedStatuses.has(o.rappidexStatus));
   const motoboyHref = customerWhatsAppHref(o.rappidexMotoboyPhone);
-  const showRappidexAsPrimary = Boolean(o.fulfillment === 'DELIVERY' && o.rappidexStatus && !['REJECTED','CANCELLED','COMPLETED'].includes(o.status) && (rappidexVisibleStatuses.has(o.rappidexStatus) || (o.rappidexStatus === 'PENDENTE' && o.status === 'READY')));
+  const showRappidexAsPrimary = Boolean(provider === 'RAPPIDEX' && o.rappidexStatus && !['REJECTED','CANCELLED','COMPLETED'].includes(o.status) && (rappidexVisibleStatuses.has(o.rappidexStatus) || (o.rappidexStatus === 'PENDENTE' && o.status === 'READY')));
   const visibleStatus = showRappidexAsPrimary
     ? o.rappidexStatusLabel || rappidexStatusLabel[o.rappidexStatus || ''] || o.rappidexStatus
     : o.status === 'READY' && o.fulfillment === 'PICKUP' ? 'Pronto para retirada' : orderStatus[o.status] || o.status;
@@ -391,7 +392,9 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="break-words font-heading text-lg font-extrabold">#{o.orderNumber || o._id.slice(-6)}</h3>
-            <StatusBadge tone={o.checkoutSource === 'AI' ? 'success' : o.checkoutSource === 'WEB' ? 'info' : 'neutral'}>{orderOrigin(o)}</StatusBadge>{o.rappidexSyncStatus==='OWN' && <StatusBadge tone="info">Entrega própria</StatusBadge>}
+            <StatusBadge tone={o.checkoutSource === 'AI' ? 'success' : o.checkoutSource === 'WEB' ? 'info' : 'neutral'}>{orderOrigin(o)}</StatusBadge>{provider==='OWN' && <StatusBadge tone="info">Entrega própria · Menu Flow</StatusBadge>}
+          {provider==='MANUAL' && <StatusBadge>Entrega manual</StatusBadge>}
+          {provider==='UNRESOLVED' && !finished && <StatusBadge tone="warning">{o.rappidexSyncStatus==='FAILED'?'Falha ao confirmar entrega':'Aguardando definição da entrega'}</StatusBadge>}
           </div>
           <p className="mt-1 break-words text-sm font-semibold">{o.customerName}</p>
           {showRestaurant && restaurant && <p className="mt-1 flex items-start gap-1.5 text-sm text-text-secondary"><Store aria-hidden size={15} className="mt-0.5 shrink-0" /><span>{restaurant.tradeName || restaurant.name || 'Estabelecimento'}{restaurant.city && ` · ${restaurant.city}${restaurant.state ? ` / ${restaurant.state}` : ''}`}</span></p>}
@@ -434,7 +437,8 @@ function OrderCard({ order: o, now, showRestaurant, showContactDetails, canPrint
         <p className="mt-2 flex flex-wrap justify-between gap-2 border-t border-border pt-2 font-heading text-base font-extrabold"><span>Total do pedido</span><span className="tabular-nums">{total}</span></p>
       </div>
 
-      {(o.rappidexDeliveryId || o.rappidexStatus || (o.rappidexSyncStatus && o.rappidexSyncStatus !== 'OWN')) && (
+      {provider==='UNRESOLVED' && showRestaurant && o.rappidexSyncStatus==='FAILED' && o.rappidexSyncError && <p className="break-words text-danger">{o.rappidexSyncError}</p>}
+      {provider==='RAPPIDEX' && (
         <div className="space-y-1 rounded-xl border border-border p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2"><strong className="inline-flex items-center gap-1.5"><Bike aria-hidden size={17} /> Rappidex</strong>{o.rappidexStatus && <StatusBadge tone="info">{o.rappidexStatusLabel || rappidexStatusLabel[o.rappidexStatus] || o.rappidexStatus}</StatusBadge>}</div>
           {o.rappidexDeliveryId && <p className="break-all text-xs text-text-secondary">Entrega: {o.rappidexDeliveryId}</p>}
