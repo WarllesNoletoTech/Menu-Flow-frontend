@@ -30,6 +30,7 @@ export default function WhatsappPage() {
   const requestId = useRef(''); const active = useRef('');
   const listRequests = useRef(new RequestSequencer());
   const historyRequests = useRef(new RequestSequencer());
+  const historyController = useRef<AbortController | null>(null);
   const listLoading = useRef<number|null>(null);
   const historyLoading = useRef<{cid:string;sequence:number}|null>(null);
   const historyCursor = useRef<{cid:string;cursor:string}|null>(null);
@@ -69,13 +70,16 @@ export default function WhatsappPage() {
     finally { if(listLoading.current===sequence)listLoading.current=null; }
   },[request]);
   const loadHistory = useCallback(async (cid:string) => {
+    historyController.current?.abort();
+    const controller = new AbortController();
+    historyController.current = controller;
     const sequence=historyRequests.current.begin();
     historyLoading.current={cid,sequence};
     const since=historyCursor.current?.cid===cid?historyCursor.current.cursor:undefined;
     try {
       const path=`/whatsapp/conversations/${cid}`+(since?`?since=${encodeURIComponent(since)}`:'');
-      const result=await request<History>(path,{cache:'no-store'});
-      if(active.current===cid&&historyRequests.current.isCurrent(sequence)){
+      const result=await request<History>(path,{cache:'no-store',signal:controller.signal});
+      if(!controller.signal.aborted&&active.current===cid&&historyRequests.current.isCurrent(sequence)){
         setHistory(current=>{
           if(!result.incremental||!current||current.conversation._id!==cid)return result;
           const previous=current.conversation,updated=result.conversation;
@@ -91,8 +95,11 @@ export default function WhatsappPage() {
         });
         historyCursor.current=result.cursor?{cid,cursor:result.cursor}:null;
       }
-    } catch(e) { if(active.current===cid&&historyRequests.current.isCurrent(sequence))setError(e instanceof Error?e.message:'Não foi possível carregar a conversa.'); }
-    finally { if(historyLoading.current?.sequence===sequence)historyLoading.current=null; }
+    } catch(e) { if(!controller.signal.aborted&&active.current===cid&&historyRequests.current.isCurrent(sequence))setError(e instanceof Error?e.message:'Não foi possível carregar a conversa.'); }
+    finally {
+      if (historyController.current === controller) historyController.current = null;
+      if(historyLoading.current?.sequence===sequence)historyLoading.current=null;
+    }
   },[request]);
   useEffect(() => { let cancelled=false; void request<Settings>('/whatsapp/settings',{cache:'no-store'}).then(v=>{if(!cancelled)setSettings(v)}).catch(e=>{if(!cancelled)setError(e.message)}); return()=>{cancelled=true}; },[request]);
   useEffect(() => {
@@ -106,7 +113,7 @@ export default function WhatsappPage() {
     const refresh=()=>{if(document.visibilityState==='visible'&&activeTab.current==='inbox'&&attendanceMutation.current!==selected&&historyLoading.current?.cid!==selected)void loadHistory(selected);};
     refresh();const timer=setInterval(refresh,2500);
     window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
-    return()=>{historyRequests.current.invalidate();historyLoading.current=null;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+    return()=>{historyController.current?.abort();historyRequests.current.invalidate();historyLoading.current=null;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
   },[loadHistory,selected]);
   async function save(e: FormEvent) {
     e.preventDefault(); if(!settings||busy)return;setBusy(true);setError('');setNotice('');
