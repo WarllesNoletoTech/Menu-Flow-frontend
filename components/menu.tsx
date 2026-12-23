@@ -16,6 +16,7 @@ import { DevelopmentFeeRow } from './DevelopmentFeeRow';
 import { isCheckoutQuote, parseCashTenderedCents, updatedCheckoutQuote, type CheckoutQuote } from '../lib/checkout-pricing';
 import { formatDevelopmentFee as moneyCents } from '../lib/development-fee';
 import { RequestSequencer } from '../lib/request-sequencer';
+import { BackgroundRefresh } from '../lib/background-refresh';
 import { isOutsideDialog, openModal } from '../lib/modal-lifecycle';
 import { authenticatedCheckoutRequest, checkoutAccountIssue, confirmedTrackingUrl, isCheckoutRejection, readCheckoutAttempt, writeCheckoutAttempt, type CheckoutAccountIssue, type CheckoutAttempt } from '../lib/checkout-attempt';
 import { addonAmount, menuAddonKey, menuAddonLabels, menuAddonPrice as addonPrice, restoreMenuAddons, type MenuAddonGroup as AddonGroup, type MenuAddonSelection } from '../lib/menu-addons';
@@ -138,26 +139,31 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
   const attemptKey = `menu-flow-checkout-attempt:${menuScope}`;
 
   useEffect(() => {
+    const controller = new AbortController();
+    const options = { cache: 'no-store', signal: controller.signal } as const;
     void (async () => {
       try {
-        const response = await fetch(apiUrl(`/restaurants/${slug}`), { cache: 'no-store' });
+        const response = await fetch(apiUrl(`/restaurants/${slug}`), options);
         if (!response.ok) throw new Error('Estabelecimento não encontrado');
         const data = await response.json() as Restaurant;
         let storedCartKey = cartPrefix;
         if (tableQrToken) {
-          const qrResponse = await fetch(apiUrl(`/restaurants/${data._id}/table-qr/${encodeURIComponent(tableQrToken)}`), { cache: 'no-store' });
+          const qrResponse = await fetch(apiUrl(`/restaurants/${data._id}/table-qr/${encodeURIComponent(tableQrToken)}`), options);
           if (!qrResponse.ok) throw new Error('O cardápio por QR não está disponível para esta mesa.');
           const context = await qrResponse.json() as TableQrContext;
+          if (controller.signal.aborted) return;
           setTableQr(context);
           storedCartKey = `${cartPrefix}:${context.sessionId ?? 'fechada'}`;
         }
+        if (controller.signal.aborted) return;
         setRestaurant(data);
         const attempt = readCheckoutAttempt(attemptKey);
         if (attempt?.restaurantId === data._id) setPendingAttempt(attempt);
         setFulfillment(canOfferDelivery(data) ? 'DELIVERY' : 'PICKUP');
-        const menuResponse = await fetch(apiUrl(`/restaurants/${data._id}/menu`), { cache: 'no-store' });
+        const menuResponse = await fetch(apiUrl(`/restaurants/${data._id}/menu`), options);
         if (!menuResponse.ok) throw new Error('Não foi possível carregar o cardápio');
         const result = await menuResponse.json() as { categories: Category[]; products: Product[] };
+        if (controller.signal.aborted) return;
         setCategories(result.categories);
         setProducts(result.products);
         try {
@@ -177,20 +183,31 @@ export function Menu({ slug, tableQrToken }: { slug: string; tableQrToken?: stri
           setHydratedCartKey(storedCartKey);
         }
       } catch (error) {
-        setMessage(error instanceof Error ? error.message : 'Erro ao carregar cardápio');
+        if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Erro ao carregar cardápio');
       }
     })();
+    return () => controller.abort();
   }, [slug, cartPrefix, attemptKey, tableQrToken]);
 
+  const restaurantId = restaurant?._id;
   useEffect(() => {
-    if (tableQrToken) return;
+    if (!restaurantId || tableQrToken) return;
+    const refresh = new BackgroundRefresh();
     const timer = window.setInterval(() => {
-      void fetch(apiUrl(`/restaurants/${slug}`), { cache: 'no-store' })
-        .then(async (response) => { if (response.ok) setRestaurant(await response.json() as Restaurant); })
-        .catch(() => undefined);
+      void refresh.run(slug, async ({ signal, isCurrent }) => {
+        const response = await fetch(apiUrl(`/restaurants/${slug}`), {
+          cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+        });
+        if (!response.ok) return;
+        const info = await response.json() as Restaurant;
+        if (isCurrent() && info._id === restaurantId) setRestaurant(info);
+      }).catch(() => undefined);
     }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [slug, tableQrToken]);
+    return () => {
+      window.clearInterval(timer);
+      refresh.cancel();
+    };
+  }, [restaurantId, slug, tableQrToken]);
 
   useEffect(() => {
     if (hydratedCartKey !== cartKey) return;
